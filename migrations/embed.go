@@ -1,4 +1,18 @@
 package migrations
+
 import "embed"
+
 //go:embed *.sql
 var Files embed.FS
+
+// Ordered lists every migration; a file's version is its position, starting at 1.
+// Append only: applied files are checksummed and must never change.
+var Ordered = []string{"001_foundation.sql", "002_integrity.sql"}
+
+// Required is the oldest schema version this build can run against.
+func Required() int { return len(Ordered) }
+
+// Compatible accepts schemas newer than this build. Releases migrate before replacing
+// tasks, so the previous image must keep starting for restarts and rollback to work.
+// This relies on every migration being backward compatible (expand/contract).
+func Compatible(applied int) bool { return applied >= Required() }
