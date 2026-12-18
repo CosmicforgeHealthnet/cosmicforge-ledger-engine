@@ -12,9 +12,9 @@ Separate DB/Redis/vault/IdP and account; only sandbox data. See deployments/aws/
 Branches: short-lived `feature/...` branches merge into `main` by pull request. There are no environment branches; staging and production are servers that receive builds of `main`.
 
 Release:
-1. Merging to `main` runs CI, builds, scans and signs one image, and deploys it to staging (staging.yml). Building and deploying are skipped until the repository variable DEPLOY_ENABLED is `true`.
+1. Merging to `main` runs CI, builds, scans and signs one image, and deploys it to the staging VPS (staging.yml, docs/VPS.md). Building and deploying are skipped until the repository variable DEPLOY_ENABLED is `true`.
 2. Test staging with approved synthetic credentials and check /health/ready.
-3. Run the production workflow by hand with the tested commit. It refuses a commit without a successful staging deployment, verifies the signature and deploys the same image digest without rebuilding. Starting it is the approval, because required reviewers are not available to private repositories on every GitHub plan.
+3. Run the production workflow by hand with the tested commit. It refuses a commit without a successful staging deployment, verifies the signature, copies the same image digest to AWS and deploys it to ECS without rebuilding. Starting it is the approval, because required reviewers are not available to private repositories on every GitHub plan.
 4. To roll back, run it again with the previously released commit.
 
 Protect `main` (pull request and passing CI required) and restrict the production environment to the `main` branch. A deployment named production remains sandbox-only, not financial go-live.

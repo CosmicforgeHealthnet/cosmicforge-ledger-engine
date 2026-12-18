@@ -1,0 +1,4 @@
+# HTTPS certificates are obtained and renewed automatically for API_DOMAIN.
+{$API_DOMAIN} {
+	reverse_proxy api:8080
+}
