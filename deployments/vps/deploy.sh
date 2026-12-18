@@ -20,7 +20,12 @@ healthy(){
  return 1
 }
 start(){ dc up -d --remove-orphans cufs-api worker && healthy; }
-dc pull --quiet
+# Registries sometimes drop a connection, so try a few times before giving up.
+for try in 1 2 3 4 5; do
+ if dc pull --quiet; then break; fi
+ [[ $try -lt 5 ]] || { echo "Could not download the images"; exit 1; }
+ echo "Download failed, trying again"; sleep $((try*10))
+done
 dc run --rm migrate </dev/null
 if start; then
  # Other applications share this server: remove only the image this deployment replaced two releases ago.
