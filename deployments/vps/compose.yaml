@@ -1,0 +1,139 @@
+# Staging on one VPS (production runs on AWS ECS). Started by deploy.sh, with values supplied by Doppler.
+# Only Caddy is reachable from outside. Each service receives only the secrets it needs.
+name: cufs
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "5"}
+x-app: &app
+  image: ${CUFS_IMAGE:?set by deploy.sh}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+  init: true
+  stop_grace_period: 35s
+  pids_limit: 200
+  mem_limit: 512m
+  volumes: ["tls-ca:/ca:ro"]
+  networks: [internal]
+  logging: *logging
+x-app-env: &app-env
+  APP_ENV: ${APP_ENV:?}
+  LOCAL_AUTH: "false"
+  ENABLE_LIVE_PAYMENTS: "false"
+  # Trust the internal certificate authority as well as the public ones in the image.
+  SSL_CERT_DIR: /ca
+services:
+  certs:
+    image: postgres:17-bookworm
+    user: root
+    network_mode: none
+    entrypoint: ["bash","/certs.sh"]
+    volumes: ["./certs.sh:/certs.sh:ro","tls-ca:/ca","tls-postgres:/tls/postgres","tls-redis:/tls/redis"]
+    logging: *logging
+  postgres:
+    image: postgres:17-bookworm
+    command: ["postgres","-c","ssl=on","-c","ssl_cert_file=/tls/tls.crt","-c","ssl_key_file=/tls/tls.key"]
+    environment:
+      POSTGRES_DB: cufs
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?}
+      DB_API_PASSWORD: ${DB_API_PASSWORD:?}
+      DB_WORKER_PASSWORD: ${DB_WORKER_PASSWORD:?}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - tls-postgres:/tls:ro
+      - ./01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+      - ../aws/database-roles.sql:/roles/database-roles.sql:ro
+    depends_on:
+      certs: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres -d cufs"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    stop_grace_period: 60s
+    networks: [internal]
+    restart: unless-stopped
+    logging: *logging
+  redis:
+    image: redis:7.4-alpine
+    user: "999:1000"
+    # The password goes in by standard input so that it is not visible in the process list.
+    command:
+      - sh
+      - -c
+      - |
+        exec redis-server --port 0 --tls-port 6379 --tls-auth-clients no --tls-cert-file /tls/tls.crt --tls-key-file /tls/tls.key --tls-ca-cert-file /ca/ca.crt --save '' --appendonly no - <<END
+        requirepass $$REDIS_PASSWORD
+        END
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    volumes: ["tls-ca:/ca:ro","tls-redis:/tls:ro"]
+    depends_on:
+      certs: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD-SHELL","REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli --tls --cacert /ca/ca.crt ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [internal]
+    restart: unless-stopped
+    logging: *logging
+  migrate:
+    <<: *app
+    profiles: ["migration"]
+    entrypoint: ["/app/migrate"]
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgres://cufs_migrator:${DB_MIGRATOR_PASSWORD}@postgres:5432/cufs?sslmode=verify-full
+    depends_on:
+      postgres: {condition: service_healthy}
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgres://cufs_api:${DB_API_PASSWORD}@postgres:5432/cufs?sslmode=verify-full
+      REDIS_URL: rediss://default:${REDIS_PASSWORD}@redis:6379/0
+      CORS_ORIGIN: ${CORS_ORIGIN:?}
+      OIDC_ISSUER: ${OIDC_ISSUER:?}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:?}
+      OIDC_INTROSPECTION_URL: ${OIDC_INTROSPECTION_URL:?}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?}
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [internal, edge]
+    restart: unless-stopped
+  worker:
+    <<: *app
+    entrypoint: ["/app/worker"]
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgres://cufs_worker:${DB_WORKER_PASSWORD}@postgres:5432/cufs?sslmode=verify-full
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: unless-stopped
+  caddy:
+    image: caddy:2-alpine
+    ports: ["80:80","443:443"]
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?}
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro","caddy-data:/data","caddy-config:/config"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge]
+    restart: unless-stopped
+    logging: *logging
+networks:
+  internal: {internal: true}
+  edge: {}
+volumes:
+  postgres-data: {}
+  tls-ca: {}
+  tls-postgres: {}
+  tls-redis: {}
+  caddy-data: {}
+  caddy-config: {}

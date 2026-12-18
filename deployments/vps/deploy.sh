@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Runs on the staging VPS: deploy.sh <image@sha256:digest>. Production runs on AWS, not here.
+# Migrates, replaces the API and worker, checks them, and restores the previous image on failure.
+set -euo pipefail
+target=staging image="${1:?image}"
+[[ "$image" =~ ^[a-z0-9.:/_-]+@sha256:[a-f0-9]{64}$ ]] || { echo "An image digest is required"; exit 1; }
+cd "$(dirname "$0")"
+state=/opt/cufs/current-image
+exec 9>/opt/cufs/deploy.lock; flock -n 9 || { echo "Another deployment is running"; exit 1; }
+# Catches a production Doppler token being stored on this server by mistake.
+[[ "$(doppler run -- printenv APP_ENV)" == "$target" ]] || { echo "The Doppler token on this server is not for $target"; exit 1; }
+if [[ "$(doppler run -- printenv)" == *REPLACE_ME* ]]; then echo "Doppler still contains REPLACE_ME values"; exit 1; fi
+dc(){ CUFS_IMAGE="$image" doppler run -- docker compose "$@"; }
+healthy(){
+ for _ in $(seq 1 30); do
+  out="$(dc exec -T caddy wget -qO- http://api:8080/health/ready 2>/dev/null </dev/null || true)"
+  if [[ "$out" == *'"status":"ready"'* && "$out" == *'"worker":"connected"'* ]]; then echo "$out"; return 0; fi
+  sleep 3
+ done
+ return 1
+}
+start(){ dc up -d --remove-orphans api worker caddy && healthy; }
+dc pull --quiet
+dc run --rm migrate </dev/null
+if start; then
+ echo "$image" > "$state"; echo "Deployed $image to $target"
+ docker image prune -af --filter "until=168h" >/dev/null || true
+ exit 0
+fi
+echo "New version is not healthy. Recent logs:"; dc logs --tail=20 api worker || true
+if [[ -s "$state" ]]; then
+ image="$(cat "$state")"; echo "Restoring $image"
+ start || echo "The previous version is not healthy either"
+fi
+exit 1

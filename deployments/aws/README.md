@@ -1,5 +1,5 @@
-# AWS target (proposed in CF-ARCH-001)
-Use isolated AWS accounts/VPCs for staging and production. Existing ECS Fargate clusters and services must be provisioned before running deployment workflow. This repository does not create cloud accounts, networks, databases, licensed integrations or an identity provider automatically.
+# AWS target for production (proposed in CF-ARCH-001)
+Production runs here. Staging runs on a VPS: see docs/VPS.md. Use an AWS account/VPC dedicated to production. Existing ECS Fargate clusters and services must be provisioned before running deployment workflow. This repository does not create cloud accounts, networks, databases, licensed integrations or an identity provider automatically.
 
 Required infrastructure: private multi-AZ ECS services (API min 2 tasks, worker min 2), public CloudFront/WAF/API Gateway or ALB, private target groups and security groups, Aurora PostgreSQL or RDS PostgreSQL with encryption, PITR and TLS verify-full, Redis with auth/TLS, separate Secrets Manager ARNs per service, KMS, CloudWatch logging/alarms, VPC endpoints (ECR, logs, secrets, S3), AWS Backup and restore drills. Egress to introspection/approved providers only. Use an appropriate RDS CA bundle in the image/task; configure sslrootcert and validate hostnames. Distroless public roots are not a substitute for RDS-specific roots.
 
@@ -7,10 +7,8 @@ Provision database roles securely through an administrator (see database-roles.s
 
 Task templates are intentionally configuration inputs. Use one digest in all 3 task definitions; API entry point ["/app/api"], worker ["/app/worker"], migration ["/app/migrate"]. Configure APP_ENV, ENABLE_LIVE_PAYMENTS=false, LOCAL_AUTH=false as explicit environment variables and DATABASE_URL as injected secret per role. API additionally requires Redis/OIDC secrets, CORS and identity issuer/audience. Do not inject API secrets in worker or migrator tasks. Set readOnlyRootFilesystem true, user 65532:65532, no privileged launch; no public IP, no public port mapping except through edge. Do not run local seed in ECS.
 
-Release workflow expects repository/environments variables:
-- repository: DEPLOY_ENABLED=true once everything below exists.
-- build: AWS_ROLE_ARN, AWS_REGION, ECR_REPOSITORY (full URI), GO_IMAGE, RUN_IMAGE, TRIVY_IMAGE (all base/tool references pinned by digest), COSIGN_VERSION and COSIGN_SHA256 (verified download), APPROVED release source branch main.
-- staging/production separately: AWS_ROLE_ARN, AWS_REGION, ECS_CLUSTER, ECS_API_SERVICE, ECS_WORKER_SERVICE, ECS_MIGRATION_FAMILY, HEALTH_URL, COSIGN_VERSION, COSIGN_SHA256. Production also needs ECR_REPOSITORY and ecr:DescribeImages on it, to find the image staging ran.
-- Configure OIDC federation with conditions on GitHub repository and environment, narrowly scoped permissions for ECR/registration/update/run-task/pass-role/describe. Staging cannot assume production role. Enforce protected production environment required reviewers (or equivalent external approval), prevent self-review, restrict main branch. Verify plan supports private repo approvals.
+production.yml expects these variables in the GitHub environment `production`, restricted to the `main` branch: AWS_ROLE_ARN, AWS_REGION, ECR_REPOSITORY (full URI), ECS_CLUSTER, ECS_API_SERVICE, ECS_WORKER_SERVICE, ECS_MIGRATION_FAMILY, HEALTH_URL. It needs no stored AWS keys.
+- Configure OIDC federation with conditions on GitHub repository and the production environment, narrowly scoped permissions for ECR push/describe, task registration, update, run-task, pass-role and describe.
+- Doppler remains the source of production secrets and can sync them to Secrets Manager, from which ECS injects them. Use a separate production config and never reuse a staging value.
 
-The ECR repository must be immutable, encrypted, and permit production account read by explicit policy; scan on push. Cosign verification is keyed to staging.yml on main, which builds and signs, and GitHub issuer. Release refuses mutable image tags. Kubernetes/MSK remain later scale choices, not requirements of this foundation.
+The ECR repository must be immutable, encrypted, and scan on push. The image staging ran is copied into it unchanged; its Cosign signature must come from staging.yml on main for the same commit. Release refuses mutable image tags. Kubernetes/MSK remain later scale choices, not requirements of this foundation.

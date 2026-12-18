@@ -1,4 +1,4 @@
-# Every merge to main is checked and then deployed to staging.
+# Every merge to main is checked and then deployed to the staging VPS.
 # Building and deploying stay off until the repository variable DEPLOY_ENABLED is "true".
 name: CUFS staging
 on:
@@ -10,6 +10,12 @@ permissions:
 concurrency:
   group: staging-cufs
   cancel-in-progress: false
+env:
+  GO_IMAGE: golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
+  RUN_IMAGE: gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  COSIGN_VERSION: v3.1.7
+  COSIGN_SHA256: 51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
 jobs:
   ci:
     if: github.ref == 'refs/heads/main'
@@ -19,82 +25,60 @@ jobs:
     if: vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    environment: build
     permissions:
       contents: read
+      packages: write
       id-token: write
     outputs:
       image: ${{ steps.publish.outputs.image }}
-    env:
-      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
-      AWS_REGION: ${{ vars.AWS_REGION }}
-      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
-      GO_IMAGE: ${{ vars.GO_IMAGE }}
-      RUN_IMAGE: ${{ vars.RUN_IMAGE }}
-      TRIVY_IMAGE: ${{ vars.TRIVY_IMAGE }}
-      COSIGN_VERSION: ${{ vars.COSIGN_VERSION }}
-      COSIGN_SHA256: ${{ vars.COSIGN_SHA256 }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: bash scripts/aws-oidc.sh
       - run: bash scripts/install-cosign.sh
       - name: Build and scan
         run: |
           set -euo pipefail
-          for img in "$GO_IMAGE" "$RUN_IMAGE" "$TRIVY_IMAGE"; do
-            [[ "$img" =~ @sha256:[a-f0-9]{64}$ ]] || { echo "All release images must be digest-pinned"; exit 1; }
-          done
           docker build --build-arg LOCK_REQUIRED=true --build-arg "GO_IMAGE=$GO_IMAGE" --build-arg "RUN_IMAGE=$RUN_IMAGE" -t "cufs:$GITHUB_SHA" .
           docker run --rm -v "$PWD:/src:ro" "$TRIVY_IMAGE" fs --scanners secret,misconfig --exit-code 1 --severity HIGH,CRITICAL /src
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image --exit-code 1 --severity HIGH,CRITICAL "cufs:$GITHUB_SHA"
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image --format cyclonedx "cufs:$GITHUB_SHA" > sbom.cdx.json
-      - name: Push and sign immutable image
+      - name: Push and sign image
         id: publish
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          registry="${ECR_REPOSITORY%%/*}"
-          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
-          tag="$ECR_REPOSITORY:$GITHUB_SHA"
-          docker tag "cufs:$GITHUB_SHA" "$tag"
-          docker push "$tag"
-          image="$(docker inspect --format='{{index .RepoDigests 0}}' "$tag")"
-          [[ "$image" == "$ECR_REPOSITORY"@sha256:* ]]
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag "cufs:$GITHUB_SHA" "$repository:$GITHUB_SHA"
+          docker push "$repository:$GITHUB_SHA"
+          image="$(docker inspect --format='{{range .RepoDigests}}{{println .}}{{end}}' "$repository:$GITHUB_SHA" | grep -m1 "^$repository@sha256:")"
           cosign sign --yes "$image"
           cosign attest --yes --predicate sbom.cdx.json --type cyclonedx "$image"
           echo "image=$image" >> "$GITHUB_OUTPUT"
-          printf "Published %s\n" "$image" >> "$GITHUB_STEP_SUMMARY"
   staging:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     environment: staging
     permissions:
       contents: read
-      id-token: write
+      packages: read
     env:
-      APP_ENV: staging
       CUFS_IMAGE: ${{ needs.build.outputs.image }}
-      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
-      AWS_REGION: ${{ vars.AWS_REGION }}
-      ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
-      ECS_API_SERVICE: ${{ vars.ECS_API_SERVICE }}
-      ECS_WORKER_SERVICE: ${{ vars.ECS_WORKER_SERVICE }}
-      ECS_MIGRATION_FAMILY: ${{ vars.ECS_MIGRATION_FAMILY }}
-      HEALTH_URL: ${{ vars.HEALTH_URL }}
-      COSIGN_VERSION: ${{ vars.COSIGN_VERSION }}
-      COSIGN_SHA256: ${{ vars.COSIGN_SHA256 }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: bash scripts/aws-oidc.sh
-      - run: bash scripts/install-cosign.sh
-      - name: Verify and deploy staging
+      - name: Deploy
+        env:
+          HEALTH_URL: ${{ vars.HEALTH_URL }}
+          VPS_HOST: ${{ vars.VPS_HOST }}
+          VPS_USER: ${{ vars.VPS_USER }}
+          VPS_KNOWN_HOSTS: ${{ vars.VPS_KNOWN_HOSTS }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          REGISTRY_TOKEN: ${{ github.token }}
         run: |
-          identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/staging.yml@refs/heads/main"
-          aws ecr get-login-password | docker login --username AWS --password-stdin "${CUFS_IMAGE%%/*}"
-          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$CUFS_IMAGE" >/dev/null
-          bash scripts/deploy-ecs.sh
+          bash scripts/deploy-vps.sh
           printf 'On staging: %s\nAfter testing, run the **CUFS production** workflow with this commit.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

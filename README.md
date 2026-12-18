@@ -54,7 +54,7 @@ internal/provider/       fail-closed licensed provider capability port
 internal/ratelimit/      Redis rate control
 internal/telemetry/      privacy-safe metrics
 migrations/              transactional schema and invariants
-deployments/             local roles, staging/production Compose, AWS contract
+deployments/             local roles, staging VPS (docs/VPS.md), AWS production contract
 infrastructure/         Terraform bootstrap
 .github/workflows/       CI, automatic staging, manual production
 api/                     OpenAPI 3.1
