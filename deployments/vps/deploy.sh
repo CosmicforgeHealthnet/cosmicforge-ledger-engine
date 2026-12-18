@@ -26,6 +26,8 @@ for try in 1 2 3 4; do
  [[ $try -lt 4 ]] || { echo "Could not download the images"; exit 1; }
  echo "Download failed, trying again"; sleep $((try*10))
 done
+# Applies changes to these two before the migration uses them.
+dc up -d postgres redis
 dc run --rm migrate </dev/null
 if start; then
  # Other applications share this server: remove only the image this deployment replaced two releases ago.

@@ -1,6 +1,7 @@
 # Staging on one VPS (production runs on AWS ECS). Started by deploy.sh, with values supplied by Doppler.
 # The server is shared. Nothing here publishes a port: the existing nginx gateway reaches the API
-# over its own Docker network, where the name cufs-api must stay unique.
+# over its own Docker network, where the name cufs-api must stay unique. The API is on that network too,
+# and other applications there use names such as "redis", so ours are reached as cufs-postgres and cufs-redis.
 # Each service receives only the secrets it needs.
 name: cufs
 x-logging: &logging
@@ -55,7 +56,7 @@ services:
       timeout: 3s
       retries: 30
     stop_grace_period: 60s
-    networks: [internal]
+    networks: {internal: {aliases: [cufs-postgres]}}
     restart: unless-stopped
     logging: *logging
   redis:
@@ -79,7 +80,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-    networks: [internal]
+    networks: {internal: {aliases: [cufs-redis]}}
     restart: unless-stopped
     logging: *logging
   migrate:
@@ -88,15 +89,15 @@ services:
     entrypoint: ["/app/migrate"]
     environment:
       <<: *app-env
-      DATABASE_URL: postgres://cufs_migrator:${DB_MIGRATOR_PASSWORD}@postgres:5432/cufs?sslmode=verify-full
+      DATABASE_URL: postgres://cufs_migrator:${DB_MIGRATOR_PASSWORD}@cufs-postgres:5432/cufs?sslmode=verify-full
     depends_on:
       postgres: {condition: service_healthy}
   cufs-api:
     <<: *app
     environment:
       <<: *app-env
-      DATABASE_URL: postgres://cufs_api:${DB_API_PASSWORD}@postgres:5432/cufs?sslmode=verify-full
-      REDIS_URL: rediss://default:${REDIS_PASSWORD}@redis:6379/0
+      DATABASE_URL: postgres://cufs_api:${DB_API_PASSWORD}@cufs-postgres:5432/cufs?sslmode=verify-full
+      REDIS_URL: rediss://default:${REDIS_PASSWORD}@cufs-redis:6379/0
       CORS_ORIGIN: ${CORS_ORIGIN:?}
       OIDC_ISSUER: ${OIDC_ISSUER:?}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:?}
@@ -113,7 +114,7 @@ services:
     entrypoint: ["/app/worker"]
     environment:
       <<: *app-env
-      DATABASE_URL: postgres://cufs_worker:${DB_WORKER_PASSWORD}@postgres:5432/cufs?sslmode=verify-full
+      DATABASE_URL: postgres://cufs_worker:${DB_WORKER_PASSWORD}@cufs-postgres:5432/cufs?sslmode=verify-full
     depends_on:
       postgres: {condition: service_healthy}
     restart: unless-stopped
