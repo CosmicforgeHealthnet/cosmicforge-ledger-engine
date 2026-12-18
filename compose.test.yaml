@@ -1,0 +1,54 @@
+# Disposable database tests: no published ports, no persistent data. Run with `make test-db`.
+name: cufs-test
+services:
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: cufs
+      POSTGRES_PASSWORD: test-only
+    tmpfs: ["/var/lib/postgresql/data"]
+    volumes:
+      - ./deployments/test/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+      - ./deployments/aws/database-roles.sql:/roles/database-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres -d cufs"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server","--save","","--appendonly","no"]
+    tmpfs: ["/data"]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  test:
+    image: golang:1.26.12-bookworm
+    working_dir: /src
+    environment:
+      GOTOOLCHAIN: local
+      GOFLAGS: -buildvcs=false
+      TEST_MIGRATOR_URL: postgres://cufs_migrator:test-only@postgres:5432/cufs?sslmode=disable
+      TEST_API_URL: postgres://cufs_api:test-only@postgres:5432/cufs?sslmode=disable
+      TEST_WORKER_URL: postgres://cufs_worker:test-only@postgres:5432/cufs?sslmode=disable
+      TEST_REDIS_URL: redis://redis:6379/0
+    volumes:
+      - .:/src:ro
+      - gomod:/go/pkg/mod
+      - gocache:/root/.cache/go-build
+    # Migrating twice proves that a repeated release is a no-op.
+    command:
+      - bash
+      - -euc
+      - |
+        for _ in 1 2; do APP_ENV=local DATABASE_URL="$$TEST_MIGRATOR_URL" go run ./cmd/migrate; done
+        go test -race -count=1 -coverpkg=./internal/... -coverprofile=/tmp/cover.out ./...
+        go tool cover -func=/tmp/cover.out | tail -1
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+volumes:
+  gomod: {}
+  gocache: {}

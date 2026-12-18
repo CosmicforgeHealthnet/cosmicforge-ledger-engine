@@ -21,7 +21,8 @@ jobs:
         run: |
           test -s go.sum || { echo "Run make lock and commit go.mod/go.sum first"; exit 1; }
           docker run --rm -v "$PWD":/src -w /src golang:1.26.12-bookworm bash -eu -c '
-            export GOTOOLCHAIN=local
+            # The checkout belongs to another user, so git refuses to supply build metadata.
+            export GOTOOLCHAIN=local GOFLAGS=-buildvcs=false
             cp go.mod /tmp/mod.before; cp go.sum /tmp/sum.before
             go mod tidy; cmp /tmp/mod.before go.mod; cmp /tmp/sum.before go.sum
             go mod verify
@@ -32,6 +33,8 @@ jobs:
             go build ./cmd/...
             go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
           '
+      - name: Database, tenant isolation and API tests
+        run: make test-db
       - name: Local compose end-to-end security and financial tests
         run: |
           make local-up

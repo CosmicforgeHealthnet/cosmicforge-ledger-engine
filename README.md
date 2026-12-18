@@ -22,6 +22,7 @@ Install Docker Desktop or Engine, Compose v2, make and Python 3. Optional native
 make lock         # resolves direct pins, go.sum and Go formatting
 make local-up     # generates local secrets, builds, migrates and starts API/worker
 make seed         # creates synthetic tenant; securely stores role tokens
+make test-db      # unit, database, isolation and API tests in disposable containers
 make integration  # HTTP security, concurrency and sandbox financial smoke tests
 ```
 Inspect localhost:8080/health/ready; localhost:8080/v1/capabilities; localhost:9090/metrics.
@@ -65,7 +66,7 @@ scripts/                 provisioning, integration, release scripts
 All independent deployments with separate data and secrets. Only sandbox processing exists in this code. Staging and production API require HTTPS IdP introspection and TLS-verified PostgreSQL / authenticated TLS Redis. Do not use the Compose example as a production HA architecture. Read docs/RUNBOOK.md and deployments/aws/README.md before provisioning the reference AWS infrastructure. Branch protection, deployment reviewers, OIDC roles, verified base image digests, secret vault, IAM and workload configuration must be installed in the repository/cloud manually.
 
 ## Verification status
-Go compiler, Docker daemon, PostgreSQL and Redis were not available in the authoring runtime (the command named go was a board game). No compilation, dependency download, database migration, Docker run, unit test, security scan or integration test was executed there. Direct dependency versions are pinned, but transitive go.sum and gofmt must be generated in the first checkout (`make lock`) and verified/committed. CI is intentionally fail-closed if the lock is absent or changes. This is source for engineering review and first pipeline execution, not a certified release. See docs/VALIDATION.md for checks actually performed and outstanding acceptance gates.
+The source compiles and passes vet, gosec, govulncheck, unit, database, API and local end-to-end tests when run locally with Docker. `make test-db` migrates as a non-superuser and exercises the real restricted database roles; without it, database tests are skipped. The GitHub workflows, AWS deployment, Terraform, a real identity provider and load behaviour have not been exercised. This is not a certified release. docs/VALIDATION.md records the original authoring environment and the outstanding acceptance gates.
 
 ## References
 docs/ARCHITECTURE.md · docs/BLUEPRINT_TRACEABILITY.csv · docs/ANGULAR_INTEGRATION.md · docs/SECURITY.md · docs/RUNBOOK.md · docs/REFERENCES.md

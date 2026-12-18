@@ -1,4 +1,4 @@
-.PHONY: init-local lock local-up local-down seed test integration lint build logs
+.PHONY: init-local lock local-up local-down seed test test-db integration lint build logs
 init-local:
 	python3 scripts/init-local.py
 lock:
@@ -14,6 +14,9 @@ seed:
 	@echo "Local credentials written to .local/tenant.json (never commit)."
 test:
 	go test -race ./...
+# Runs every test against disposable PostgreSQL and Redis containers. Needs only Docker.
+test-db:
+	docker compose -f compose.test.yaml run --rm test; status=$$?; docker compose -f compose.test.yaml down; exit $$status
 integration:
 	python3 scripts/smoke.py
 lint:
