@@ -3,6 +3,7 @@ package store_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/cosmicforge-fintech/cufs/internal/testdb"
@@ -121,4 +122,56 @@ func TestUnlinkedRefundCanOnlyBeRejected(t *testing.T) {
 		t.Fatal(e)
 	}
 	x.decide(list[0].ID, "rejected")
+}
+
+// whileRefundIsUncommitted holds an uncommitted refund of 2000 open, starts attempt, commits once
+// attempt is waiting for it (or has finished without waiting), and returns attempt's result.
+// Unlike a plain race, this fails every time if the payment row is not locked.
+func (x fixture) whileRefundIsUncommitted(payment string, attempt func() error) error {
+	x.t.Helper()
+	tx, e := x.api.Begin(ctx)
+	if e != nil {
+		x.t.Fatal(e)
+	}
+	defer tx.Rollback(ctx)
+	if e = store.Scope(ctx, tx, x.ID); e != nil {
+		x.t.Fatal(e)
+	}
+	if _, e = tx.Exec(ctx, rawIntent, x.ID, "refund", 2000, testdb.Key(), payment); e != nil {
+		x.t.Fatal(e)
+	}
+	var pid int
+	if e = tx.QueryRow(ctx, "select pg_backend_pid()").Scan(&pid); e != nil {
+		x.t.Fatal(e)
+	}
+	done := make(chan error, 1)
+	go func() { done <- attempt() }()
+	for waiting := false; !waiting; {
+		select {
+		case early := <-done:
+			if e = tx.Commit(ctx); e != nil {
+				x.t.Fatal(e)
+			}
+			return early
+		case <-time.After(10 * time.Millisecond):
+			if e = x.migrator.QueryRow(ctx, "select exists(select 1 from pg_stat_activity where $1=any(pg_blocking_pids(pid)))", pid).Scan(&waiting); e != nil {
+				x.t.Fatal(e)
+			}
+		}
+	}
+	if e = tx.Commit(ctx); e != nil {
+		x.t.Fatal(e)
+	}
+	return <-done
+}
+func TestRefundWaitsForAnUncommittedRefund(t *testing.T) {
+	x := setup(t)
+	pay := x.confirmed()
+	e := x.whileRefundIsUncommitted(pay.ID, func() error { _, e := x.refund(pay.ID, 1000); return e })
+	wantErr(t, e, store.ErrRefundExceedsPayment)
+	pay = x.confirmed()
+	e = x.whileRefundIsUncommitted(pay.ID, func() error {
+		return x.exec(x.api, rawIntent, x.ID, "refund", 1000, testdb.Key(), pay.ID)
+	})
+	wantCode(t, e, raised)
 }
