@@ -11,4 +11,4 @@ production.yml expects these variables in the GitHub environment `production`, r
 - Configure OIDC federation with conditions on GitHub repository and the production environment, narrowly scoped permissions for ECR push/describe, task registration, update, run-task, pass-role and describe.
 - Doppler remains the source of production secrets and can sync them to Secrets Manager, from which ECS injects them. Use a separate production config and never reuse a staging value.
 
-The ECR repository must be immutable, encrypted, and scan on push. The image staging ran is copied into it unchanged; its Cosign signature must come from staging.yml on main for the same commit. Release refuses mutable image tags. Kubernetes/MSK remain later scale choices, not requirements of this foundation.
+The ECR repository must be immutable, encrypted, and scan on push. The image staging ran is copied into it unchanged; its Cosign signature must come from staging.yml on the `staging` branch for the same commit. Release refuses mutable image tags. Kubernetes/MSK remain later scale choices, not requirements of this foundation.

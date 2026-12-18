@@ -1,9 +1,9 @@
-# Every merge to main is checked and then deployed to the staging VPS.
+# Every push to the staging branch is checked and then deployed to the staging VPS.
 # Building and deploying stay off until the repository variable DEPLOY_ENABLED is "true".
 name: CUFS staging
 on:
   push:
-    branches: [main]
+    branches: [staging]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +18,7 @@ env:
   COSIGN_SHA256: 51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
 jobs:
   ci:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/staging'
     uses: ./.github/workflows/ci.yml
   build:
     needs: ci
@@ -81,4 +81,4 @@ jobs:
           REGISTRY_TOKEN: ${{ github.token }}
         run: |
           bash scripts/deploy-vps.sh
-          printf 'On staging: %s\nAfter testing, run the **CUFS production** workflow with this commit.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf 'On staging: %s\nAfter testing, merge staging into main, then run the **CUFS production** workflow with this commit.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

@@ -10,7 +10,7 @@ The server also runs other applications. Their nginx gateway (`cosmic_gateway_de
 3. **Server.** Docker is already installed, so do not run `setup-server.sh`; it is only for a new, empty server and refuses to run otherwise. As root: install the Doppler CLI, create a `deploy` user in the `docker` group with the public key from step 2, and create `/opt/cufs` owned by it.
 4. **Doppler.** Create a project `cufs` with a staging config. Run `python deployments/vps/make-env.py`, replace every `REPLACE_ME` in `.local/doppler-staging.env`, import the file into the staging config, then delete the file.
 5. **Doppler on the server.** Create a read-only service token for the staging config. On the server as the `deploy` user, run `read -rs T && printf '%s' "$T" | doppler configure set token --scope /opt/cufs; unset T`, paste the token and press Enter. It is not shown or kept in the shell history. Check with `cd /opt/cufs && doppler run -- printenv APP_ENV`, which must print `staging`.
-6. **GitHub.** In the repository, create an environment `staging` restricted to the `main` branch, containing:
+6. **GitHub.** In the repository, create an environment `staging` restricted to the `staging` branch, containing:
 
 | Name | Kind | Value |
 |---|---|---|
@@ -21,7 +21,7 @@ The server also runs other applications. Their nginx gateway (`cosmic_gateway_de
 | VPS_SSH_KEY | secret | The private key from step 2 |
 
 7. **Gateway.** After DNS points at the server, put `deployments/vps/nginx-gateway.inc` in place with the real domain, obtain a certificate with certbot, include the file from the gateway's nginx configuration, test with `nginx -t`, and only then reload. Back up the gateway configuration first: a mistake there affects every application on the server.
-8. **Switch on.** Set the repository variable `DEPLOY_ENABLED` to `true`. The next merge to `main` deploys.
+8. **Switch on.** Set the repository variable `DEPLOY_ENABLED` to `true`. The next push to `staging` deploys.
 
 ## Values in Doppler
 | Name | Meaning |
