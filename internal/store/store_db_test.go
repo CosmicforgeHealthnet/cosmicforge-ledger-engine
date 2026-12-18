@@ -41,11 +41,40 @@ func intent(kind string) financial.CreateIntent {
 }
 func (x fixture) create(kind string) financial.Intent {
 	x.t.Helper()
+	if kind == "refund" {
+		out, e := x.refund(x.confirmed().ID, 2500)
+		if e != nil {
+			x.t.Fatal(e)
+		}
+		return out
+	}
 	out, _, e := x.f.Create(ctx, x.As("maker"), intent(kind), testdb.Key())
 	if e != nil {
 		x.t.Fatal(e)
 	}
 	return out
+}
+
+// confirmed returns a confirmed payment of 2500.
+func (x fixture) confirmed() financial.Intent {
+	x.t.Helper()
+	out, e := x.f.ConfirmSandbox(ctx, x.As("sandbox_operator"), x.create("payment").ID)
+	if e != nil {
+		x.t.Fatal(e)
+	}
+	return out
+}
+func (x fixture) refund(payment string, amount int64) (financial.Intent, error) {
+	in := intent("refund")
+	in.PaymentID, in.AmountMinor = payment, amount
+	out, _, e := x.f.Create(ctx, x.As("maker"), in, testdb.Key())
+	return out, e
+}
+func (x fixture) decide(id, decision string) {
+	x.t.Helper()
+	if _, e := x.f.Decide(ctx, x.As("checker"), id, decision, "ok"); e != nil {
+		x.t.Fatal(e)
+	}
 }
 func (x fixture) wantCounts(want map[string]int) {
 	x.t.Helper()
@@ -224,7 +253,7 @@ func TestOnlyPaymentsCanBeConfirmed(t *testing.T) {
 		_, e = x.f.ConfirmSandbox(ctx, x.As("sandbox_operator"), i.ID)
 		wantErr(t, e, store.ErrConflict)
 	}
-	x.wantCounts(map[string]int{"journal": 0})
+	x.wantCounts(map[string]int{"journal": 1}) // only the payment being refunded
 }
 func TestDecide(t *testing.T) {
 	x := setup(t)

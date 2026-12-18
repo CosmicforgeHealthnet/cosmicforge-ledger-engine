@@ -85,7 +85,10 @@ paths:
                 $ref: '#/components/schemas/Problem'
     post:
       operationId: createIntent
-      description: Create a synthetic instruction; no real funds.
+      description: >-
+        Create a synthetic instruction; no real funds. A refund must name a confirmed payment of the same
+        merchant. Pending and approved refunds together cannot exceed it; rejecting one releases its amount.
+        Refund errors are payment_not_found (404), payment_not_refundable (409) and refund_exceeds_payment (409).
       security: *id002
       parameters:
       - name: tenant
@@ -469,3 +472,7 @@ components:
         reference:
           type: string
           pattern: ^[A-Za-z0-9._:-]{1,100}$
+        payment_id:
+          type: string
+          format: uuid
+          description: The confirmed payment being refunded. Required for a refund, not accepted otherwise.

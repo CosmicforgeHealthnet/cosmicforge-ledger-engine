@@ -6,7 +6,7 @@ Existing Angular PORTAL_REPOSITORY mock port must be replaced by a typed HTTP ad
 | Overview | GET balances and intents | Real aggregation, paged filters |
 | Transactions | GET intents | Payment intent/leg DTOs |
 | Transaction details | GET intents/{id}, truth | Evidence timeline |
-| Refunds | POST intents kind refund, checker approval | Original payment binding, reserve/refund execution |
+| Refunds | POST intents kind refund with payment_id, capped at the payment, checker approval | Refund execution and ledger posting |
 | Customers | GET/POST customers | Privacy-safe verified customer identity |
 | Balances | GET balances | Full ledger projection, currency and availability |
 | Settlements | None | Settlement obligations, reconciliation |

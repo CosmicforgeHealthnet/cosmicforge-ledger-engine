@@ -255,6 +255,12 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 404, "not_found")
 	case errors.Is(e, store.ErrConflict):
 		fail(w, r, 409, "conflict")
+	case errors.Is(e, store.ErrPaymentNotFound):
+		fail(w, r, 404, "payment_not_found")
+	case errors.Is(e, store.ErrPaymentNotRefundable):
+		fail(w, r, 409, "payment_not_refundable")
+	case errors.Is(e, store.ErrRefundExceedsPayment):
+		fail(w, r, 409, "refund_exceeds_payment")
 	case errors.Is(e, store.ErrForbidden):
 		fail(w, r, 403, "forbidden")
 	default:

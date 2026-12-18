@@ -19,6 +19,9 @@ type CreateIntent struct {
 	AmountMinor int64  `json:"amount_minor"`
 	Currency    string `json:"currency"`
 	Reference   string `json:"reference"`
+	// PaymentID is the payment a refund returns. Omitted when empty so that request
+	// hashes stored for other kinds before this field existed still match on replay.
+	PaymentID string `json:"payment_id,omitempty"`
 }
 
 func (i CreateIntent) Validate() error {
@@ -33,6 +36,12 @@ func (i CreateIntent) Validate() error {
 	}
 	if !refPattern.MatchString(i.Reference) {
 		return errors.New("invalid reference")
+	}
+	if i.Kind == "refund" && !ValidID(i.PaymentID) {
+		return errors.New("a refund requires the payment_id it returns")
+	}
+	if i.Kind != "refund" && i.PaymentID != "" {
+		return errors.New("payment_id is only valid for a refund")
 	}
 	return nil
 }
@@ -59,4 +68,5 @@ type Intent struct {
 	CreatedBy   string `json:"created_by"`
 	CreatedAt   string `json:"created_at"`
 	Mode        string `json:"mode"`
+	PaymentID   string `json:"payment_id,omitempty"`
 }
