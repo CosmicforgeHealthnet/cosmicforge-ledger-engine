@@ -43,5 +43,29 @@ The server also runs other applications. Their nginx gateway (`cosmic_gateway_de
 - Changing a database password in Doppler is not enough: run `ALTER ROLE <account> PASSWORD ...` in PostgreSQL as well, then deploy.
 - Anyone in the `docker` group, including the deployment key, effectively has root on this server, including the other applications on it. Protect them accordingly.
 
+## Merchants and their members
+On the server as `deploy`, using the version that is currently deployed:
+
+```
+cd /opt/cufs/deployments/vps
+bash merchant.sh create -name "Shop name" -owner <user ID>
+bash merchant.sh set -merchant <merchant ID> -user <user ID> -role maker
+bash merchant.sh remove -merchant <merchant ID> -user <user ID>
+bash merchant.sh list
+```
+
+The user ID is the number on the user's page in Zitadel, not their email address. `set` adds a member or changes their role. A member has one role per merchant:
+
+| Role | Can do, besides reading |
+|---|---|
+| owner | Create payments, refunds and transfers; manage applications and customers |
+| maker | Create payments, refunds and transfers |
+| checker | Approve or reject refunds and transfers |
+| developer | Manage applications and customers |
+| sandbox_operator | Confirm simulated payments |
+| auditor | Nothing else |
+
+A merchant always keeps at least one owner. Every change is written to the merchant's audit history as `operator-command`; it does not say which person ran it.
+
 ## Not covered
-There are no database backups: staging holds only fictional data that can be recreated. A login also needs a merchant and membership in the database, and there is no command for creating them outside local yet.
+There are no database backups: staging holds only fictional data that can be recreated.

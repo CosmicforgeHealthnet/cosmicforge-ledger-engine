@@ -13,11 +13,13 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
  go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/api ./cmd/api && \
  go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/worker ./cmd/worker && \
  go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/migrate ./cmd/migrate && \
+ go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/merchant ./cmd/merchant && \
  go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/seed ./cmd/seed
 FROM ${RUN_IMAGE}
 COPY --from=build /out/api /app/api
 COPY --from=build /out/worker /app/worker
 COPY --from=build /out/migrate /app/migrate
+COPY --from=build /out/merchant /app/merchant
 COPY --from=build /out/seed /app/seed
 USER 65532:65532
 EXPOSE 8080 9090

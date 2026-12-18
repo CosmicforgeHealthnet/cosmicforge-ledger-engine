@@ -92,6 +92,15 @@ services:
       DATABASE_URL: postgres://cufs_migrator:${DB_MIGRATOR_PASSWORD}@cufs-postgres:5432/cufs?sslmode=verify-full
     depends_on:
       postgres: {condition: service_healthy}
+  # Run by merchant.sh. It uses the migration account, because the API account cannot grant access.
+  merchant:
+    <<: *app
+    profiles: ["operator"]
+    entrypoint: ["/app/merchant"]
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgres://cufs_migrator:${DB_MIGRATOR_PASSWORD}@cufs-postgres:5432/cufs?sslmode=verify-full
+      OIDC_ISSUER: ${OIDC_ISSUER:?}
   cufs-api:
     <<: *app
     environment:
