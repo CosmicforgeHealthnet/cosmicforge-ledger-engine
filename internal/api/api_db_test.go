@@ -41,7 +41,7 @@ func setup(t *testing.T) client {
 	t.Cleanup(func() { _ = limit.Client.Close() })
 	s := api.Service{
 		Finance: testdb.Financial(t, pool), Auth: identity.Local{Directory: store.Directory{Pool: pool}}, Limit: limit,
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Metrics: &telemetry.Metrics{}, Origin: origin, Environment: "local", Ready: pool.Ping,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Metrics: &telemetry.Metrics{}, Origin: origin, Environment: "local",
 	}
 	return client{t, s.Handler(), testdb.NewTenant(t, testdb.Migrator(t))}
 }

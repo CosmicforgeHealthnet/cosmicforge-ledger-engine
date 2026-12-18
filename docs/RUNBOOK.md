@@ -3,7 +3,7 @@
 1. Install Docker Engine/Desktop with Compose v2, make, Python3. Use Go 1.26.12 if native.
 2. Run make lock (first checkout only) to resolve the pinned direct dependencies, generate go.sum, format sources. Review changes and run go mod verify; commit go.mod/go.sum before CI.
 3. make local-up; check docker compose ps; make seed (writes private 8h credentials to .local/tenant.json).
-4. curl http://localhost:8080/health/ready; make integration. Metrics http://localhost:9090/metrics (localhost only).
+4. curl http://localhost:8080/health/ready (lists postgres, redis, river and worker; causes of a "down" are in the API log); make integration. Metrics http://localhost:9090/metrics (localhost only).
 5. make local-down retains volume. For a wholly disposable local database only, docker compose down -v deletes it and all synthetic data. Do not use on staging/production.
 
 ## Non-local

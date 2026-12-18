@@ -23,15 +23,23 @@ paths:
   /health/ready:
     get:
       operationId: health_ready
+      description: >-
+        Shows postgres, redis, river and worker as connected or down. A stopped worker is reported but does not
+        make the API unready, because its jobs wait in the queue.
       security: []
       responses:
         '200':
-          description: Success
+          description: Ready
           content:
             application/json:
-              schema: *id001
+              schema:
+                $ref: '#/components/schemas/Readiness'
         '503':
-          description: Unavailable
+          description: A required dependency is down
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Readiness'
   /v1/capabilities:
     get:
       operationId: v1_capabilities
@@ -442,6 +450,22 @@ components:
       - code
       - request_id
       properties:
+        code:
+          type: string
+        request_id:
+          type: string
+    Readiness:
+      type: object
+      required: [status, checks]
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [connected, down]
         code:
           type: string
         request_id:
