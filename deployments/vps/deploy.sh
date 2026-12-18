@@ -20,10 +20,10 @@ healthy(){
  return 1
 }
 start(){ dc up -d --remove-orphans cufs-api worker && healthy; }
-# Registries sometimes drop a connection, so try a few times before giving up.
-for try in 1 2 3 4 5; do
- if dc pull --quiet; then break; fi
- [[ $try -lt 5 ]] || { echo "Could not download the images"; exit 1; }
+# Download only what is missing. A registry connection can drop or hang, so limit each try and repeat.
+for try in 1 2 3 4; do
+ if CUFS_IMAGE="$image" timeout --kill-after=10 240 doppler run -- docker compose --profile migration pull --quiet --policy missing; then break; fi
+ [[ $try -lt 4 ]] || { echo "Could not download the images"; exit 1; }
  echo "Download failed, trying again"; sleep $((try*10))
 done
 dc run --rm migrate </dev/null

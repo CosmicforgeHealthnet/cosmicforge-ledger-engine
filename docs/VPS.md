@@ -37,6 +37,7 @@ The server also runs other applications. Their nginx gateway (`cosmic_gateway_de
 
 ## Running it
 - Each deployment migrates, starts the new image, and waits for every check on `/health/ready`. If that fails, the previous image is restored and the GitHub run fails. Migrations are not undone.
+- Deployments download only missing images, so PostgreSQL and Redis updates are not automatic. To take one, run `docker pull postgres:17-bookworm` and `docker pull redis:7.4-alpine` on the server, then deploy.
 - Logs, on the server as `deploy`: `docker logs --tail 100 cufs-cufs-api-1` (or `cufs-worker-1`).
 - After changing a setting in Doppler, deploy again by running the staging workflow.
 - Changing a database password in Doppler is not enough: run `ALTER ROLE <account> PASSWORD ...` in PostgreSQL as well, then deploy.
