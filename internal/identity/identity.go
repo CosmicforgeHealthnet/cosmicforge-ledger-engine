@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/cosmicforge-fintech/cufs/internal/telemetry"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -85,6 +87,9 @@ func audienceMatches(raw json.RawMessage, expected string) bool {
 	}
 	return false
 }
+func unavailable(reason string) error {
+	return errors.Join(ErrUnavailable, telemetry.SafeError(reason))
+}
 func (i Introspector) Verify(ctx context.Context, token, tenant string) (Principal, error) {
 	if len(token) < 16 || len(token) > 8192 {
 		return Principal{}, ErrUnauthenticated
@@ -92,27 +97,27 @@ func (i Introspector) Verify(ctx context.Context, token, tenant string) (Princip
 	data := url.Values{"token": {token}, "token_type_hint": {"access_token"}}
 	req, e := http.NewRequestWithContext(ctx, http.MethodPost, i.Endpoint, strings.NewReader(data.Encode()))
 	if e != nil {
-		return Principal{}, ErrUnavailable
+		return Principal{}, unavailable("introspection request invalid")
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	req.SetBasicAuth(url.QueryEscape(i.ClientID), url.QueryEscape(i.Secret))
 	res, e := i.HTTP.Do(req)
 	if e != nil {
-		return Principal{}, ErrUnavailable
+		return Principal{}, errors.Join(ErrUnavailable, e)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return Principal{}, ErrUnavailable
+		return Principal{}, unavailable("introspection returned status " + strconv.Itoa(res.StatusCode))
 	}
 	var c claims
 	dec := json.NewDecoder(io.LimitReader(res.Body, 32<<10))
 	if dec.Decode(&c) != nil {
-		return Principal{}, ErrUnavailable
+		return Principal{}, unavailable("introspection response invalid")
 	}
 	var trailing any
 	if dec.Decode(&trailing) != io.EOF {
-		return Principal{}, ErrUnavailable
+		return Principal{}, unavailable("introspection response invalid")
 	}
 	now := time.Now().Unix()
 	if !c.Active || c.Subject == "" || len(c.Subject) > 255 || c.Issuer != i.Issuer || !audienceMatches(c.Audience, i.Audience) || c.Expiry <= now || c.NotBefore > now {

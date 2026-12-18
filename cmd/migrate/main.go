@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/cosmicforge-fintech/cufs/internal/config"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
+	"github.com/cosmicforge-fintech/cufs/internal/telemetry"
 	"github.com/cosmicforge-fintech/cufs/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -59,7 +60,7 @@ func run() error {
 	if e = lock.QueryRow(ctx, "select environment from cufs.database_environment where singleton=true").Scan(&target); e != nil || target != c.Environment {
 		return errors.New("database deployment environment mismatch")
 	}
-	for i, name := range []string{"001_foundation.sql", "002_integrity.sql"} {
+	for i, name := range migrations.Ordered {
 		version := i + 1
 		b, e := migrations.Files.ReadFile(name)
 		if e != nil {
@@ -89,7 +90,7 @@ func run() error {
 		}
 		if e != nil {
 			_ = tx.Rollback(ctx)
-			return fmt.Errorf("migration %d SQL failed; inspect database administrator logs", version)
+			return fmt.Errorf("migration %d SQL failed (%s); inspect database administrator logs", version, telemetry.Describe(e))
 		}
 		if e = tx.Commit(ctx); e != nil {
 			return fmt.Errorf("migration %d commit failed", version)
@@ -100,7 +101,7 @@ func run() error {
 		return errors.New("River migrator initialization failed")
 	}
 	if _, e = m.Migrate(ctx, rivermigrate.DirectionUp, nil); e != nil {
-		return errors.New("River migration failed")
+		return fmt.Errorf("River migration failed (%s)", telemetry.Describe(e))
 	}
 	// Role creation/bootstrap is infrastructure-owned. No runtime role can grant itself access.
 	_, e = lock.Exec(ctx, `GRANT USAGE ON SCHEMA cufs TO cufs_api,cufs_worker;
@@ -116,7 +117,7 @@ func run() error {
  GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO cufs_api,cufs_worker;
  REVOKE CREATE ON SCHEMA public FROM PUBLIC,cufs_api,cufs_worker;`)
 	if e != nil {
-		return errors.New("database role grants failed")
+		return fmt.Errorf("database role grants failed (%s)", telemetry.Describe(e))
 	}
 	// API has no permission to use local credential lookups outside local deployments.
 	if c.Environment == "local" {

@@ -17,7 +17,7 @@ func (d Directory) Membership(ctx context.Context, iss, sub, tenant string) (ide
 		if errors.Is(e, pgx.ErrNoRows) {
 			return p, identity.ErrUnauthenticated
 		}
-		return p, identity.ErrUnavailable
+		return p, errors.Join(identity.ErrUnavailable, e)
 	}
 	if p.Role == "" {
 		return p, identity.ErrUnauthenticated
@@ -31,7 +31,7 @@ func (d Directory) LocalToken(ctx context.Context, hash, tenant string) (identit
 		return p, identity.ErrUnauthenticated
 	}
 	if e != nil {
-		return p, identity.ErrUnavailable
+		return p, errors.Join(identity.ErrUnavailable, e)
 	}
 	return p, nil
 }

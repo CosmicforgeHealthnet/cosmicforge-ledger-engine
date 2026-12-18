@@ -6,10 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
 	"net/http"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -56,7 +59,8 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/ready", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		if s.Ready(ctx) != nil {
+		if e := s.Ready(ctx); e != nil {
+			s.logFailure(r, "not_ready", e)
 			fail(w, r, 503, "not_ready")
 			return
 		}
@@ -122,11 +126,16 @@ func (s Service) middleware(next http.Handler) http.Handler {
 		}
 		sw := &statusWriter{ResponseWriter: w}
 		defer func() {
-			if recover() != nil {
+			if v := recover(); v != nil {
 				if sw.Status == 0 {
 					fail(sw, r, 500, "internal_error")
 				}
-				s.Log.Error("handler panic", "request_id", id)
+				// Runtime errors are safe to print; any other panic value may hold request data.
+				reason := fmt.Sprintf("type=%T", v)
+				if re, ok := v.(runtime.Error); ok {
+					reason = re.Error()
+				}
+				s.Log.Error("handler panic", "request_id", id, "reason", reason, "stack", string(debug.Stack()))
 			}
 			status := sw.Status
 			if status == 0 {
@@ -136,7 +145,7 @@ func (s Service) middleware(next http.Handler) http.Handler {
 			if status >= 500 {
 				s.Metrics.Failures.Add(1)
 			}
-			// No URL, body, query, token, subject, or database error is logged.
+			// No URL, body, query, token, subject, or raw error text is logged.
 			s.Log.Info("http", "request_id", id, "method", r.Method, "status", status, "duration_ms", time.Since(start).Milliseconds())
 		}()
 		origin := r.Header.Get("Origin")
@@ -183,6 +192,7 @@ func (s Service) auth(action string, h http.HandlerFunc) http.Handler {
 		}
 		p, e := s.Auth.Verify(r.Context(), token, tenant)
 		if errors.Is(e, identity.ErrUnavailable) {
+			s.logFailure(r, "identity_unavailable", e)
 			fail(w, r, 503, "identity_unavailable")
 			return
 		}
@@ -196,6 +206,7 @@ func (s Service) auth(action string, h http.HandlerFunc) http.Handler {
 		}
 		ok, e := s.Limit.Allow(r.Context(), tenant+":"+store.Actor(p), 120)
 		if e != nil {
+			s.logFailure(r, "rate_limit_unavailable", e)
 			fail(w, r, 503, "rate_limit_unavailable")
 			return
 		}
@@ -232,7 +243,13 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 	return true
 }
-func respondErr(w http.ResponseWriter, r *http.Request, e error) {
+
+// logFailure records the route pattern (never the concrete URL) and a redacted cause.
+func (s Service) logFailure(r *http.Request, code string, e error) {
+	id, _ := r.Context().Value(ridKey{}).(string)
+	s.Log.Error("request failed", "request_id", id, "route", r.Pattern, "code", code, "reason", telemetry.Describe(e))
+}
+func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 	switch {
 	case errors.Is(e, store.ErrNotFound):
 		fail(w, r, 404, "not_found")
@@ -241,6 +258,7 @@ func respondErr(w http.ResponseWriter, r *http.Request, e error) {
 	case errors.Is(e, store.ErrForbidden):
 		fail(w, r, 403, "forbidden")
 	default:
+		s.logFailure(r, "internal_error", e)
 		fail(w, r, 500, "internal_error")
 	}
 }
@@ -288,7 +306,7 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 	}
 	out, replay, e := s.Finance.Create(r.Context(), principal(r), in, k[0])
 	if e != nil {
-		respondErr(w, r, e)
+		s.respondErr(w, r, e)
 		return
 	}
 	if replay {
@@ -305,7 +323,7 @@ func (s Service) get(w http.ResponseWriter, r *http.Request) {
 	}
 	out, e := s.Finance.Get(r.Context(), principal(r), id)
 	if e != nil {
-		respondErr(w, r, e)
+		s.respondErr(w, r, e)
 		return
 	}
 	write(w, 200, out)
@@ -317,7 +335,7 @@ func (s Service) truth(w http.ResponseWriter, r *http.Request) {
 	}
 	out, e := s.Finance.Get(r.Context(), principal(r), id)
 	if e != nil {
-		respondErr(w, r, e)
+		s.respondErr(w, r, e)
 		return
 	}
 	write(w, 200, map[string]any{"intent_id": out.ID, "state": out.State, "processing_mode": "sandbox", "authoritative_for_live_money": false, "source": "CUFS sandbox state", "financial_finality": false})
@@ -329,7 +347,7 @@ func (s Service) list(w http.ResponseWriter, r *http.Request) {
 	}
 	out, e := s.Finance.List(r.Context(), principal(r), l, o)
 	if e != nil {
-		respondErr(w, r, e)
+		s.respondErr(w, r, e)
 		return
 	}
 	write(w, 200, map[string]any{"items": out, "limit": l, "offset": o})
@@ -353,7 +371,7 @@ func (s Service) decide(decision string) http.HandlerFunc {
 		}
 		out, e := s.Finance.Decide(r.Context(), principal(r), id, decision, body.Reason)
 		if e != nil {
-			respondErr(w, r, e)
+			s.respondErr(w, r, e)
 			return
 		}
 		write(w, 200, out)
@@ -366,7 +384,7 @@ func (s Service) confirm(w http.ResponseWriter, r *http.Request) {
 	}
 	out, e := s.Finance.ConfirmSandbox(r.Context(), principal(r), id)
 	if e != nil {
-		respondErr(w, r, e)
+		s.respondErr(w, r, e)
 		return
 	}
 	write(w, 200, out)
@@ -374,7 +392,7 @@ func (s Service) confirm(w http.ResponseWriter, r *http.Request) {
 func (s Service) balance(w http.ResponseWriter, r *http.Request) {
 	out, e := s.Finance.Balance(r.Context(), principal(r))
 	if e != nil {
-		respondErr(w, r, e)
+		s.respondErr(w, r, e)
 		return
 	}
 	write(w, 200, out)
@@ -387,7 +405,7 @@ func (s Service) registryList(k string) http.HandlerFunc {
 		}
 		out, e := s.Finance.RegistryList(r.Context(), principal(r), k, l, o)
 		if e != nil {
-			respondErr(w, r, e)
+			s.respondErr(w, r, e)
 			return
 		}
 		write(w, 200, map[string]any{"items": out, "limit": l, "offset": o})
@@ -409,7 +427,7 @@ func (s Service) registryCreate(k string) http.HandlerFunc {
 		}
 		out, e := s.Finance.RegistryCreate(r.Context(), principal(r), k, body.Value)
 		if e != nil {
-			respondErr(w, r, e)
+			s.respondErr(w, r, e)
 			return
 		}
 		write(w, 201, out)

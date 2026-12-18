@@ -30,7 +30,8 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./deployments/local/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
     healthcheck:
-      test: ["CMD-SHELL","pg_isready -U cufs_migrator -d cufs"]
+      # Check over TCP: the temporary server used for first-time setup only listens on the Unix socket.
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U cufs_migrator -d cufs"]
       interval: 3s
       timeout: 3s
       retries: 20
