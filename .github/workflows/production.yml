@@ -1,0 +1,62 @@
+# Started by hand only: running this workflow is the production approval.
+# It never builds. It releases the exact image that already passed staging.
+# To roll back, run it again with the previously released commit.
+name: CUFS production
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full 40-character commit that was tested on staging
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: production-cufs
+  cancel-in-progress: false
+jobs:
+  production:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+      deployments: read
+    env:
+      APP_ENV: production
+      RELEASE_COMMIT: ${{ inputs.commit }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+      ECS_API_SERVICE: ${{ vars.ECS_API_SERVICE }}
+      ECS_WORKER_SERVICE: ${{ vars.ECS_WORKER_SERVICE }}
+      ECS_MIGRATION_FAMILY: ${{ vars.ECS_MIGRATION_FAMILY }}
+      HEALTH_URL: ${{ vars.HEALTH_URL }}
+      COSIGN_VERSION: ${{ vars.COSIGN_VERSION }}
+      COSIGN_SHA256: ${{ vars.COSIGN_SHA256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Require a successful staging deployment of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/require-staging.sh
+      - run: bash scripts/aws-oidc.sh
+      - run: bash scripts/install-cosign.sh
+      - name: Verify and promote exact signed staging digest
+        run: |
+          set -euo pipefail
+          # Tags are immutable, so the commit tag names the image that staging ran. Deploy by digest.
+          registry="${ECR_REPOSITORY%%/*}"
+          digest="$(aws ecr describe-images --registry-id "${registry%%.*}" --repository-name "${ECR_REPOSITORY#*/}" --image-ids "imageTag=$RELEASE_COMMIT" --query 'imageDetails[0].imageDigest' --output text)"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          export CUFS_IMAGE="$ECR_REPOSITORY@$digest"
+          identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/staging.yml@refs/heads/main"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$CUFS_IMAGE" >/dev/null
+          bash scripts/deploy-ecs.sh
+          printf 'Released %s to production as %s\n' "$RELEASE_COMMIT" "$CUFS_IMAGE" >> "$GITHUB_STEP_SUMMARY"
