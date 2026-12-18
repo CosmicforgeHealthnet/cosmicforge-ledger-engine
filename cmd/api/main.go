@@ -60,11 +60,11 @@ func run(log *slog.Logger) error {
 		a = identity.Local{Directory: d}
 	}
 	metrics := &telemetry.Metrics{}
-	service := api.Service{Finance: store.Financial{Pool: p, Publisher: jobs.Publisher{Client: jc}}, Auth: a, Limit: lim, Log: log, Metrics: metrics, Origin: c.Origin, Environment: c.Environment, Ready: func(ctx context.Context) error {
-		if e := p.Ping(ctx); e != nil {
-			return e
-		}
-		return lim.Client.Ping(ctx).Err()
+	service := api.Service{Finance: store.Financial{Pool: p, Publisher: jobs.Publisher{Client: jc}}, Auth: a, Limit: lim, Log: log, Metrics: metrics, Origin: c.Origin, Environment: c.Environment, Checks: []api.Check{
+		{Name: "postgres", Required: true, Run: p.Ping},
+		{Name: "redis", Required: true, Run: func(ctx context.Context) error { return lim.Client.Ping(ctx).Err() }},
+		{Name: "river", Required: true, Run: func(ctx context.Context) error { return jobs.CheckQueue(ctx, p) }},
+		{Name: "worker", Run: func(ctx context.Context) error { return jobs.CheckWorker(ctx, p) }},
 	}}
 	server := &http.Server{Addr: c.Listen, Handler: service.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	mon := &http.Server{Addr: c.MetricsListen, Handler: metrics, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 20 * time.Second, MaxHeaderBytes: 8 << 10}

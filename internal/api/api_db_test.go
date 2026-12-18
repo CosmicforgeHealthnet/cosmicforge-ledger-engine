@@ -41,7 +41,7 @@ func setup(t *testing.T) client {
 	t.Cleanup(func() { _ = limit.Client.Close() })
 	s := api.Service{
 		Finance: testdb.Financial(t, pool), Auth: identity.Local{Directory: store.Directory{Pool: pool}}, Limit: limit,
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Metrics: &telemetry.Metrics{}, Origin: origin, Environment: "local", Ready: pool.Ping,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Metrics: &telemetry.Metrics{}, Origin: origin, Environment: "local",
 	}
 	return client{t, s.Handler(), testdb.NewTenant(t, testdb.Migrator(t))}
 }
@@ -80,9 +80,18 @@ func (c client) want(r response, code int, problem string) {
 func body(kind string) string {
 	return `{"kind":"` + kind + `","amount_minor":2500,"currency":"NGN","reference":"` + testdb.Key() + `"}`
 }
+func refundBody(payment, amount string) string {
+	return `{"kind":"refund","amount_minor":` + amount + `,"currency":"NGN","reference":"` + testdb.Key() + `","payment_id":"` + payment + `"}`
+}
 func (c client) create(kind string) string {
 	c.t.Helper()
-	r := c.do("maker", "POST", "/intents", body(kind))
+	in := body(kind)
+	if kind == "refund" {
+		pay := c.create("payment")
+		c.want(c.do("sandbox_operator", "POST", "/intents/"+pay+"/simulate-confirm", ""), 200, "")
+		in = refundBody(pay, "2500")
+	}
+	r := c.do("maker", "POST", "/intents", in)
 	c.want(r, 201, "")
 	return r.Body["id"].(string)
 }
@@ -170,6 +179,7 @@ func TestInvalidRequests(t *testing.T) {
 		{"unknown field", "maker", "POST", "/intents", `{"kind":"payment","state":"approved"}`, nil, 400, "invalid_json"},
 		{"decimal amount", "maker", "POST", "/intents", `{"kind":"payment","amount_minor":1.5,"currency":"NGN","reference":"x"}`, nil, 400, "invalid_json"},
 		{"zero amount", "maker", "POST", "/intents", `{"kind":"payment","amount_minor":0,"currency":"NGN","reference":"x"}`, nil, 422, "invalid_intent"},
+		{"refund without payment", "maker", "POST", "/intents", body("refund"), nil, 422, "invalid_intent"},
 		{"too large", "maker", "POST", "/intents", `{"kind":"` + strings.Repeat("x", 65<<10) + `"}`, nil, 413, "body_too_large"},
 		{"empty reason", "checker", "POST", approve, `{"reason":" "}`, nil, 422, "invalid_reason"},
 		{"empty value", "owner", "POST", "/customers", `{"value":" "}`, nil, 422, "invalid_value"},
@@ -209,4 +219,17 @@ func TestRateLimitIsPerActor(t *testing.T) {
 		t.Fatal("limit never applied")
 	}
 	c.want(c.do("owner", "GET", "/balances", ""), 200, "")
+}
+func TestRefundErrors(t *testing.T) {
+	c := setup(t)
+	pay := c.create("payment")
+	c.want(c.do("maker", "POST", "/intents", refundBody(pay, "1")), 409, "payment_not_refundable")
+	c.want(c.do("sandbox_operator", "POST", "/intents/"+pay+"/simulate-confirm", ""), 200, "")
+	c.want(c.do("maker", "POST", "/intents", refundBody(pay, "2501")), 409, "refund_exceeds_payment")
+	c.want(c.do("maker", "POST", "/intents", refundBody("00000000-0000-4000-8000-000000000000", "1")), 404, "payment_not_found")
+	r := c.do("maker", "POST", "/intents", refundBody(pay, "2500"))
+	c.want(r, 201, "")
+	if r.Body["payment_id"] != pay {
+		t.Fatal(r.Body)
+	}
 }

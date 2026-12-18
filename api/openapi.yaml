@@ -23,15 +23,23 @@ paths:
   /health/ready:
     get:
       operationId: health_ready
+      description: >-
+        Shows postgres, redis, river and worker as connected or down. A stopped worker is reported but does not
+        make the API unready, because its jobs wait in the queue.
       security: []
       responses:
         '200':
-          description: Success
+          description: Ready
           content:
             application/json:
-              schema: *id001
+              schema:
+                $ref: '#/components/schemas/Readiness'
         '503':
-          description: Unavailable
+          description: A required dependency is down
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Readiness'
   /v1/capabilities:
     get:
       operationId: v1_capabilities
@@ -85,7 +93,10 @@ paths:
                 $ref: '#/components/schemas/Problem'
     post:
       operationId: createIntent
-      description: Create a synthetic instruction; no real funds.
+      description: >-
+        Create a synthetic instruction; no real funds. A refund must name a confirmed payment of the same
+        merchant. Pending and approved refunds together cannot exceed it; rejecting one releases its amount.
+        Refund errors are payment_not_found (404), payment_not_refundable (409) and refund_exceeds_payment (409).
       security: *id002
       parameters:
       - name: tenant
@@ -443,6 +454,22 @@ components:
           type: string
         request_id:
           type: string
+    Readiness:
+      type: object
+      required: [status, checks]
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [connected, down]
+        code:
+          type: string
+        request_id:
+          type: string
     CreateIntent:
       type: object
       additionalProperties: false
@@ -469,3 +496,7 @@ components:
         reference:
           type: string
           pattern: ^[A-Za-z0-9._:-]{1,100}$
+        payment_id:
+          type: string
+          format: uuid
+          description: The confirmed payment being refunded. Required for a refund, not accepted otherwise.

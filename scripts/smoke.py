@@ -53,8 +53,10 @@ truth=req("GET",p+"/intents/"+id+"/truth","owner")
 assert truth["financial_finality"] is False and truth["authoritative_for_live_money"] is False
 balance=int(req("GET",p+"/balances","owner")["simulated_payable_minor"])
 assert balance-initial==5000000, "duplicate or missing ledger posting"
-refund=req("POST",p+"/intents","maker",{"kind":"refund","currency":"NGN","amount_minor":100,"reference":"REF-"+uuid.uuid4().hex},uuid.uuid4().hex,status=201)
-assert refund["state"]=="approval_pending"
+refund=req("POST",p+"/intents","maker",{"kind":"refund","currency":"NGN","amount_minor":100,"reference":"REF-"+uuid.uuid4().hex,"payment_id":id},uuid.uuid4().hex,status=201)
+assert refund["state"]=="approval_pending" and refund["payment_id"]==id
+over=req("POST",p+"/intents","maker",{"kind":"refund","currency":"NGN","amount_minor":5000000,"reference":"REF-"+uuid.uuid4().hex,"payment_id":id},uuid.uuid4().hex,status=409)
+assert over["code"]=="refund_exceeds_payment"
 req("POST",p+"/intents/"+refund["id"]+"/approve","maker",{"reason":"test"},status=403)
 assert req("POST",p+"/intents/"+refund["id"]+"/approve","checker",{"reason":"synthetic approval"})["state"]=="approved"
 req("POST",p+"/intents/"+refund["id"]+"/simulate-confirm","sandbox_operator",status=409)

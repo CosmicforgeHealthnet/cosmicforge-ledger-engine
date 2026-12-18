@@ -18,6 +18,9 @@ import (
 var ErrNotFound = errors.New("not found")
 var ErrConflict = errors.New("conflict")
 var ErrForbidden = errors.New("forbidden")
+var ErrPaymentNotFound = errors.New("payment not found")
+var ErrPaymentNotRefundable = errors.New("payment is not refundable")
+var ErrRefundExceedsPayment = errors.New("refunds exceed payment")
 
 type Publisher interface {
 	Publish(context.Context, pgx.Tx, events.Event) error
@@ -33,12 +36,12 @@ func Actor(p identity.Principal) string {
 }
 func isUnique(e error) bool { var pg *pgconn.PgError; return errors.As(e, &pg) && pg.Code == "23505" }
 
-const columns = "id::text,kind,amount_minor,currency,reference,state,created_by,created_at,mode"
+const columns = "id::text,kind,amount_minor,currency,reference,state,created_by,created_at,mode,coalesce(payment_id::text,'')"
 
 func scan(row pgx.Row) (financial.Intent, error) {
 	var i financial.Intent
 	var at time.Time
-	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode)
+	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID)
 	i.CreatedAt = at.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound
@@ -51,6 +54,31 @@ func get(ctx context.Context, tx pgx.Tx, tenant, id string, lock bool) (financia
 		q += " for update"
 	}
 	return scan(tx.QueryRow(ctx, q, tenant, id))
+}
+
+// checkRefund requires a confirmed payment with enough left to refund. Pending and approved
+// refunds both count. The row lock makes concurrent refunds of one payment take turns, and the
+// sum must stay a separate statement so that it sees refunds committed while waiting.
+func checkRefund(ctx context.Context, tx pgx.Tx, tenant string, in financial.CreateIntent) error {
+	pay, e := get(ctx, tx, tenant, in.PaymentID, true)
+	if errors.Is(e, ErrNotFound) {
+		return ErrPaymentNotFound
+	}
+	if e != nil {
+		return e
+	}
+	if pay.Kind != "payment" || pay.State != "sandbox_confirmed" || pay.Currency != in.Currency {
+		return ErrPaymentNotRefundable
+	}
+	var reserved int64
+	if e = tx.QueryRow(ctx, `select coalesce(sum(amount_minor),0)::bigint from cufs.intents
+    where tenant_id=$1 and mode='sandbox' and payment_id=$2 and state in ('approval_pending','approved')`, tenant, in.PaymentID).Scan(&reserved); e != nil {
+		return e
+	}
+	if in.AmountMinor > pay.AmountMinor-reserved {
+		return ErrRefundExceedsPayment
+	}
+	return nil
 }
 func (f Financial) event(ctx context.Context, tx pgx.Tx, p identity.Principal, typ, id string) error {
 	if _, e := tx.Exec(ctx, `insert into cufs.audit_events(tenant_id,mode,actor,action,aggregate_id) values($1,'sandbox',$2,$3,$4)`, p.TenantID, Actor(p), typ, id); e != nil {
@@ -87,8 +115,13 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 		if e != nil {
 			return e
 		}
-		out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by)
-    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8) returning `+columns, p.TenantID, id, in.Kind, in.AmountMinor, in.Currency, in.Reference, financial.InitialState(in.Kind), Actor(p)))
+		if in.Kind == "refund" {
+			if e = checkRefund(ctx, tx, p.TenantID, in); e != nil {
+				return e
+			}
+		}
+		out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id)
+    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid) returning `+columns, p.TenantID, id, in.Kind, in.AmountMinor, in.Currency, in.Reference, financial.InitialState(in.Kind), Actor(p), in.PaymentID))
 		if isUnique(e) {
 			return ErrConflict
 		}
@@ -153,6 +186,10 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 			}
 			out = i
 			return nil
+		}
+		// Refunds requested before payments were linked cannot be checked, only rejected.
+		if decision == "approved" && i.Kind == "refund" && i.PaymentID == "" {
+			return ErrPaymentNotRefundable
 		}
 		if !financial.CanDecide(i.State, i.CreatedBy, Actor(p)) {
 			return ErrConflict

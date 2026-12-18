@@ -31,7 +31,7 @@ type Service struct {
 	Log                 *slog.Logger
 	Metrics             *telemetry.Metrics
 	Origin, Environment string
-	Ready               func(context.Context) error
+	Checks              []Check
 }
 type principalKey struct{}
 type ridKey struct{}
@@ -56,16 +56,7 @@ func principal(r *http.Request) identity.Principal {
 func (s Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
-	mux.HandleFunc("GET /health/ready", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if e := s.Ready(ctx); e != nil {
-			s.logFailure(r, "not_ready", e)
-			fail(w, r, 503, "not_ready")
-			return
-		}
-		write(w, 200, map[string]string{"status": "ready"})
-	})
+	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
 		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "public_merchant_keys"}})
 	})
@@ -255,6 +246,12 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 404, "not_found")
 	case errors.Is(e, store.ErrConflict):
 		fail(w, r, 409, "conflict")
+	case errors.Is(e, store.ErrPaymentNotFound):
+		fail(w, r, 404, "payment_not_found")
+	case errors.Is(e, store.ErrPaymentNotRefundable):
+		fail(w, r, 409, "payment_not_refundable")
+	case errors.Is(e, store.ErrRefundExceedsPayment):
+		fail(w, r, 409, "refund_exceeds_payment")
 	case errors.Is(e, store.ErrForbidden):
 		fail(w, r, 403, "forbidden")
 	default:
