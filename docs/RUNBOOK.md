@@ -9,7 +9,15 @@
 ## Non-local
 Separate DB/Redis/vault/IdP and account; only sandbox data. See deployments/aws/README.md. Provision OIDC issuer token introspection and pre-authorized tenant/membership via controlled administrative workflow. No public signup or tenant provisioning endpoint currently. Managed identities and separate secrets. Never copy the local database, .env or local tokens.
 
-Release: run CI; verify go.sum, test reports, scan results, SBOM and signature. Provision infrastructure and configure environment policies/required reviewers. Trigger release on main. Verify stage public/readiness and capability status; run tenant-specific integration tests with approved synthetic credentials in staging before reviewer approves production. Production image is the exact stage digest; release workflow verifies signature and checks task configuration. A deployment named production remains sandbox-only, not financial go-live.
+Branches: short-lived `feature/...` branches merge into `main` by pull request. There are no environment branches; staging and production are servers that receive builds of `main`.
+
+Release:
+1. Merging to `main` runs CI, builds, scans and signs one image, and deploys it to staging (staging.yml). Building and deploying are skipped until the repository variable DEPLOY_ENABLED is `true`.
+2. Test staging with approved synthetic credentials and check /health/ready.
+3. Run the production workflow by hand with the tested commit. It refuses a commit without a successful staging deployment, verifies the signature and deploys the same image digest without rebuilding. Starting it is the approval, because required reviewers are not available to private repositories on every GitHub plan.
+4. To roll back, run it again with the previously released commit.
+
+Protect `main` (pull request and passing CI required) and restrict the production environment to the `main` branch. A deployment named production remains sandbox-only, not financial go-live.
 
 ## Recovery
 ECS deployment script attempts restoring former service revisions on failure; database migrations are forward-only. Use expand/contract migrations so old/new versions coexist. Runtime startup accepts a schema newer than the build (so the previous image can restart or roll back) and refuses an older one; a migration that breaks the previous release therefore breaks rollback. Do not automatically down-migrate or restore a database after postings. Restore isolated copy first, compare intent/journal/outbox and partner evidence, test then cut over with finance/security approval. Mock local reset is not production recovery.

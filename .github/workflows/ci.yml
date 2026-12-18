@@ -1,9 +1,7 @@
 name: CUFS CI and security gates
 on:
   pull_request:
-  push:
-    branches: [main]
-  workflow_call:
+  workflow_call: # staging.yml runs these checks on every merge to main
 permissions:
   contents: read
 concurrency:

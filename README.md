@@ -56,7 +56,7 @@ internal/telemetry/      privacy-safe metrics
 migrations/              transactional schema and invariants
 deployments/             local roles, staging/production Compose, AWS contract
 infrastructure/         Terraform bootstrap
-.github/workflows/       CI and signed release promotion
+.github/workflows/       CI, automatic staging, manual production
 api/                     OpenAPI 3.1
 docs/                    architecture, traceability, security, runbook
 scripts/                 provisioning, integration, release scripts

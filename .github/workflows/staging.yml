@@ -1,10 +1,14 @@
-name: CUFS signed release and environment promotion
+# Every merge to main is checked and then deployed to staging.
+# Building and deploying stay off until the repository variable DEPLOY_ENABLED is "true".
+name: CUFS staging
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: release-cufs
+  group: staging-cufs
   cancel-in-progress: false
 jobs:
   ci:
@@ -12,6 +16,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
   build:
     needs: ci
+    if: vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     environment: build
@@ -80,7 +85,6 @@ jobs:
       HEALTH_URL: ${{ vars.HEALTH_URL }}
       COSIGN_VERSION: ${{ vars.COSIGN_VERSION }}
       COSIGN_SHA256: ${{ vars.COSIGN_SHA256 }}
-      COSIGN_IDENTITY: ${{ vars.COSIGN_IDENTITY }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -89,40 +93,8 @@ jobs:
       - run: bash scripts/install-cosign.sh
       - name: Verify and deploy staging
         run: |
-          test -n "$COSIGN_IDENTITY"
+          identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/staging.yml@refs/heads/main"
           aws ecr get-login-password | docker login --username AWS --password-stdin "${CUFS_IMAGE%%/*}"
-          cosign verify --certificate-identity "$COSIGN_IDENTITY" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$CUFS_IMAGE" >/dev/null
+          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$CUFS_IMAGE" >/dev/null
           bash scripts/deploy-ecs.sh
-  production:
-    needs: [build, staging]
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    environment: production
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      APP_ENV: production
-      CUFS_IMAGE: ${{ needs.build.outputs.image }}
-      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
-      AWS_REGION: ${{ vars.AWS_REGION }}
-      ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
-      ECS_API_SERVICE: ${{ vars.ECS_API_SERVICE }}
-      ECS_WORKER_SERVICE: ${{ vars.ECS_WORKER_SERVICE }}
-      ECS_MIGRATION_FAMILY: ${{ vars.ECS_MIGRATION_FAMILY }}
-      HEALTH_URL: ${{ vars.HEALTH_URL }}
-      COSIGN_VERSION: ${{ vars.COSIGN_VERSION }}
-      COSIGN_SHA256: ${{ vars.COSIGN_SHA256 }}
-      COSIGN_IDENTITY: ${{ vars.COSIGN_IDENTITY }}
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - run: bash scripts/aws-oidc.sh
-      - run: bash scripts/install-cosign.sh
-      - name: Verify and promote exact signed staging digest
-        run: |
-          test -n "$COSIGN_IDENTITY"
-          aws ecr get-login-password | docker login --username AWS --password-stdin "${CUFS_IMAGE%%/*}"
-          cosign verify --certificate-identity "$COSIGN_IDENTITY" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$CUFS_IMAGE" >/dev/null
-          bash scripts/deploy-ecs.sh
+          printf 'On staging: %s\nAfter testing, run the **CUFS production** workflow with this commit.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
