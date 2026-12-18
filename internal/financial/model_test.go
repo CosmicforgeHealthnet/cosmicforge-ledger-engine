@@ -1,17 +1,38 @@
 package financial
+
 import "testing"
-func TestIntentValidation(t *testing.T){
- good:=CreateIntent{Kind:"payment",AmountMinor:5000000,Currency:"NGN",Reference:"ORDER-001"}
- if err:=good.Validate();err!=nil{t.Fatal(err)}
- cases:=[]CreateIntent{{"payment",0,"NGN","REF"},{"payment",-1,"NGN","REF"},{"payment",MaxAmountMinor+1,"NGN","REF"},{"payment",1,"USD","REF"},{"unknown",1,"NGN","REF"},{"payment",1,"NGN","bad ref"}}
- for _,x:=range cases{if x.Validate()==nil{t.Fatalf("accepted invalid %+v",x)}}
+
+func TestIntentValidation(t *testing.T) {
+	good := CreateIntent{Kind: "payment", AmountMinor: 5000000, Currency: "NGN", Reference: "ORDER-001"}
+	if err := good.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cases := []CreateIntent{{"payment", 0, "NGN", "REF"}, {"payment", -1, "NGN", "REF"}, {"payment", MaxAmountMinor + 1, "NGN", "REF"}, {"payment", 1, "USD", "REF"}, {"unknown", 1, "NGN", "REF"}, {"payment", 1, "NGN", "bad ref"}}
+	for _, x := range cases {
+		if x.Validate() == nil {
+			t.Fatalf("accepted invalid %+v", x)
+		}
+	}
 }
-func TestMakerChecker(t *testing.T){
- if CanDecide("approval_pending","same","same"){t.Fatal("self approval accepted")}
- if !CanDecide("approval_pending","one","two"){t.Fatal("independent approval refused")}
- if CanDecide("approved","one","two"){t.Fatal("invalid transition")}
+func TestMakerChecker(t *testing.T) {
+	if CanDecide("approval_pending", "same", "same") {
+		t.Fatal("self approval accepted")
+	}
+	if !CanDecide("approval_pending", "one", "two") {
+		t.Fatal("independent approval refused")
+	}
+	if CanDecide("approved", "one", "two") {
+		t.Fatal("invalid transition")
+	}
 }
-func FuzzReference(f *testing.F){
- f.Add("ORDER-001");f.Add("");f.Add("hello <script>")
- f.Fuzz(func(t *testing.T,s string){i:=CreateIntent{"payment",100,"NGN",s};if i.Validate()==nil&&(len(s)==0||len(s)>100){t.Fatal("invalid reference accepted")}})
+func FuzzReference(f *testing.F) {
+	f.Add("ORDER-001")
+	f.Add("")
+	f.Add("hello <script>")
+	f.Fuzz(func(t *testing.T, s string) {
+		i := CreateIntent{"payment", 100, "NGN", s}
+		if i.Validate() == nil && (len(s) == 0 || len(s) > 100) {
+			t.Fatal("invalid reference accepted")
+		}
+	})
 }

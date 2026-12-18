@@ -1,140 +1,417 @@
 package api
 
 import (
- "context"
- "crypto/rand"
- "encoding/hex"
- "encoding/json"
- "errors"
- "io"
- "log/slog"
- "mime"
- "net/http"
- "strconv"
- "strings"
- "time"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
- "github.com/cosmicforge-fintech/cufs/internal/financial"
- "github.com/cosmicforge-fintech/cufs/internal/identity"
- "github.com/cosmicforge-fintech/cufs/internal/ratelimit"
- "github.com/cosmicforge-fintech/cufs/internal/store"
- "github.com/cosmicforge-fintech/cufs/internal/telemetry"
+	"github.com/cosmicforge-fintech/cufs/internal/financial"
+	"github.com/cosmicforge-fintech/cufs/internal/identity"
+	"github.com/cosmicforge-fintech/cufs/internal/ratelimit"
+	"github.com/cosmicforge-fintech/cufs/internal/store"
+	"github.com/cosmicforge-fintech/cufs/internal/telemetry"
 )
-type Service struct{
- Finance store.Financial
- Auth identity.Verifier
- Limit ratelimit.Limiter
- Log *slog.Logger
- Metrics *telemetry.Metrics
- Origin,Environment string
- Ready func(context.Context)error
+
+type Service struct {
+	Finance             store.Financial
+	Auth                identity.Verifier
+	Limit               ratelimit.Limiter
+	Log                 *slog.Logger
+	Metrics             *telemetry.Metrics
+	Origin, Environment string
+	Ready               func(context.Context) error
 }
 type principalKey struct{}
 type ridKey struct{}
-type problem struct{Code string `json:"code"`; RequestID string `json:"request_id"`}
-func write(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
-func fail(w http.ResponseWriter,r *http.Request,status int,code string){id,_:=r.Context().Value(ridKey{}).(string);write(w,status,problem{Code:code,RequestID:id})}
-func principal(r *http.Request)identity.Principal{p,_:=r.Context().Value(principalKey{}).(identity.Principal);return p}
-func(s Service)Handler()http.Handler{
- mux:=http.NewServeMux()
- mux.HandleFunc("GET /health/live",func(w http.ResponseWriter,r *http.Request){write(w,200,map[string]string{"status":"alive"})})
- mux.HandleFunc("GET /health/ready",func(w http.ResponseWriter,r *http.Request){ctx,cancel:=context.WithTimeout(r.Context(),2*time.Second);defer cancel();if s.Ready(ctx)!=nil{fail(w,r,503,"not_ready");return};write(w,200,map[string]string{"status":"ready"})})
- mux.HandleFunc("GET /v1/capabilities",func(w http.ResponseWriter,r *http.Request){write(w,200,map[string]any{"mode":"sandbox","live_enabled":false,"deployment":s.Environment,"implemented":[]string{"economic_intent","sandbox_payment_confirmation","maker_checker_request","synthetic_balance","applications","customer_references","event_receipt"},"blocked":[]string{"regulated_execution","provider_callbacks","refund_execution","transfer_execution","settlement_execution","real_card_data","actual_kyc","public_merchant_keys"}})})
- base:="/v1/merchants/{tenant}"
- mux.Handle("GET "+base+"/intents",s.auth("read",s.list))
- mux.Handle("POST "+base+"/intents",s.auth("create",s.create))
- mux.Handle("GET "+base+"/intents/{id}",s.auth("read",s.get))
- mux.Handle("GET "+base+"/intents/{id}/truth",s.auth("read",s.truth))
- mux.Handle("POST "+base+"/intents/{id}/approve",s.auth("approve",s.decide("approved")))
- mux.Handle("POST "+base+"/intents/{id}/reject",s.auth("approve",s.decide("rejected")))
- mux.Handle("POST "+base+"/intents/{id}/simulate-confirm",s.auth("simulate",s.confirm))
- mux.Handle("GET "+base+"/balances",s.auth("read",s.balance))
- for _,kind:=range []string{"applications","customers"}{
-  k:=kind
-  mux.Handle("GET "+base+"/"+k,s.auth("read",s.registryList(k)))
-  mux.Handle("POST "+base+"/"+k,s.auth("manage",s.registryCreate(k)))
- }
- return s.middleware(mux)
+type problem struct {
+	Code      string `json:"code"`
+	RequestID string `json:"request_id"`
 }
-type statusWriter struct{http.ResponseWriter; Status int}
-func(w *statusWriter)WriteHeader(n int){if w.Status!=0{return};w.Status=n;w.ResponseWriter.WriteHeader(n)}
-func(w *statusWriter)Write(p []byte)(int,error){if w.Status==0{w.WriteHeader(200)};return w.ResponseWriter.Write(p)}
-func(s Service)middleware(next http.Handler)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
- start:=time.Now();var bytes [16]byte;if _,e:=rand.Read(bytes[:]);e!=nil{http.Error(w,"unavailable",503);return};id:=hex.EncodeToString(bytes[:])
- r=r.WithContext(context.WithValue(r.Context(),ridKey{},id))
- r.Body=http.MaxBytesReader(w,r.Body,64<<10)
- w.Header().Set("X-Request-ID",id);w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("X-Frame-Options","DENY");w.Header().Set("Referrer-Policy","no-referrer")
- w.Header().Set("Content-Security-Policy","default-src 'none'; frame-ancestors 'none'")
- w.Header().Set("Cache-Control","no-store")
- if s.Environment!="local"{w.Header().Set("Strict-Transport-Security","max-age=31536000")}
- sw:=&statusWriter{ResponseWriter:w}
- defer func(){if recover()!=nil{if sw.Status==0{fail(sw,r,500,"internal_error")};s.Log.Error("handler panic","request_id",id)}
-  status:=sw.Status;if status==0{status=200};s.Metrics.Requests.Add(1);if status>=500{s.Metrics.Failures.Add(1)}
-  // No URL, body, query, token, subject, or database error is logged.
-  s.Log.Info("http","request_id",id,"method",r.Method,"status",status,"duration_ms",time.Since(start).Milliseconds())
- }()
- origin:=r.Header.Get("Origin")
- if origin!="" {
-  if origin!=s.Origin||s.Origin==""{fail(sw,r,403,"origin_not_allowed");return}
-  w.Header().Set("Access-Control-Allow-Origin",origin);w.Header().Add("Vary","Origin")
-  w.Header().Set("Access-Control-Allow-Methods","GET, POST, OPTIONS");w.Header().Set("Access-Control-Allow-Headers","Authorization, Content-Type, Idempotency-Key")
-  w.Header().Set("Access-Control-Expose-Headers","X-Request-ID, Idempotent-Replay")
-  if r.Method=="OPTIONS"{sw.WriteHeader(204);return}
- }
- if r.Header.Get("X-Processing-Mode")!=""&&r.Header.Get("X-Processing-Mode")!="sandbox"{fail(sw,r,403,"live_disabled");return}
- ctx,cancel:=context.WithTimeout(r.Context(),12*time.Second);defer cancel();next.ServeHTTP(sw,r.WithContext(ctx))
-})}
-func(s Service)auth(action string,h http.HandlerFunc)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
- tenant:=r.PathValue("tenant");if !financial.ValidID(tenant){fail(w,r,404,"not_found");return}
- header:=r.Header.Values("Authorization");if len(header)!=1||!strings.HasPrefix(header[0],"Bearer "){fail(w,r,401,"unauthenticated");return}
- token:=strings.TrimPrefix(header[0],"Bearer ");if token==""||strings.ContainsAny(token," \t\r\n"){fail(w,r,401,"unauthenticated");return}
- p,e:=s.Auth.Verify(r.Context(),token,tenant);if errors.Is(e,identity.ErrUnavailable){fail(w,r,503,"identity_unavailable");return};if e!=nil{fail(w,r,401,"unauthenticated");return}
- if p.TenantID!=tenant||!p.Allows(action){fail(w,r,403,"forbidden");return}
- ok,e:=s.Limit.Allow(r.Context(),tenant+":"+store.Actor(p),120)
- if e!=nil{fail(w,r,503,"rate_limit_unavailable");return}
- if !ok{s.Metrics.Rejected.Add(1);w.Header().Set("Retry-After","60");fail(w,r,429,"rate_limited");return}
- h.ServeHTTP(w,r.WithContext(context.WithValue(r.Context(),principalKey{},p)))
-})}
-func decode(w http.ResponseWriter,r *http.Request,v any)bool{
- mt,_,e:=mime.ParseMediaType(r.Header.Get("Content-Type"));if e!=nil||mt!="application/json"{fail(w,r,415,"json_required");return false}
- d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if e=d.Decode(v);e!=nil{var max *http.MaxBytesError;if errors.As(e,&max){fail(w,r,413,"body_too_large")}else{fail(w,r,400,"invalid_json")};return false}
- var extra any;if d.Decode(&extra)!=io.EOF{fail(w,r,400,"invalid_json");return false};return true
+
+func write(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
 }
-func respondErr(w http.ResponseWriter,r *http.Request,e error){
- switch{case errors.Is(e,store.ErrNotFound):fail(w,r,404,"not_found")
- case errors.Is(e,store.ErrConflict):fail(w,r,409,"conflict")
- case errors.Is(e,store.ErrForbidden):fail(w,r,403,"forbidden")
- default:fail(w,r,500,"internal_error")}
+func fail(w http.ResponseWriter, r *http.Request, status int, code string) {
+	id, _ := r.Context().Value(ridKey{}).(string)
+	write(w, status, problem{Code: code, RequestID: id})
 }
-func pathID(w http.ResponseWriter,r *http.Request)(string,bool){id:=r.PathValue("id");if !financial.ValidID(id){fail(w,r,404,"not_found");return "",false};return id,true}
-func page(w http.ResponseWriter,r *http.Request)(int,int,bool){
- limit,offset:=50,0
- for k,v:=range r.URL.Query(){if len(v)!=1||(k!="limit"&&k!="offset"){fail(w,r,400,"invalid_pagination");return 0,0,false};n,e:=strconv.Atoi(v[0]);if e!=nil||n<0||(k=="limit"&&(n<1||n>100))||(k=="offset"&&n>10000){fail(w,r,400,"invalid_pagination");return 0,0,false};if k=="limit"{limit=n}else{offset=n}}
- return limit,offset,true
+func principal(r *http.Request) identity.Principal {
+	p, _ := r.Context().Value(principalKey{}).(identity.Principal)
+	return p
 }
-func(s Service)create(w http.ResponseWriter,r *http.Request){
- k:=r.Header.Values("Idempotency-Key");if len(k)!=1||!financial.ValidKey(k[0]){fail(w,r,400,"invalid_idempotency_key");return}
- var in financial.CreateIntent;if !decode(w,r,&in){return};if in.Validate()!=nil{fail(w,r,422,"invalid_intent");return}
- out,replay,e:=s.Finance.Create(r.Context(),principal(r),in,k[0]);if e!=nil{respondErr(w,r,e);return}
- if replay{w.Header().Set("Idempotent-Replay","true");write(w,200,out);return};write(w,201,out)
+func (s Service) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
+	mux.HandleFunc("GET /health/ready", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if s.Ready(ctx) != nil {
+			fail(w, r, 503, "not_ready")
+			return
+		}
+		write(w, 200, map[string]string{"status": "ready"})
+	})
+	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "public_merchant_keys"}})
+	})
+	base := "/v1/merchants/{tenant}"
+	mux.Handle("GET "+base+"/intents", s.auth("read", s.list))
+	mux.Handle("POST "+base+"/intents", s.auth("create", s.create))
+	mux.Handle("GET "+base+"/intents/{id}", s.auth("read", s.get))
+	mux.Handle("GET "+base+"/intents/{id}/truth", s.auth("read", s.truth))
+	mux.Handle("POST "+base+"/intents/{id}/approve", s.auth("approve", s.decide("approved")))
+	mux.Handle("POST "+base+"/intents/{id}/reject", s.auth("approve", s.decide("rejected")))
+	mux.Handle("POST "+base+"/intents/{id}/simulate-confirm", s.auth("simulate", s.confirm))
+	mux.Handle("GET "+base+"/balances", s.auth("read", s.balance))
+	for _, kind := range []string{"applications", "customers"} {
+		k := kind
+		mux.Handle("GET "+base+"/"+k, s.auth("read", s.registryList(k)))
+		mux.Handle("POST "+base+"/"+k, s.auth("manage", s.registryCreate(k)))
+	}
+	return s.middleware(mux)
 }
-func(s Service)get(w http.ResponseWriter,r *http.Request){id,ok:=pathID(w,r);if !ok{return};out,e:=s.Finance.Get(r.Context(),principal(r),id);if e!=nil{respondErr(w,r,e);return};write(w,200,out)}
-func(s Service)truth(w http.ResponseWriter,r *http.Request){
- id,ok:=pathID(w,r);if !ok{return};out,e:=s.Finance.Get(r.Context(),principal(r),id);if e!=nil{respondErr(w,r,e);return}
- write(w,200,map[string]any{"intent_id":out.ID,"state":out.State,"processing_mode":"sandbox","authoritative_for_live_money":false,"source":"CUFS sandbox state","financial_finality":false})
+
+type statusWriter struct {
+	http.ResponseWriter
+	Status int
 }
-func(s Service)list(w http.ResponseWriter,r *http.Request){l,o,ok:=page(w,r);if !ok{return};out,e:=s.Finance.List(r.Context(),principal(r),l,o);if e!=nil{respondErr(w,r,e);return};write(w,200,map[string]any{"items":out,"limit":l,"offset":o})}
-func(s Service)decide(decision string)http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){
- id,ok:=pathID(w,r);if !ok{return};var body struct{Reason string `json:"reason"`};if !decode(w,r,&body){return};body.Reason=strings.TrimSpace(body.Reason)
- if len(body.Reason)<1||len(body.Reason)>500{fail(w,r,422,"invalid_reason");return}
- out,e:=s.Finance.Decide(r.Context(),principal(r),id,decision,body.Reason);if e!=nil{respondErr(w,r,e);return};write(w,200,out)
-}}
-func(s Service)confirm(w http.ResponseWriter,r *http.Request){id,ok:=pathID(w,r);if !ok{return};out,e:=s.Finance.ConfirmSandbox(r.Context(),principal(r),id);if e!=nil{respondErr(w,r,e);return};write(w,200,out)}
-func(s Service)balance(w http.ResponseWriter,r *http.Request){out,e:=s.Finance.Balance(r.Context(),principal(r));if e!=nil{respondErr(w,r,e);return};write(w,200,out)}
-func(s Service)registryList(k string)http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){l,o,ok:=page(w,r);if !ok{return};out,e:=s.Finance.RegistryList(r.Context(),principal(r),k,l,o);if e!=nil{respondErr(w,r,e);return};write(w,200,map[string]any{"items":out,"limit":l,"offset":o})}}
-func(s Service)registryCreate(k string)http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){
- var body struct{Value string `json:"value"`};if !decode(w,r,&body){return};body.Value=strings.TrimSpace(body.Value)
- // Only fictional non-PII references and names. Never submit card/account/identity data.
- if len(body.Value)<1||len(body.Value)>100{fail(w,r,422,"invalid_value");return}
- out,e:=s.Finance.RegistryCreate(r.Context(),principal(r),k,body.Value);if e!=nil{respondErr(w,r,e);return};write(w,201,out)
-}}
+
+func (w *statusWriter) WriteHeader(n int) {
+	if w.Status != 0 {
+		return
+	}
+	w.Status = n
+	w.ResponseWriter.WriteHeader(n)
+}
+func (w *statusWriter) Write(p []byte) (int, error) {
+	if w.Status == 0 {
+		w.WriteHeader(200)
+	}
+	return w.ResponseWriter.Write(p)
+}
+func (s Service) middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		var bytes [16]byte
+		if _, e := rand.Read(bytes[:]); e != nil {
+			http.Error(w, "unavailable", 503)
+			return
+		}
+		id := hex.EncodeToString(bytes[:])
+		r = r.WithContext(context.WithValue(r.Context(), ridKey{}, id))
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		w.Header().Set("X-Request-ID", id)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		w.Header().Set("Cache-Control", "no-store")
+		if s.Environment != "local" {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		sw := &statusWriter{ResponseWriter: w}
+		defer func() {
+			if recover() != nil {
+				if sw.Status == 0 {
+					fail(sw, r, 500, "internal_error")
+				}
+				s.Log.Error("handler panic", "request_id", id)
+			}
+			status := sw.Status
+			if status == 0 {
+				status = 200
+			}
+			s.Metrics.Requests.Add(1)
+			if status >= 500 {
+				s.Metrics.Failures.Add(1)
+			}
+			// No URL, body, query, token, subject, or database error is logged.
+			s.Log.Info("http", "request_id", id, "method", r.Method, "status", status, "duration_ms", time.Since(start).Milliseconds())
+		}()
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			if origin != s.Origin || s.Origin == "" {
+				fail(sw, r, 403, "origin_not_allowed")
+				return
+			}
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Add("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key")
+			w.Header().Set("Access-Control-Expose-Headers", "X-Request-ID, Idempotent-Replay")
+			if r.Method == "OPTIONS" {
+				sw.WriteHeader(204)
+				return
+			}
+		}
+		if r.Header.Get("X-Processing-Mode") != "" && r.Header.Get("X-Processing-Mode") != "sandbox" {
+			fail(sw, r, 403, "live_disabled")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		defer cancel()
+		next.ServeHTTP(sw, r.WithContext(ctx))
+	})
+}
+func (s Service) auth(action string, h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tenant := r.PathValue("tenant")
+		if !financial.ValidID(tenant) {
+			fail(w, r, 404, "not_found")
+			return
+		}
+		header := r.Header.Values("Authorization")
+		if len(header) != 1 || !strings.HasPrefix(header[0], "Bearer ") {
+			fail(w, r, 401, "unauthenticated")
+			return
+		}
+		token := strings.TrimPrefix(header[0], "Bearer ")
+		if token == "" || strings.ContainsAny(token, " \t\r\n") {
+			fail(w, r, 401, "unauthenticated")
+			return
+		}
+		p, e := s.Auth.Verify(r.Context(), token, tenant)
+		if errors.Is(e, identity.ErrUnavailable) {
+			fail(w, r, 503, "identity_unavailable")
+			return
+		}
+		if e != nil {
+			fail(w, r, 401, "unauthenticated")
+			return
+		}
+		if p.TenantID != tenant || !p.Allows(action) {
+			fail(w, r, 403, "forbidden")
+			return
+		}
+		ok, e := s.Limit.Allow(r.Context(), tenant+":"+store.Actor(p), 120)
+		if e != nil {
+			fail(w, r, 503, "rate_limit_unavailable")
+			return
+		}
+		if !ok {
+			s.Metrics.Rejected.Add(1)
+			w.Header().Set("Retry-After", "60")
+			fail(w, r, 429, "rate_limited")
+			return
+		}
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+	})
+}
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	mt, _, e := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if e != nil || mt != "application/json" {
+		fail(w, r, 415, "json_required")
+		return false
+	}
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	if e = d.Decode(v); e != nil {
+		var max *http.MaxBytesError
+		if errors.As(e, &max) {
+			fail(w, r, 413, "body_too_large")
+		} else {
+			fail(w, r, 400, "invalid_json")
+		}
+		return false
+	}
+	var extra any
+	if d.Decode(&extra) != io.EOF {
+		fail(w, r, 400, "invalid_json")
+		return false
+	}
+	return true
+}
+func respondErr(w http.ResponseWriter, r *http.Request, e error) {
+	switch {
+	case errors.Is(e, store.ErrNotFound):
+		fail(w, r, 404, "not_found")
+	case errors.Is(e, store.ErrConflict):
+		fail(w, r, 409, "conflict")
+	case errors.Is(e, store.ErrForbidden):
+		fail(w, r, 403, "forbidden")
+	default:
+		fail(w, r, 500, "internal_error")
+	}
+}
+func pathID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	id := r.PathValue("id")
+	if !financial.ValidID(id) {
+		fail(w, r, 404, "not_found")
+		return "", false
+	}
+	return id, true
+}
+func page(w http.ResponseWriter, r *http.Request) (int, int, bool) {
+	limit, offset := 50, 0
+	for k, v := range r.URL.Query() {
+		if len(v) != 1 || (k != "limit" && k != "offset") {
+			fail(w, r, 400, "invalid_pagination")
+			return 0, 0, false
+		}
+		n, e := strconv.Atoi(v[0])
+		if e != nil || n < 0 || (k == "limit" && (n < 1 || n > 100)) || (k == "offset" && n > 10000) {
+			fail(w, r, 400, "invalid_pagination")
+			return 0, 0, false
+		}
+		if k == "limit" {
+			limit = n
+		} else {
+			offset = n
+		}
+	}
+	return limit, offset, true
+}
+func (s Service) create(w http.ResponseWriter, r *http.Request) {
+	k := r.Header.Values("Idempotency-Key")
+	if len(k) != 1 || !financial.ValidKey(k[0]) {
+		fail(w, r, 400, "invalid_idempotency_key")
+		return
+	}
+	var in financial.CreateIntent
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.Validate() != nil {
+		fail(w, r, 422, "invalid_intent")
+		return
+	}
+	out, replay, e := s.Finance.Create(r.Context(), principal(r), in, k[0])
+	if e != nil {
+		respondErr(w, r, e)
+		return
+	}
+	if replay {
+		w.Header().Set("Idempotent-Replay", "true")
+		write(w, 200, out)
+		return
+	}
+	write(w, 201, out)
+}
+func (s Service) get(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	out, e := s.Finance.Get(r.Context(), principal(r), id)
+	if e != nil {
+		respondErr(w, r, e)
+		return
+	}
+	write(w, 200, out)
+}
+func (s Service) truth(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	out, e := s.Finance.Get(r.Context(), principal(r), id)
+	if e != nil {
+		respondErr(w, r, e)
+		return
+	}
+	write(w, 200, map[string]any{"intent_id": out.ID, "state": out.State, "processing_mode": "sandbox", "authoritative_for_live_money": false, "source": "CUFS sandbox state", "financial_finality": false})
+}
+func (s Service) list(w http.ResponseWriter, r *http.Request) {
+	l, o, ok := page(w, r)
+	if !ok {
+		return
+	}
+	out, e := s.Finance.List(r.Context(), principal(r), l, o)
+	if e != nil {
+		respondErr(w, r, e)
+		return
+	}
+	write(w, 200, map[string]any{"items": out, "limit": l, "offset": o})
+}
+func (s Service) decide(decision string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		var body struct {
+			Reason string `json:"reason"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		body.Reason = strings.TrimSpace(body.Reason)
+		if len(body.Reason) < 1 || len(body.Reason) > 500 {
+			fail(w, r, 422, "invalid_reason")
+			return
+		}
+		out, e := s.Finance.Decide(r.Context(), principal(r), id, decision, body.Reason)
+		if e != nil {
+			respondErr(w, r, e)
+			return
+		}
+		write(w, 200, out)
+	}
+}
+func (s Service) confirm(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	out, e := s.Finance.ConfirmSandbox(r.Context(), principal(r), id)
+	if e != nil {
+		respondErr(w, r, e)
+		return
+	}
+	write(w, 200, out)
+}
+func (s Service) balance(w http.ResponseWriter, r *http.Request) {
+	out, e := s.Finance.Balance(r.Context(), principal(r))
+	if e != nil {
+		respondErr(w, r, e)
+		return
+	}
+	write(w, 200, out)
+}
+func (s Service) registryList(k string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		l, o, ok := page(w, r)
+		if !ok {
+			return
+		}
+		out, e := s.Finance.RegistryList(r.Context(), principal(r), k, l, o)
+		if e != nil {
+			respondErr(w, r, e)
+			return
+		}
+		write(w, 200, map[string]any{"items": out, "limit": l, "offset": o})
+	}
+}
+func (s Service) registryCreate(k string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Value string `json:"value"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		body.Value = strings.TrimSpace(body.Value)
+		// Only fictional non-PII references and names. Never submit card/account/identity data.
+		if len(body.Value) < 1 || len(body.Value) > 100 {
+			fail(w, r, 422, "invalid_value")
+			return
+		}
+		out, e := s.Finance.RegistryCreate(r.Context(), principal(r), k, body.Value)
+		if e != nil {
+			respondErr(w, r, e)
+			return
+		}
+		write(w, 201, out)
+	}
+}
