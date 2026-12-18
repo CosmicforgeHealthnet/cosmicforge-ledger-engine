@@ -3,6 +3,8 @@
 set -euo pipefail
 key="${1:?public SSH key used by GitHub Actions}"
 [[ $EUID -eq 0 ]] || { echo "Run as root"; exit 1; }
+# Installing packages can restart Docker and change the firewall, which would interrupt other applications.
+if command -v docker >/dev/null && [[ -n "$(docker ps -q)" ]]; then echo "Refused: this server already runs containers. Follow docs/VPS.md instead."; exit 1; fi
 [[ "$key" == ssh-ed25519\ * ]] || { echo "An ssh-ed25519 public key is required"; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q

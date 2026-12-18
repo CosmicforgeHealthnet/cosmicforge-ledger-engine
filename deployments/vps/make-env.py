@@ -3,7 +3,7 @@
 import os, secrets, sys
 from pathlib import Path
 env = "staging"
-values = {"APP_ENV": env, "API_DOMAIN": "REPLACE_ME", "CORS_ORIGIN": "https://REPLACE_ME",
+values = {"APP_ENV": env, "CORS_ORIGIN": "https://REPLACE_ME",
           "OIDC_ISSUER": "https://REPLACE_ME", "OIDC_INTROSPECTION_URL": "https://REPLACE_ME",
           "OIDC_AUDIENCE": "REPLACE_ME", "OIDC_CLIENT_ID": "REPLACE_ME", "OIDC_CLIENT_SECRET": "REPLACE_ME"}
 for name in ("POSTGRES_PASSWORD", "DB_MIGRATOR_PASSWORD", "DB_API_PASSWORD", "DB_WORKER_PASSWORD", "REDIS_PASSWORD"):

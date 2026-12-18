@@ -2,12 +2,12 @@
 Staging runs on one VPS with Docker and takes its secrets from Doppler. Production runs on AWS ECS: see deployments/aws/README.md. Both are sandbox only.
 
 ## What runs on the server
-Caddy is the only service reachable from outside (ports 80 and 443). It obtains and renews the HTTPS certificate. The API, worker, PostgreSQL and Redis talk over a private network with verified TLS. Metrics are not published.
+The server also runs other applications. Their nginx gateway (`cosmic_gateway_dev`) owns ports 80 and 443 and handles HTTPS; it forwards our domain to `cufs-api` over the Docker network `cosmic_network_dev`. Nothing of ours publishes a port. The API, worker, PostgreSQL and Redis talk over a private network with verified TLS. Metrics are not published.
 
 ## Set up once
 1. **DNS.** Point the staging API name (an A record, plus AAAA only if the server uses IPv6) at the VPS address.
 2. **Deployment key.** On your own computer: `ssh-keygen -t ed25519 -N "" -f cufs-staging-deploy`. The `.pub` file goes on the server, the other one into GitHub (step 6). Delete both local files afterwards.
-3. **Server.** On a new Ubuntu 24.04 VPS, copy over `deployments/vps/setup-server.sh` and run it as root: `bash setup-server.sh "$(cat cufs-staging-deploy.pub)"`. It installs Docker and Doppler, creates the `deploy` user, and turns on the firewall and automatic security updates.
+3. **Server.** Docker is already installed, so do not run `setup-server.sh`; it is only for a new, empty server and refuses to run otherwise. As root: install the Doppler CLI, create a `deploy` user in the `docker` group with the public key from step 2, and create `/opt/cufs` owned by it.
 4. **Doppler.** Create a project `cufs` with a staging config. Run `python deployments/vps/make-env.py`, replace every `REPLACE_ME` in `.local/doppler-staging.env`, import the file into the staging config, then delete the file.
 5. **Doppler on the server.** Create a read-only service token for the staging config. On the server as the `deploy` user, run `read -rs T && printf '%s' "$T" | doppler configure set token --scope /opt/cufs; unset T`, paste the token and press Enter. It is not shown or kept in the shell history. Check with `cd /opt/cufs && doppler run -- printenv APP_ENV`, which must print `staging`.
 6. **GitHub.** In the repository, create an environment `staging` restricted to the `main` branch, containing:
@@ -20,14 +20,13 @@ Caddy is the only service reachable from outside (ports 80 and 443). It obtains 
 | HEALTH_URL | variable | `https://` and the staging API name |
 | VPS_SSH_KEY | secret | The private key from step 2 |
 
-7. **Server login.** Confirm that you can log in as yourself with an SSH key in a second window. Only then set `PasswordAuthentication no` in `/etc/ssh/sshd_config.d/00-cufs.conf` and run `systemctl restart ssh`.
+7. **Gateway.** After DNS points at the server, put `deployments/vps/nginx-gateway.inc` in place with the real domain, obtain a certificate with certbot, include the file from the gateway's nginx configuration, test with `nginx -t`, and only then reload. Back up the gateway configuration first: a mistake there affects every application on the server.
 8. **Switch on.** Set the repository variable `DEPLOY_ENABLED` to `true`. The next merge to `main` deploys.
 
 ## Values in Doppler
 | Name | Meaning |
 |---|---|
 | APP_ENV | `staging` |
-| API_DOMAIN | Staging API name, without `https://` |
 | CORS_ORIGIN | Exact address of the staging web app, such as `https://app-staging.example.com` |
 | POSTGRES_PASSWORD | Database administrator, generated |
 | DB_MIGRATOR_PASSWORD, DB_API_PASSWORD, DB_WORKER_PASSWORD | One per database account, generated |
@@ -38,10 +37,10 @@ Caddy is the only service reachable from outside (ports 80 and 443). It obtains 
 
 ## Running it
 - Each deployment migrates, starts the new image, and waits for every check on `/health/ready`. If that fails, the previous image is restored and the GitHub run fails. Migrations are not undone.
-- Logs, on the server as `deploy`: `docker logs --tail 100 cufs-api-1` (or `cufs-worker-1`).
+- Logs, on the server as `deploy`: `docker logs --tail 100 cufs-cufs-api-1` (or `cufs-worker-1`).
 - After changing a setting in Doppler, deploy again by running the staging workflow.
 - Changing a database password in Doppler is not enough: run `ALTER ROLE <account> PASSWORD ...` in PostgreSQL as well, then deploy.
-- Anyone in the `docker` group, including the deployment key, effectively has root on this server. Protect them accordingly.
+- Anyone in the `docker` group, including the deployment key, effectively has root on this server, including the other applications on it. Protect them accordingly.
 
 ## Not covered
 There are no database backups: staging holds only fictional data that can be recreated. A login also needs a merchant and membership in the database, and there is no command for creating them outside local yet.
