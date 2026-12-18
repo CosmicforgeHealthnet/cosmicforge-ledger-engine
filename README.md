@@ -7,7 +7,7 @@ The original Angular CosmicForge Pay merchant portal is an interface to this sha
 This is initial backend scaffolding plus a functional-intent **sandbox reference slice**, not a production-ready payments processor. Real payment, transfer, refund, settlement, custody, card processing, identity/KYC, actual merchant credential issuance and other regulated capabilities are intentionally disabled. Deployment to the production environment does not enable live money. All sample data must be fictional. No raw card or customer identity data.
 
 ### What's built in source
-- Go API, worker, migration and local-only seed commands.
+- Go API, worker, migration, merchant administration and local-only seed commands.
 - Tenant-scoped membership authorisation, OIDC token introspection, local temporary credentials, restricted PostgreSQL roles and row-level policies.
 - Canonical economic intent create/read/list, idempotency, approval workflow, synthetic payment confirmation, immutable balanced paired journal, synthetic balance and truth projection.
 - Application and fictional customer-reference registers.
@@ -42,7 +42,7 @@ unset TOKEN TENANT
 
 ## Structure
 ```
-cmd/                     API, worker, migration, local seed
+cmd/                     API, worker, migration, merchant administration, local seed
 internal/api/            HTTP routing and controls
 internal/config/         environment validation
 internal/identity/       authentication and role policy
