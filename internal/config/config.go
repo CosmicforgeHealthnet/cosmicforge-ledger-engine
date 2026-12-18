@@ -1,0 +1,56 @@
+package config
+
+import (
+ "errors"
+ "fmt"
+ "net/url"
+ "os"
+ "strconv"
+)
+
+type Config struct {
+ Environment, DatabaseURL, RedisURL, Listen, MetricsListen, Issuer, Audience, IntrospectionURL, ClientID, ClientSecret, Origin string
+ LocalAuth bool
+ PoolSize int32
+ Workers int
+}
+
+func get(k, fallback string) string { if v:=os.Getenv(k); v!="" {return v}; return fallback }
+func Load() (Config,error) {return LoadRuntime("api")}
+func LoadRuntime(role string) (Config,error) {
+ c:=Config{
+ Environment:os.Getenv("APP_ENV"), DatabaseURL:os.Getenv("DATABASE_URL"), RedisURL:os.Getenv("REDIS_URL"),
+ Listen:get("HTTP_ADDR",":8080"), MetricsListen:get("METRICS_ADDR",":9090"),
+ Issuer:os.Getenv("OIDC_ISSUER"), Audience:os.Getenv("OIDC_AUDIENCE"),
+ IntrospectionURL:os.Getenv("OIDC_INTROSPECTION_URL"), ClientID:os.Getenv("OIDC_CLIENT_ID"),
+ ClientSecret:os.Getenv("OIDC_CLIENT_SECRET"), Origin:os.Getenv("CORS_ORIGIN"),
+ LocalAuth:os.Getenv("LOCAL_AUTH")=="true",
+ }
+ n,e:=strconv.Atoi(get("DB_POOL_SIZE","12")); if e!=nil||n<2||n>100 {return c,errors.New("invalid DB_POOL_SIZE")}; c.PoolSize=int32(n)
+ n,e=strconv.Atoi(get("WORKER_COUNT","4")); if e!=nil||n<1||n>50 {return c,errors.New("invalid WORKER_COUNT")};c.Workers=n
+ return c,c.ValidateFor(role)
+}
+func (c Config) Validate() error {return c.ValidateFor("api")}
+func (c Config) ValidateFor(role string) error {
+ switch c.Environment {case "local","staging","production": default:return errors.New("APP_ENV must be local, staging or production")}
+ if os.Getenv("ENABLE_LIVE_PAYMENTS")!="" && os.Getenv("ENABLE_LIVE_PAYMENTS")!="false" {return errors.New("live financial execution is not implemented")}
+ u,err:=url.Parse(c.DatabaseURL)
+ if err!=nil||u.Host==""||(u.Scheme!="postgres"&&u.Scheme!="postgresql")||u.User==nil||u.Path=="" {return errors.New("DATABASE_URL must be a PostgreSQL URL")}
+ if c.Environment!="local" {
+  if c.LocalAuth {return errors.New("LOCAL_AUTH forbidden outside local")}
+  if u.Query().Get("sslmode")!="verify-full" {return errors.New("non-local database requires sslmode=verify-full")}
+ }
+ if c.RedisURL!="" {
+  r,e:=url.Parse(c.RedisURL);if e!=nil||r.Host==""||(r.Scheme!="redis"&&r.Scheme!="rediss")||(c.Environment!="local"&&(r.Scheme!="rediss"||r.User==nil)){return errors.New("invalid Redis configuration; non-local requires authenticated rediss")}
+ } else if c.Environment!="local" && role=="api" {return errors.New("REDIS_URL required outside local")}
+ if c.Origin!="" {
+  o,e:=url.Parse(c.Origin); if e!=nil||o.Host==""||o.User!=nil||o.Path!=""||o.RawQuery!=""||o.Fragment!=""||(o.Scheme!="https" && !(c.Environment=="local"&&o.Scheme=="http")) {return errors.New("CORS_ORIGIN must be an exact allowed origin")}
+ }
+ if !c.LocalAuth && role=="api" {
+  for name,raw:=range map[string]string{"OIDC_ISSUER":c.Issuer,"OIDC_INTROSPECTION_URL":c.IntrospectionURL}{
+   p,e:=url.Parse(raw);if e!=nil||p.Scheme!="https"||p.Host==""||p.User!=nil||p.Fragment!="" {return fmt.Errorf("%s must be HTTPS",name)}
+  }
+  if c.Audience==""||c.ClientID==""||len(c.ClientSecret)<16 {return errors.New("OIDC audience, client and secret are required")}
+ }
+ return nil
+}

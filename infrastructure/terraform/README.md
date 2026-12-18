@@ -1,0 +1,2 @@
+# Infrastructure bootstrap only
+Creates an account-guarded ECS cluster, encrypted immutable ECR repository, KMS key and log groups. This is a partial IaC starting point: network, private services, OIDC IAM roles, IAM workload roles, task definitions, secrets, databases, Redis, WAF, backups and monitoring require account-specific design before apply. Use remote encrypted state, locking, separate state/account for each environment and Terraform plan review. Never commit credentials or tfstate.

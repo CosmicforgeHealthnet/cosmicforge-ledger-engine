@@ -1,0 +1,90 @@
+name: cufs-local
+x-runtime: &runtime
+  image: cufs:local
+  build: .
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+  init: true
+  stop_grace_period: 35s
+  networks: [backend]
+  pids_limit: 200
+  mem_limit: 512m
+x-api-env: &api-env
+  APP_ENV: local
+  LOCAL_AUTH: "true"
+  ENABLE_LIVE_PAYMENTS: "false"
+  REDIS_URL: redis://:${REDIS_PASSWORD:?run make init-local}@redis:6379/0
+  CORS_ORIGIN: http://localhost:4200
+services:
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: cufs_migrator
+      POSTGRES_DB: cufs
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make init-local}
+      DB_API_PASSWORD: ${DB_API_PASSWORD:?run make init-local}
+      DB_WORKER_PASSWORD: ${DB_WORKER_PASSWORD:?run make init-local}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deployments/local/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U cufs_migrator -d cufs"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [backend]
+    restart: unless-stopped
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server","--requirepass","${REDIS_PASSWORD:?run make init-local}","--save","","--appendonly","no"]
+    healthcheck:
+      test: ["CMD-SHELL","REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run make init-local}
+    networks: [backend]
+    restart: unless-stopped
+  migrate:
+    <<: *runtime
+    entrypoint: ["/app/migrate"]
+    environment:
+      <<: *api-env
+      DATABASE_URL: postgres://cufs_migrator:${POSTGRES_PASSWORD}@postgres:5432/cufs?sslmode=disable
+    depends_on:
+      postgres: {condition: service_healthy}
+  api:
+    <<: *runtime
+    environment:
+      <<: *api-env
+      DATABASE_URL: postgres://cufs_api:${DB_API_PASSWORD}@postgres:5432/cufs?sslmode=disable
+    ports: ["127.0.0.1:8080:8080","127.0.0.1:9090:9090"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    restart: unless-stopped
+  worker:
+    <<: *runtime
+    entrypoint: ["/app/worker"]
+    environment:
+      <<: *api-env
+      DATABASE_URL: postgres://cufs_worker:${DB_WORKER_PASSWORD}@postgres:5432/cufs?sslmode=disable
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+  seed:
+    <<: *runtime
+    profiles: ["tools"]
+    entrypoint: ["/app/seed"]
+    environment:
+      <<: *api-env
+      DATABASE_URL: postgres://cufs_migrator:${POSTGRES_PASSWORD}@postgres:5432/cufs?sslmode=disable
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+networks:
+  backend: {}
+volumes:
+  postgres_data: {}

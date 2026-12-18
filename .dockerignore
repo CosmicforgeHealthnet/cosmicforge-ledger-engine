@@ -1,0 +1,13 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+.local
+*.zip
+*.pem
+*.key
+*.token
+docs
+tests
+deployments

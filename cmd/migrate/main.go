@@ -1,0 +1,62 @@
+package main
+import(
+ "context"
+ "crypto/sha256"
+ "encoding/hex"
+ "errors"
+ "fmt"
+ "log/slog"
+ "os"
+ "time"
+ "github.com/cosmicforge-fintech/cufs/internal/config"
+ "github.com/cosmicforge-fintech/cufs/internal/store"
+ "github.com/cosmicforge-fintech/cufs/migrations"
+ "github.com/jackc/pgx/v5"
+ "github.com/riverqueue/river/riverdriver/riverpgxv5"
+ "github.com/riverqueue/river/rivermigrate"
+)
+func main(){if e:=run();e!=nil{slog.Error("migration failed","reason",e.Error());os.Exit(1)};slog.Info("migrations complete")}
+func run()error{
+ c,e:=config.LoadRuntime("migrate");if e!=nil{return e}
+ ctx,cancel:=context.WithTimeout(context.Background(),3*time.Minute);defer cancel()
+ pool,e:=store.Connect(ctx,c);if e!=nil{return e};defer pool.Close()
+ lock,e:=pool.Acquire(ctx);if e!=nil{return errors.New("migration lock connection unavailable")};defer lock.Release()
+ var ok bool
+ if e=lock.QueryRow(ctx,"select pg_try_advisory_lock(642261401)").Scan(&ok);e!=nil||!ok{return errors.New("another migration is running")}
+ defer lock.Exec(context.Background(),"select pg_advisory_unlock(642261401)")
+ _,e=lock.Exec(ctx,`CREATE SCHEMA IF NOT EXISTS cufs; REVOKE ALL ON SCHEMA cufs FROM PUBLIC;
+ CREATE TABLE IF NOT EXISTS cufs.schema_migrations(version integer PRIMARY KEY,checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());
+ CREATE TABLE IF NOT EXISTS cufs.database_environment(singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),environment text NOT NULL CHECK(environment IN ('local','staging','production')))`)
+ if e!=nil{return errors.New("migration metadata unavailable")}
+ if _,e=lock.Exec(ctx,"insert into cufs.database_environment(singleton,environment) values(true,$1) on conflict do nothing",c.Environment);e!=nil{return errors.New("environment marker failed")}
+ var target string;if e=lock.QueryRow(ctx,"select environment from cufs.database_environment where singleton=true").Scan(&target);e!=nil||target!=c.Environment{return errors.New("database deployment environment mismatch")}
+ for i,name:=range []string{"001_foundation.sql","002_integrity.sql"}{
+  version:=i+1;b,e:=migrations.Files.ReadFile(name);if e!=nil{return e};v:=sha256.Sum256(b);checksum:=hex.EncodeToString(v[:])
+  tx,e:=lock.Begin(ctx);if e!=nil{return errors.New("begin migration failed")}
+  var old string;e=tx.QueryRow(ctx,"select checksum from cufs.schema_migrations where version=$1",version).Scan(&old)
+  if e==nil{_ = tx.Rollback(ctx);if old!=checksum{return fmt.Errorf("migration %d checksum mismatch",version)};continue}
+  if !errors.Is(e,pgx.ErrNoRows){_ = tx.Rollback(ctx);return errors.New("migration lookup failed")}
+  if _,e=tx.Exec(ctx,string(b));e==nil{_,e=tx.Exec(ctx,"insert into cufs.schema_migrations(version,checksum) values($1,$2)",version,checksum)}
+  if e!=nil{_ = tx.Rollback(ctx);return fmt.Errorf("migration %d SQL failed; inspect database administrator logs",version)}
+  if e=tx.Commit(ctx);e!=nil{return fmt.Errorf("migration %d commit failed",version)}
+ }
+ m,e:=rivermigrate.New(riverpgxv5.New(pool),nil);if e!=nil{return errors.New("River migrator initialization failed")}
+ if _,e=m.Migrate(ctx,rivermigrate.DirectionUp,nil);e!=nil{return errors.New("River migration failed")}
+ // Role creation/bootstrap is infrastructure-owned. No runtime role can grant itself access.
+ _,e=lock.Exec(ctx,`GRANT USAGE ON SCHEMA cufs TO cufs_api,cufs_worker;
+ GRANT SELECT ON cufs.schema_migrations,cufs.database_environment TO cufs_api,cufs_worker;
+ GRANT EXECUTE ON FUNCTION cufs.membership_role(text,text,uuid) TO cufs_api;
+ GRANT SELECT,INSERT ON cufs.intents,cufs.idempotency,cufs.approvals,cufs.ledger_accounts,cufs.journal,cufs.audit_events,cufs.outbox,cufs.applications,cufs.customers TO cufs_api;
+ GRANT UPDATE(state,updated_at) ON cufs.intents TO cufs_api;
+ GRANT SELECT ON cufs.outbox TO cufs_worker;
+ GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
+ GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;
+ GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA public TO cufs_api;
+ GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO cufs_worker;
+ GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO cufs_api,cufs_worker;
+ REVOKE CREATE ON SCHEMA public FROM PUBLIC,cufs_api,cufs_worker;`)
+ if e!=nil{return errors.New("database role grants failed")}
+ // API has no permission to use local credential lookups outside local deployments.
+ if c.Environment=="local"{_,e=lock.Exec(ctx,"GRANT EXECUTE ON FUNCTION cufs.authenticate_local(text,uuid) TO cufs_api")}else{_,e=lock.Exec(ctx,"REVOKE EXECUTE ON FUNCTION cufs.authenticate_local(text,uuid) FROM cufs_api")}
+ if e!=nil{return errors.New("local auth grant failed")};return nil
+}

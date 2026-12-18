@@ -1,0 +1,236 @@
+Blueprint,Section,Title,Foundation allocation,Status
+CUFS Master v2.1,1,CosmicForge Payment Gateway,Versioned channel API,Partial foundation; live capability not implemented
+CUFS Master v2.1,2,Payment Intent Engine,Economic Intent sandbox,Partial foundation; live capability not implemented
+CUFS Master v2.1,3,Double-Entry Ledger,Paired synthetic journal,Partial foundation; live capability not implemented
+CUFS Master v2.1,4,Internal CosmicForge Financial Network,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,5,External Provider Orchestration,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,6,Provider Routing Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,7,Payment Resilience Mesh,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,8,Split and Commission Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,9,Internal Pricing and Margin Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,10,Payout Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,11,Subscription and Billing Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,12,"Refund, Reversal, Chargeback and Recall Engine",CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,13,Reconciliation Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,14,Treasury and Liquidity Management,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,15,"Referral, Incentive and Rewards Engine",CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,16,Identity Grid,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,17,Trust Graph and Trust Passport Infrastructure,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,18,IntentOS Engine,Economic Intent,Partial foundation; live capability not implemented
+CUFS Master v2.1,19,ContinuityOS Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,20,Payment Truth Engine,Sandbox truth,Partial foundation; live capability not implemented
+CUFS Master v2.1,21,Fraud and Risk Network,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,22,Credit Intelligence Layer,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,23,Insurance Orchestration Layer,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,24,Investment Orchestration Layer,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,25,Digital Asset Orchestration,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,26,Open Banking and Consent Platform,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,27,Country Configuration Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,28,CosmicForge Platform SDK and Internal APIs,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,29,Financial Events Bus,Outbox + River,Partial foundation; live capability not implemented
+CUFS Master v2.1,30,Financial Admin and Treasury Console,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,31,Compliance and Regulatory Console,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,32,Developer Platform,Application registry,Partial foundation; live capability not implemented
+CUFS Master v2.1,33,CUFS Master Architecture and Closed Financial Ecosystem,Shared core boundary,Partial foundation; live capability not implemented
+CUFS Master v2.1,34,Canonical Economic Object Model,Core identity/intent contracts,Partial foundation; live capability not implemented
+CUFS Master v2.1,35,Economic Intent Protocol,Economic Intent,Partial foundation; live capability not implemented
+CUFS Master v2.1,36,Financial Identity Network,Membership and identity port,Partial foundation; live capability not implemented
+CUFS Master v2.1,37,Financial Authority and Delegated Mandates,Maker/checker role boundary,Partial foundation; live capability not implemented
+CUFS Master v2.1,38,Universal Account and Wallet Model,Scoped ledger accounts,Partial foundation; live capability not implemented
+CUFS Master v2.1,39,Universal Financial State Ledger,Paired synthetic journal,Partial foundation; live capability not implemented
+CUFS Master v2.1,40,Money and Value Abstraction Layer,Integer minor units,Partial foundation; live capability not implemented
+CUFS Master v2.1,41,Financial Events Bus and State Machine,Events and constrained transitions,Partial foundation; live capability not implemented
+CUFS Master v2.1,42,Atomic and Coordinated Economic Execution Engine,Atomic PostgreSQL sandbox transactions,Partial foundation; live capability not implemented
+CUFS Master v2.1,43,Financial Contract Runtime,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,44,Programmable Money and Policy-Bound Value,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,45,Smart Escrow and Conditional Value States,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,46,CosmicForge Pay — External Payments and Merchant Infrastructure,Merchant API boundary,Partial foundation; live capability not implemented
+CUFS Master v2.1,47,Universal Merchant Acceptance and Acquiring,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,48,Payment Method and Acceptance Orchestration,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,49,Credit Fabric,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,50,Credit Marketplace and Multi-Source Financing,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,51,Collateral and Lien Network,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,52,Asset and Ownership Network,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,53,Insurance Event Infrastructure,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,54,Investment and Capital Markets Infrastructure,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,55,"Treasury, Liquidity and Balance Optimisation",CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,56,"Clearing, Netting and Liquidity-Saving Mechanisms",CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,57,Settlement and Finality Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,58,Universal Financial Truth,Sandbox truth,Partial foundation; live capability not implemented
+CUFS Master v2.1,59,"Disputes, Evidence, Reversals and Recovery Network",CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,60,"Financial Trust, Fraud and Risk Graph",CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,61,Compliance-as-Code and Jurisdiction Policy Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,62,"Privacy, Consent and Selective Disclosure",CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,63,"Security, Cryptography and Key Management",Security foundation,Partial foundation; live capability not implemented
+CUFS Master v2.1,64,"Resilience, Continuity and Disaster Recovery",Recovery and deployment runbook,Partial foundation; live capability not implemented
+CUFS Master v2.1,65,Offline Financial Protocol,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,66,AI Agent Finance,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,67,Machine and IoT Finance,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,68,Streaming Money and Usage-Based Finance,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,69,Financial Digital Twin,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,70,Financial Intelligence and Decision Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,71,Accounting Event and Subledger Infrastructure,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,72,"Tax, Statutory and Regulatory Event Infrastructure",CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,73,Government and Public Finance Infrastructure,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,74,Cross-Border African Financial Fabric,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,75,Institutional Node Network and Distributed Financial State,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,76,Network Governance and Participant Management,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,77,"Developer, Embedded Finance and Institutional API Platform",Versioned merchant API,Partial foundation; live capability not implemented
+CUFS Master v2.1,78,CosmicForge Ecosystem Integration Layer,Shared channel port,Partial foundation; live capability not implemented
+CUFS Master v2.1,79,Application Dependency Contract — Individual App,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,80,Application Dependency Contract — Business App,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,81,Application Dependency Contract — Agent App,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,82,Regulated Capability Abstraction and Partner Matrix,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,83,"Licensing, Acquisition and Provider Replacement Strategy",CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,84,"Delivery Architecture, Simulation, Testing, Environments and Build Sequence",Environment / CI/CD scaffold,Partial foundation; live capability not implemented
+CUFS Master v2.1,85,"National Payment Stack Services: Phone-Number Payments, Request-to-Pay and Direct",CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,86,"Conversational, Social and Voice Payment Channels",CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,87,"Consumer Protection, Rights and Recovery Services",CUFS domain; extend canonical contracts,Reserved / not implemented
+Individual v1.1,1,"Accounts, Wallet and Everyday Banking","Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,2,Cards and Card Controls,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,3,Bills and Everyday Payments,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,4,Smart Change and Cash-to-Digital,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,5,Savings and Financial Goals,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,6,Investment and Wealth Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,7,Credit and Borrowing Marketplace,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,8,Emergency Liquidity Network,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,9,Income and Salary Hub,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,10,Income Smoothing,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,11,Insurance and Personal Protection,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,12,"Crypto, Stablecoins and Digital Assets","Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,13,Trust Passport,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,14,Payment Protection Centre,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,15,Payment Truth,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,16,IntentOS and Money Contracts,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,17,Protected Purchase,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,18,Verified Outcome Network,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,19,Financial Intent Graph,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,20,ContinuityOS,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,21,Living Obligations Engine,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,22,Protected Obligations,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,23,Financial Continuity and Account Recovery,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,24,Household Operations Account,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,25,Family Circles and Dependent Finance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,26,Diaspora Family Financial Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,27,"Group Finance, Community Funds and Esusu","Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,28,Healthcare Finance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,29,Education Finance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,30,Rent and Housing Finance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,31,Informal IOUs and Personal Debt Ledger,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,32,Debt Payoff Planner,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,33,"Universal Receipt, Purchase and Warranty Vault","Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,34,Life Event Finance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,35,Travel Finance Mode,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,36,Subscription Control Centre,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,37,Net Worth and Asset Tracking,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,38,Personal Tax Centre,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,39,Financial Document Vault,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,40,Personal Financial Command Centre,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,41,Financial Health and Risk Radar,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,42,Financial Autopilot with Boundaries,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,43,"Rewards, Loyalty and Referrals","Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,44,"Personal Security, Privacy and Support","Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,45,"Financial Safety, Rights and Recovery Centre","Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,46,Income Rights and Household Bills,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Individual v1.1,47,"Phone-Number, Chat and Voice Payments","Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,1,"Business Accounts, Wallets and Treasury","Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,2,"Business Organisation, KYB, Roles and Governance","Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,3,Business Trust Passport,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,4,Merchant Payment Acceptance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,5,SoftPOS and Terminal-Free Merchant Acceptance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,6,Payment Resilience Mesh,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,7,Payment Truth and Merchant Protection,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,8,Invoicing and Receivables,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,9,Customer Relationship Credit Ledger,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,10,CRM and Customer Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,11,Supplier Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,12,Supplier Change Shield,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,13,Verified Supplier Marketplace,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,14,Procurement Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,15,Three-Way Matching,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,16,Inventory and Warehouse Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,17,Order Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,18,Merchant Cash Register and Till Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,19,Multi-Branch and Franchise Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,20,Payroll and Workforce Finance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,21,Company Cards,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,22,Expense Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,23,Travel Money Contracts,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,24,Contract Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,25,Vendor Portal,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,26,Customer Portal,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,27,Accounting,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,28,Tax Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,29,Cash-Flow Forecasting,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,30,Cash-Flow Time Machine,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,31,Business AI Copilot / AI CFO,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,32,Cash-Flow-Based SME Financing,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,33,Invoice Factoring and Receivables Finance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,34,Supply-Chain Finance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,35,Purchase Order Finance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,36,Trade Finance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,37,Cross-Border Business and FX,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,38,Business Insurance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,39,Treasury and Business Investments,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,40,Digital Assets and Stablecoin Business Services,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,41,IntentOS for Business Transactions,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,42,Verified Outcome Network,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,43,Financial Intent Graph,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,44,Business ContinuityOS,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,45,Business Continuity Wallet,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,46,Pricing and Margin Intelligence,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,47,Sales and Demand Forecasting,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,48,Purchase and Replenishment Planning,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,49,Business Risk Radar,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,50,Business Health Score,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,51,Business Benchmarking,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,52,Multi-Company Group Treasury,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,53,Department and Project Budgeting,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,54,Project Finance Tracking,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,55,Asset Register and Maintenance,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,56,Fleet Financial Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,57,Contractor and Freelancer Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,58,Commission and Sales Agent Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,59,Business Referral and Loyalty Engine,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,60,Gift Cards and Store Credit,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,61,Subscription Business Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,62,Membership Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,63,Service and Appointment Billing,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,64,Manufacturing and Recipe/BOM Costing,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,65,Sector-Specific Business Modes,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,66,Healthcare Business Mode,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,67,Logistics and Fleet Mode,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,68,Agriculture Mode,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,69,Real Estate and Property Management Mode,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,70,Hospitality Mode,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,71,Event Mode,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,72,Construction Mode,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,73,School/Education Business Mode,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,74,NGO / Association / Grant Mode,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,75,Business Document Vault,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,76,"Board, Investor and Management Reporting","Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,77,Audit Trail and Internal Approval Workspace,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,78,Developer and Embedded Finance Platform,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,79,"Trader Compliance, Levies and Protection","Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Business v1.1,80,"Social Commerce, Chat and Phone-Number Collections","Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,1,Agent Onboarding and Verification,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,2,Terminal-Free Agent Operations,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,3,SoftPOS,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,4,Cash Withdrawal,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,5,Cash Deposit,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,6,Find Cash,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,7,Pre-Booked Cash,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,8,Agent Liquidity Mesh,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,9,Merchant Cash Bridge,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,10,Agent-to-Agent Liquidity Coordination,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,11,Commissions and Earnings,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,12,Multi-Operator Agent Shop,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,13,Multi-Outlet Agent Network,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,14,Agent Reconciliation,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,15,Agent Fraud and Security,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,16,Duress and Physical Safety,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,17,Agent ContinuityOS,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,18,Super-Agent and Principal Management,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,19,Agent Discovery and Customer Visibility,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,20,Agent Support and Disputes,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented
+Agent v1.1,21,Community Finance and Assisted Services,"Channel consumes CUFS; no duplicate ledger, risk, provider, or identity infrastructure",Channel roadmap / not implemented

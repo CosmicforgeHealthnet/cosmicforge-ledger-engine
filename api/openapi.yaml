@@ -1,0 +1,471 @@
+openapi: 3.1.0
+info:
+  title: CosmicForge CUFS Sandbox Foundation API
+  version: 0.1.0
+  description: Sandbox-only. Production deployment does not enable live money.
+servers:
+- url: http://localhost:8080
+paths:
+  /health/live:
+    get:
+      operationId: health_live
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: &id001
+                type: object
+                additionalProperties: true
+        '503':
+          description: Unavailable
+  /health/ready:
+    get:
+      operationId: health_ready
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        '503':
+          description: Unavailable
+  /v1/capabilities:
+    get:
+      operationId: v1_capabilities
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        '503':
+          description: Unavailable
+  /v1/merchants/{tenant}/intents:
+    get:
+      operationId: listIntents
+      description: List tenant sandbox Economic Intents.
+      security: &id002
+      - bearerAuth: []
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: &id003
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          default: 0
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createIntent
+      description: Create a synthetic instruction; no real funds.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 12
+          maxLength: 100
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '200':
+          description: Resource replay
+          content:
+            application/json:
+              schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateIntent'
+  /v1/merchants/{tenant}/intents/{id}:
+    get:
+      operationId: getIntent
+      description: Read scoped intent
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/intents/{id}/truth:
+    get:
+      operationId: getTruth
+      description: Synthetic financial truth; live finality always false.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/intents/{id}/approve:
+    post:
+      operationId: approveIntent
+      description: Independent checker only; approval is not execution.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: &id004
+              type: object
+              additionalProperties: false
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+  /v1/merchants/{tenant}/intents/{id}/reject:
+    post:
+      operationId: rejectIntent
+      description: Independent checker only.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id004
+  /v1/merchants/{tenant}/intents/{id}/simulate-confirm:
+    post:
+      operationId: confirmSyntheticPayment
+      description: Sandbox operator; synthetic payment journal only.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/balances:
+    get:
+      operationId: listSyntheticBalances
+      description: NGN synthetic payable minor units; decimal string.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/applications:
+    get:
+      operationId: listApplications
+      description: Scoped synthetic registry
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          default: 0
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createApplications
+      description: Use fictitious name/reference only; no PII.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: &id005
+              type: object
+              additionalProperties: false
+              required:
+              - value
+              properties:
+                value:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+  /v1/merchants/{tenant}/customers:
+    get:
+      operationId: listCustomers
+      description: Scoped synthetic registry
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          default: 0
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createCustomers
+      description: Use fictitious name/reference only; no PII.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id005
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: OIDC access token; local short-lived seeded token only in local.
+  schemas:
+    Problem:
+      type: object
+      required:
+      - code
+      - request_id
+      properties:
+        code:
+          type: string
+        request_id:
+          type: string
+    CreateIntent:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - amount_minor
+      - currency
+      - reference
+      properties:
+        kind:
+          type: string
+          enum:
+          - payment
+          - refund
+          - transfer
+        amount_minor:
+          type: integer
+          minimum: 1
+          maximum: 100000000000
+        currency:
+          type: string
+          enum:
+          - NGN
+        reference:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,100}$

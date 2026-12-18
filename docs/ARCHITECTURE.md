@@ -1,0 +1,38 @@
+# CUFS architecture foundation
+Scope: Phase 0 plus deliberately bounded synthetic reference vertical slice. Source of truth: CUFS Master v2.1 and enterprise architecture pack v2.0, supported by Individual, Business and Agent v1.1. The Angular merchant portal remains a separate channel. No channel-specific financial ledger.
+
+## Logical layers
+```mermaid
+flowchart TD
+  CH[Pay / Individual / Business / Agent / Ecosystem] --> EDGE[WAF and API gateway]
+  EDGE --> API[Versioned CUFS Go API]
+  API --> ID[Identity and scoped authority]
+  API --> INT[Economic Intent]
+  INT --> POL[Policy / approval / risk gate]
+  POL --> EXEC[Execution and provider capability port]
+  EXEC --> J[Canonical ledger]
+  EXEC --> TRUTH[Financial Truth]
+  J --> PG[(PostgreSQL)]
+  INT --> PG
+  PG --> EV[Transactional outbox and River queue]
+  EV --> W[Independent Go workers]
+  W --> OBS[Durable consumer receipts]
+  API --> R[(Redis rate limiter)]
+  EXEC -. blocked live .-> PSP[Licensed provider / bank]
+```
+Deployment is a modular monolith with separate API/worker/migrate entrypoints. Business channels cannot directly modify databases or providers. Tenant ID is a merchant/organisation scope, not an identity: one user can hold memberships in multiple legal entities. Future person/agent/platform principals share canonical identity and authority, not separate ledgers. Current vertical slice supports merchant memberships only.
+- Environment marker recorded in each database, checked by migration/API/worker/seed. Accidental staging-to-production DB reuse fails before startup.
+- Database: PostgreSQL, scoped transactions with RLS and explicit predicates, constrained journal pair, audit events, durable event envelopes. Sandbox-only mode DB checks.
+- Redis: distributed subject/tenant fixed-window rate limiter, non-authoritative, fail-closed.
+- River: same PostgreSQL transaction as intent/audit/outbox, durable jobs; independently scalable worker. Current consumer writes an idempotent receipt only; no real notification/webhook delivery. Outbox remains durable; future broker relay publishes versioned events with inbox deduplication, ordering per aggregate and reconciliation.
+- Cloud: AWS reference architecture per blueprint. ECS first, independently scalable API and workers. Add MSK/EventBridge for multiple external consumers/fanout/replay only once ordering, retention and throughput requirements are known.
+- Access: OIDC access-token introspection (RFC7662) over TLS with active, exp, nbf, issuer, audience and membership checks; access tokens only. Provider-specific integration must emit these fields; no ID tokens accepted by contract. Authentication server and MFA are external. Local only credentials are explicitly seeded, hashed, limited to 8 hours, and cannot be enabled in staging or production. No live keys issued.
+- Role-specific least privilege DB connections. RLS is defense-in-depth, not a substitute for parameterised SQL and server-side tenant resolution. RLS scopes can be set by trusted application code, so a compromised runtime DB credential is still high impact.
+- Production deployment mode does NOT unlock live processing. No application, environment flag or provider adapter can enable real money in this release.
+
+## Reference financial lifecycle
+Payment reference: created -> sandbox_confirmed, with exactly one synthetic double-entry paired journal. A simulation requires a logged sandbox_operator role. No provider finality.
+Refund and transfer: approval_pending -> approved or rejected. Approval is not execution. No balance reservation, settlement or real payout occurs. Production implementation must use linked original intent / beneficiary validation, reserves, checks, steps, independent approval, partner idempotency, unknown outcome verification, event evidence, reversible accounting and reconciliation.
+Amounts are integer minor units; NGN only in scaffold. Journal pair enforces equal debit/credit and distinct scoped accounts. This is not a universal multi-leg ledger; multi-currency, fees, reversals, reservations, balances and full risk policies are future gates. Actual funds reside at licensed custodians.
+Idempotency key is scoped by tenant, mode, actor, operation and canonical payload digest. Concurrent retries return the same intent, conflicting payloads fail 409. Reference uniqueness provides an additional guard. Replays return current resource, not an original response snapshot. Confirmation and approvals lock the intent row and are state-idempotent; no execution outside DB.
+External timeout is UNKNOWN, not failed; before future retry query stable provider reference or reconcile. Never treat an HTTP 200 or callback alone as final settlement. Event consumers must be idempotent and unknown outcomes reconciled. Not implemented: actual provider orchestration, standardized risk rules, cryptographic signing/inbox, nonlocal step-up/multifactor enforcement at execution, external webhooks, full transaction finality.

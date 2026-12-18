@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.local/
+bin/
+*.pem
+*.key
+*.token
+coverage.*
+*.tfstate*
+.terraform/
+.DS_Store

@@ -1,0 +1,49 @@
+name: CUFS CI and security gates
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check lock, formatting, test, vet, vulnerability analysis
+        run: |
+          test -s go.sum || { echo "Run make lock and commit go.mod/go.sum first"; exit 1; }
+          docker run --rm -v "$PWD":/src -w /src golang:1.26.12-bookworm bash -eu -c '
+            export GOTOOLCHAIN=local
+            cp go.mod /tmp/mod.before; cp go.sum /tmp/sum.before
+            go mod tidy; cmp /tmp/mod.before go.mod; cmp /tmp/sum.before go.sum
+            go mod verify
+            test -z "$(gofmt -l cmd internal migrations)"
+            go vet ./...
+            go run github.com/securego/gosec/v2/cmd/gosec@v2.22.0 -severity high -confidence high ./...
+            go test -race -coverprofile=/tmp/coverage.out ./...
+            go build ./cmd/...
+            go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+          '
+      - name: Local compose end-to-end security and financial tests
+        run: |
+          make local-up
+          make seed
+          umask 077
+          docker compose run --rm -T seed > .local/other.json
+          python3 scripts/smoke.py
+          bash scripts/check-db-isolation.sh
+          bash scripts/check-receipts.sh
+      - name: Container logs on failure
+        if: failure()
+        run: docker compose logs --tail=80 api worker migrate
+      - name: Tear down
+        if: always()
+        run: docker compose down -v --remove-orphans

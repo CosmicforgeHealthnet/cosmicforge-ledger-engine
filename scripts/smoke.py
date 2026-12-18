@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Executable end-to-end local tests. Only synthetic data. Run make seed before each run."""
+import json, os, time, uuid, urllib.request, urllib.error
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+base=os.environ.get("API_BASE","http://localhost:8080").rstrip("/")
+creds=json.loads(Path(".local/tenant.json").read_text())
+other_path=Path(".local/other.json")
+other=json.loads(other_path.read_text()) if other_path.exists() else None
+def req(method,path,role=None,data=None,key=None,status=200,tenant=None,replace_token=None):
+    headers={"Accept":"application/json"}
+    if role: headers["Authorization"]="Bearer "+creds[role+"_token"]
+    if replace_token: headers["Authorization"]="Bearer "+replace_token
+    if data is not None: headers["Content-Type"]="application/json"
+    if key: headers["Idempotency-Key"]=key
+    request=urllib.request.Request(base+path.format(tenant=tenant or creds["tenant_id"]),data=None if data is None else json.dumps(data).encode(),headers=headers,method=method)
+    try:
+        with urllib.request.urlopen(request,timeout=20) as r: actual=r.status; result=json.load(r)
+    except urllib.error.HTTPError as e:
+        actual=e.code; result=json.load(e)
+    if actual not in (status if isinstance(status,tuple) else (status,)):
+        raise AssertionError(f"{method} {path}: {actual} not {status}; {result}")
+    return result
+p="/v1/merchants/{tenant}"
+for i in range(30):
+    try: req("GET","/health/ready"); break
+    except Exception:
+        if i==29: raise
+        time.sleep(2)
+req("GET",p+"/intents",status=401)
+req("GET",p+"/intents","owner",tenant=str(uuid.uuid4()),status=401)
+if other:
+    req("GET",p+"/intents","owner",tenant=other["tenant_id"],status=401)
+in_data={"kind":"payment","amount_minor":5000000,"currency":"NGN","reference":"SMOKE-"+uuid.uuid4().hex}
+key=uuid.uuid4().hex
+req("POST",p+"/intents","auditor",in_data,key,status=403)
+initial=int(req("GET",p+"/balances","owner")["simulated_payable_minor"])
+def create(_):
+    return req("POST",p+"/intents","maker",in_data,key,status=(200,201))
+with ThreadPoolExecutor(max_workers=4) as executor:
+    created=list(executor.map(create,range(4)))
+ids={x["id"] for x in created}
+assert len(ids)==1
+id=ids.pop()
+if other:
+    req("GET",p+"/intents/"+id,"owner",tenant=other["tenant_id"],replace_token=other["owner_token"],status=404)
+req("POST",p+"/intents","maker",dict(in_data,amount_minor=1),key,status=409)
+req("POST",p+"/intents/"+id+"/simulate-confirm","owner",status=403)
+def confirm(_):return req("POST",p+"/intents/"+id+"/simulate-confirm","sandbox_operator")
+with ThreadPoolExecutor(max_workers=4) as executor:
+    assert all(x["state"]=="sandbox_confirmed" for x in executor.map(confirm,range(4)))
+truth=req("GET",p+"/intents/"+id+"/truth","owner")
+assert truth["financial_finality"] is False and truth["authoritative_for_live_money"] is False
+balance=int(req("GET",p+"/balances","owner")["simulated_payable_minor"])
+assert balance-initial==5000000, "duplicate or missing ledger posting"
+refund=req("POST",p+"/intents","maker",{"kind":"refund","currency":"NGN","amount_minor":100,"reference":"REF-"+uuid.uuid4().hex},uuid.uuid4().hex,status=201)
+assert refund["state"]=="approval_pending"
+req("POST",p+"/intents/"+refund["id"]+"/approve","maker",{"reason":"test"},status=403)
+assert req("POST",p+"/intents/"+refund["id"]+"/approve","checker",{"reason":"synthetic approval"})["state"]=="approved"
+req("POST",p+"/intents/"+refund["id"]+"/simulate-confirm","sandbox_operator",status=409)
+req("POST",p+"/applications","developer",{"value":"Synthetic application "+uuid.uuid4().hex},status=201)
+req("POST",p+"/customers","owner",{"value":"SYN-"+uuid.uuid4().hex},status=201)
+assert int(req("GET",p+"/balances","owner")["simulated_payable_minor"])==balance
+assert req("GET","/v1/capabilities")["live_enabled"] is False
+print("PASS: authentication, cross-tenant isolation, idempotency and concurrent requests, balanced sandbox posting, approvals, live guard, registry")

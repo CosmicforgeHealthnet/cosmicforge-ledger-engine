@@ -1,0 +1,44 @@
+# Production image verification only. Use the ECS HA deployment workflow for real production.
+name: cufs-production
+x-runtime: &runtime
+  image: ${CUFS_IMAGE:?use an approved immutable image digest}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+  init: true
+  stop_grace_period: 35s
+  restart: unless-stopped
+  pids_limit: 200
+x-common: &common
+  APP_ENV: production
+  LOCAL_AUTH: "false"
+  ENABLE_LIVE_PAYMENTS: "false"
+services:
+  api:
+    <<: *runtime
+    ports: ["127.0.0.1:8080:8080","127.0.0.1:9090:9090"]
+    environment:
+      <<: *common
+      DATABASE_URL: ${API_DATABASE_URL:?separate production API database identity}
+      REDIS_URL: ${REDIS_URL:?production authenticated TLS Redis}
+      OIDC_ISSUER: ${OIDC_ISSUER:?production OIDC issuer}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:?production OIDC audience}
+      OIDC_INTROSPECTION_URL: ${OIDC_INTROSPECTION_URL:?HTTPS introspection endpoint}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?production client}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?inject from production vault}
+      CORS_ORIGIN: ${CORS_ORIGIN:?exact HTTPS origin}
+  worker:
+    <<: *runtime
+    entrypoint: ["/app/worker"]
+    environment:
+      <<: *common
+      DATABASE_URL: ${WORKER_DATABASE_URL:?separate production worker identity}
+  migrate:
+    <<: *runtime
+    restart: "no"
+    profiles: ["migration"]
+    entrypoint: ["/app/migrate"]
+    environment:
+      <<: *common
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?separate migration identity}

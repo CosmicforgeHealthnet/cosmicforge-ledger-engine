@@ -1,0 +1,2 @@
+# Migrations are checksummed and scripts run in Linux containers: never convert line endings.
+* text=auto eol=lf
