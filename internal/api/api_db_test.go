@@ -1,0 +1,212 @@
+package api_test
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/cosmicforge-fintech/cufs/internal/api"
+	"github.com/cosmicforge-fintech/cufs/internal/identity"
+	"github.com/cosmicforge-fintech/cufs/internal/ratelimit"
+	"github.com/cosmicforge-fintech/cufs/internal/store"
+	"github.com/cosmicforge-fintech/cufs/internal/telemetry"
+	"github.com/cosmicforge-fintech/cufs/internal/testdb"
+)
+
+const origin = "http://localhost:4200"
+
+type client struct {
+	t *testing.T
+	h http.Handler
+	testdb.Tenant
+}
+type response struct {
+	Code   int
+	Header http.Header
+	Body   map[string]any
+}
+
+func setup(t *testing.T) client {
+	t.Helper()
+	pool := testdb.API(t)
+	limit, e := ratelimit.New(testdb.Env(t, "TEST_REDIS_URL"), "cufs:test")
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { _ = limit.Client.Close() })
+	s := api.Service{
+		Finance: testdb.Financial(t, pool), Auth: identity.Local{Directory: store.Directory{Pool: pool}}, Limit: limit,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Metrics: &telemetry.Metrics{}, Origin: origin, Environment: "local", Ready: pool.Ping,
+	}
+	return client{t, s.Handler(), testdb.NewTenant(t, testdb.Migrator(t))}
+}
+
+// do sends a request as role; headers are key, value pairs that override the defaults.
+func (c client) do(role, method, path, body string, headers ...string) response {
+	c.t.Helper()
+	r := httptest.NewRequest(method, "/v1/merchants/"+c.ID+path, strings.NewReader(body))
+	if role != "" {
+		r.Header.Set("Authorization", "Bearer "+c.Tokens[role])
+	}
+	if method == http.MethodPost {
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Idempotency-Key", testdb.Key())
+	}
+	for i := 0; i < len(headers); i += 2 {
+		r.Header.Set(headers[i], headers[i+1])
+	}
+	w := httptest.NewRecorder()
+	c.h.ServeHTTP(w, r)
+	out := response{Code: w.Code, Header: w.Header()}
+	if w.Body.Len() > 0 {
+		if e := json.Unmarshal(w.Body.Bytes(), &out.Body); e != nil {
+			c.t.Fatal(e)
+		}
+	}
+	return out
+}
+func (c client) want(r response, code int, problem string) {
+	c.t.Helper()
+	got, _ := r.Body["code"].(string)
+	if r.Code != code || got != problem {
+		c.t.Fatalf("got %d %v, want %d %q", r.Code, r.Body, code, problem)
+	}
+}
+func body(kind string) string {
+	return `{"kind":"` + kind + `","amount_minor":2500,"currency":"NGN","reference":"` + testdb.Key() + `"}`
+}
+func (c client) create(kind string) string {
+	c.t.Helper()
+	r := c.do("maker", "POST", "/intents", body(kind))
+	c.want(r, 201, "")
+	return r.Body["id"].(string)
+}
+
+// Every route is tried with every role, so a permission change cannot go unnoticed.
+func TestRolePermissions(t *testing.T) {
+	c := setup(t)
+	text := func(s string) func() string { return func() string { return s } }
+	value := func() string { return `{"value":"` + testdb.Key() + `"}` }
+	on := func(kind, action string) func() string {
+		return func() string { return "/intents/" + c.create(kind) + action }
+	}
+	for _, x := range []struct {
+		method     string
+		path, body func() string
+		success    int
+		allowed    []string
+	}{
+		{"GET", text("/intents"), text(""), 200, testdb.Roles},
+		{"GET", on("payment", ""), text(""), 200, testdb.Roles},
+		{"GET", on("payment", "/truth"), text(""), 200, testdb.Roles},
+		{"GET", text("/balances"), text(""), 200, testdb.Roles},
+		{"GET", text("/applications"), text(""), 200, testdb.Roles},
+		{"GET", text("/customers"), text(""), 200, testdb.Roles},
+		{"POST", text("/intents"), func() string { return body("payment") }, 201, []string{"owner", "maker"}},
+		{"POST", on("refund", "/approve"), text(`{"reason":"ok"}`), 200, []string{"checker"}},
+		{"POST", on("refund", "/reject"), text(`{"reason":"ok"}`), 200, []string{"checker"}},
+		{"POST", on("payment", "/simulate-confirm"), text(""), 200, []string{"sandbox_operator"}},
+		{"POST", text("/applications"), value, 201, []string{"owner", "developer"}},
+		{"POST", text("/customers"), value, 201, []string{"owner", "developer"}},
+	} {
+		for _, role := range testdb.Roles {
+			path, want := x.path(), 403
+			if slices.Contains(x.allowed, role) {
+				want = x.success
+			}
+			if r := c.do(role, x.method, path, x.body()); r.Code != want {
+				t.Errorf("%s %s as %s: got %d %v, want %d", x.method, path, role, r.Code, r.Body, want)
+			}
+		}
+		c.want(c.do("", x.method, x.path(), x.body()), 401, "unauthenticated")
+	}
+}
+func TestTenantBoundary(t *testing.T) {
+	c := setup(t)
+	id := c.create("payment")
+	other := client{t, c.h, testdb.NewTenant(t, testdb.Migrator(t))}
+	other.want(other.do("owner", "GET", "/intents/"+id, ""), 404, "not_found")
+	other.want(other.do("sandbox_operator", "POST", "/intents/"+id+"/simulate-confirm", ""), 404, "not_found")
+	other.want(other.do("owner", "GET", "/intents", "", "Authorization", "Bearer "+c.Tokens["owner"]), 401, "unauthenticated")
+}
+func TestPaymentLifecycle(t *testing.T) {
+	c := setup(t)
+	in, key := body("payment"), testdb.Key()
+	first := c.do("maker", "POST", "/intents", in, "Idempotency-Key", key)
+	c.want(first, 201, "")
+	replay := c.do("maker", "POST", "/intents", in, "Idempotency-Key", key)
+	c.want(replay, 200, "")
+	if replay.Body["id"] != first.Body["id"] || replay.Header.Get("Idempotent-Replay") != "true" {
+		t.Fatal(replay)
+	}
+	c.want(c.do("maker", "POST", "/intents", body("payment"), "Idempotency-Key", key), 409, "conflict")
+	id := first.Body["id"].(string)
+	c.want(c.do("sandbox_operator", "POST", "/intents/"+id+"/simulate-confirm", ""), 200, "")
+	if b := c.do("owner", "GET", "/balances", ""); b.Body["simulated_payable_minor"] != "2500" {
+		t.Fatal(b)
+	}
+	truth := c.do("owner", "GET", "/intents/"+id+"/truth", "")
+	if truth.Body["state"] != "sandbox_confirmed" || truth.Body["financial_finality"] != false || truth.Body["authoritative_for_live_money"] != false {
+		t.Fatal(truth)
+	}
+}
+func TestInvalidRequests(t *testing.T) {
+	c := setup(t)
+	approve := "/intents/" + c.create("refund") + "/approve"
+	for _, x := range []struct {
+		name, role, method, path, body string
+		headers                        []string
+		code                           int
+		problem                        string
+	}{
+		{"short key", "maker", "POST", "/intents", body("payment"), []string{"Idempotency-Key", "short"}, 400, "invalid_idempotency_key"},
+		{"not json", "maker", "POST", "/intents", body("payment"), []string{"Content-Type", "text/plain"}, 415, "json_required"},
+		{"malformed", "maker", "POST", "/intents", `{"kind":`, nil, 400, "invalid_json"},
+		{"unknown field", "maker", "POST", "/intents", `{"kind":"payment","state":"approved"}`, nil, 400, "invalid_json"},
+		{"decimal amount", "maker", "POST", "/intents", `{"kind":"payment","amount_minor":1.5,"currency":"NGN","reference":"x"}`, nil, 400, "invalid_json"},
+		{"zero amount", "maker", "POST", "/intents", `{"kind":"payment","amount_minor":0,"currency":"NGN","reference":"x"}`, nil, 422, "invalid_intent"},
+		{"too large", "maker", "POST", "/intents", `{"kind":"` + strings.Repeat("x", 65<<10) + `"}`, nil, 413, "body_too_large"},
+		{"empty reason", "checker", "POST", approve, `{"reason":" "}`, nil, 422, "invalid_reason"},
+		{"empty value", "owner", "POST", "/customers", `{"value":" "}`, nil, 422, "invalid_value"},
+		{"bad id", "owner", "GET", "/intents/1", "", nil, 404, "not_found"},
+		{"big limit", "owner", "GET", "/intents?limit=101", "", nil, 400, "invalid_pagination"},
+		{"unknown query", "owner", "GET", "/intents?sort=x", "", nil, 400, "invalid_pagination"},
+		{"live mode", "owner", "GET", "/intents", "", []string{"X-Processing-Mode", "live"}, 403, "live_disabled"},
+		{"foreign origin", "owner", "GET", "/intents", "", []string{"Origin", "https://evil.example"}, 403, "origin_not_allowed"},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			c := client{t, c.h, c.Tenant}
+			r := c.do(x.role, x.method, x.path, x.body, x.headers...)
+			c.want(r, x.code, x.problem)
+			if r.Body["request_id"] != r.Header.Get("X-Request-ID") {
+				t.Fatal("request id missing")
+			}
+		})
+	}
+}
+func TestCORSPreflight(t *testing.T) {
+	c := setup(t)
+	r := c.do("", "OPTIONS", "/intents", "", "Origin", origin)
+	if r.Code != 204 || r.Header.Get("Access-Control-Allow-Origin") != origin {
+		t.Fatal(r)
+	}
+}
+func TestRateLimitIsPerActor(t *testing.T) {
+	c := setup(t)
+	limited := 0
+	for range 125 {
+		if r := c.do("auditor", "GET", "/balances", ""); r.Code != 200 {
+			c.want(r, 429, "rate_limited")
+			limited++
+		}
+	}
+	if limited == 0 {
+		t.Fatal("limit never applied")
+	}
+	c.want(c.do("owner", "GET", "/balances", ""), 200, "")
+}
