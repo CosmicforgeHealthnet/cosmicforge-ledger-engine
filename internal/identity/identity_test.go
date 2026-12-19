@@ -17,6 +17,12 @@ func (testDirectory) LocalToken(context.Context, string, string) (Principal, err
 func (testDirectory) Membership(_ context.Context, iss, sub, tenant string) (Principal, error) {
 	return Principal{Issuer: iss, Subject: sub, TenantID: tenant, Role: "maker"}, nil
 }
+func (testDirectory) LocalMerchants(context.Context, string) (Principal, []Merchant, error) {
+	return Principal{}, nil, ErrUnauthenticated
+}
+func (testDirectory) MerchantsOf(_ context.Context, iss, sub string) ([]Merchant, error) {
+	return []Merchant{{ID: iss, Name: sub}}, nil
+}
 func TestRoles(t *testing.T) {
 	if (Principal{Role: "maker"}).Allows("approve") {
 		t.Fatal("maker can approve")
@@ -48,6 +54,13 @@ func TestIntrospection(t *testing.T) {
 			}
 			if aud != "cufs" && e == nil {
 				t.Fatal("wrong audience accepted")
+			}
+			_, list, e := a.Merchants(context.Background(), "test-token-123456789")
+			if aud == "cufs" && (e != nil || len(list) != 1 || list[0] != (Merchant{ID: "https://issuer.example", Name: "test-sub"})) {
+				t.Fatal(list, e)
+			}
+			if aud != "cufs" && (e == nil || list != nil) {
+				t.Fatal("wrong audience listed merchants")
 			}
 		})
 	}

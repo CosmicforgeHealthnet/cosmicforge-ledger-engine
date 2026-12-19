@@ -3,6 +3,7 @@ Existing Angular PORTAL_REPOSITORY mock port must be replaced by a typed HTTP ad
 
 | Existing screen | Backend foundation | Next gate |
 |---|---|---|
+| Sign in, merchant switcher | GET /v1/me/merchants: the signed-in person's merchants and role in each | Invitations |
 | Overview | GET balances and intents | Real aggregation, paged filters |
 | Transactions | GET intents | Payment intent/leg DTOs |
 | Transaction details | GET intents/{id}, truth | Evidence timeline |

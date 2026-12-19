@@ -60,6 +60,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
 		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "public_merchant_keys"}})
 	})
+	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
 	base := "/v1/merchants/{tenant}"
 	mux.Handle("GET "+base+"/intents", s.auth("read", s.list))
 	mux.Handle("POST "+base+"/intents", s.auth("create", s.create))
@@ -171,44 +172,77 @@ func (s Service) auth(action string, h http.HandlerFunc) http.Handler {
 			fail(w, r, 404, "not_found")
 			return
 		}
-		header := r.Header.Values("Authorization")
-		if len(header) != 1 || !strings.HasPrefix(header[0], "Bearer ") {
-			fail(w, r, 401, "unauthenticated")
-			return
-		}
-		token := strings.TrimPrefix(header[0], "Bearer ")
-		if token == "" || strings.ContainsAny(token, " \t\r\n") {
-			fail(w, r, 401, "unauthenticated")
+		token, ok := bearer(w, r)
+		if !ok {
 			return
 		}
 		p, e := s.Auth.Verify(r.Context(), token, tenant)
-		if errors.Is(e, identity.ErrUnavailable) {
-			s.logFailure(r, "identity_unavailable", e)
-			fail(w, r, 503, "identity_unavailable")
-			return
-		}
 		if e != nil {
-			fail(w, r, 401, "unauthenticated")
+			s.identityErr(w, r, e)
 			return
 		}
 		if p.TenantID != tenant || !p.Allows(action) {
 			fail(w, r, 403, "forbidden")
 			return
 		}
-		ok, e := s.Limit.Allow(r.Context(), tenant+":"+store.Actor(p), 120)
-		if e != nil {
-			s.logFailure(r, "rate_limit_unavailable", e)
-			fail(w, r, 503, "rate_limit_unavailable")
-			return
-		}
-		if !ok {
-			s.Metrics.Rejected.Add(1)
-			w.Header().Set("Retry-After", "60")
-			fail(w, r, 429, "rate_limited")
+		if !s.allowed(w, r, tenant+":"+store.Actor(p)) {
 			return
 		}
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
 	})
+}
+
+// bearer returns the request's access token, or answers 401.
+func bearer(w http.ResponseWriter, r *http.Request) (string, bool) {
+	header := r.Header.Values("Authorization")
+	if len(header) == 1 {
+		token, ok := strings.CutPrefix(header[0], "Bearer ")
+		if ok && token != "" && !strings.ContainsAny(token, " \t\r\n") {
+			return token, true
+		}
+	}
+	fail(w, r, 401, "unauthenticated")
+	return "", false
+}
+func (s Service) identityErr(w http.ResponseWriter, r *http.Request, e error) {
+	if errors.Is(e, identity.ErrUnavailable) {
+		s.logFailure(r, "identity_unavailable", e)
+		fail(w, r, 503, "identity_unavailable")
+		return
+	}
+	fail(w, r, 401, "unauthenticated")
+}
+
+// allowed applies the rate limit, answering the request itself when it is exceeded or unavailable.
+func (s Service) allowed(w http.ResponseWriter, r *http.Request, key string) bool {
+	ok, e := s.Limit.Allow(r.Context(), key, 120)
+	if e != nil {
+		s.logFailure(r, "rate_limit_unavailable", e)
+		fail(w, r, 503, "rate_limit_unavailable")
+		return false
+	}
+	if !ok {
+		s.Metrics.Rejected.Add(1)
+		w.Header().Set("Retry-After", "60")
+		fail(w, r, 429, "rate_limited")
+	}
+	return ok
+}
+
+// myMerchants tells a signed-in person which merchants they can open. An empty list is a normal answer.
+func (s Service) myMerchants(w http.ResponseWriter, r *http.Request) {
+	token, ok := bearer(w, r)
+	if !ok {
+		return
+	}
+	p, out, e := s.Auth.Merchants(r.Context(), token)
+	if e != nil {
+		s.identityErr(w, r, e)
+		return
+	}
+	if s.allowed(w, r, "me:"+store.Actor(p)) {
+		write(w, 200, map[string]any{"items": out})
+	}
 }
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	mt, _, e := mime.ParseMediaType(r.Header.Get("Content-Type"))
