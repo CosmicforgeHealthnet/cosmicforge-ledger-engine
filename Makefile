@@ -13,7 +13,7 @@ seed:
 	@umask 077; docker compose run --rm -T seed > .local/tenant.json
 	@echo "Local credentials written to .local/tenant.json (never commit)."
 test:
-	go test -race ./...
+	go test -p 1 -race ./...
 # Runs every test against disposable PostgreSQL and Redis containers. Needs only Docker.
 test-db:
 	docker compose -f compose.test.yaml run --rm test; status=$$?; docker compose -f compose.test.yaml down; exit $$status

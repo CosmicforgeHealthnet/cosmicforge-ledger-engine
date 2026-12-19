@@ -73,6 +73,8 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/auth/second-step/again", s.sendCodeAgain)
 	mux.HandleFunc("POST /v1/me/second-step/begin", s.beginConfirm)
 	mux.HandleFunc("POST /v1/me/second-step", s.finishConfirm)
+	mux.HandleFunc("POST /v1/auth/invitation", s.openInvitation)
+	mux.HandleFunc("POST /v1/auth/join", s.acceptInvitation)
 	mux.HandleFunc("GET /v1/me/security", s.security)
 	mux.HandleFunc("POST /v1/me/authenticator/start", s.startAuthenticator)
 	mux.HandleFunc("POST /v1/me/authenticator", s.confirmAuthenticator)
@@ -91,6 +93,11 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("POST "+base+"/intents/{id}/reject", s.auth("approve", s.decide("rejected")))
 	mux.Handle("POST "+base+"/intents/{id}/simulate-confirm", s.auth("simulate", s.confirm))
 	mux.Handle("GET "+base+"/balances", s.auth("read", s.balance))
+	mux.Handle("GET "+base+"/team", s.auth("team", s.team))
+	mux.Handle("POST "+base+"/team/invitations", s.auth("team", s.invite))
+	mux.Handle("POST "+base+"/team/invitations/{id}/cancel", s.auth("team", s.cancelInvitation))
+	mux.Handle("POST "+base+"/team/members/{id}/role", s.auth("team", s.changeRole))
+	mux.Handle("POST "+base+"/team/members/{id}/remove", s.auth("team", s.removeMember))
 	for _, kind := range []string{"applications", "customers"} {
 		k := kind
 		mux.Handle("GET "+base+"/"+k, s.auth("read", s.registryList(k)))

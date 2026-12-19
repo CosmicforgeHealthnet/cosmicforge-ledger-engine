@@ -61,6 +61,10 @@ type Accounts struct {
 	Announce func(ctx context.Context, tx pgx.Tx, event string) error
 	// AnnounceSignUp queues the email that answers a sign-up.
 	AnnounceSignUp func(ctx context.Context, tx pgx.Tx, id string) error
+	// AnnounceInvitation queues the email that invites a person to a shop.
+	AnnounceInvitation func(ctx context.Context, tx pgx.Tx, id string) error
+	// AnnounceTeam queues a change of a shop's team, so that the worker tells the people about it.
+	AnnounceTeam func(ctx context.Context, tx pgx.Tx, id string) error
 	// AnnounceCode queues the email with the code of a challenge.
 	AnnounceCode func(ctx context.Context, tx pgx.Tx, id string) error
 	Steps        secondstep.Key

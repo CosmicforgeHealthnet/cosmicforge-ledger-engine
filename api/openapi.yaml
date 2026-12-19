@@ -380,6 +380,65 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/auth/invitation:
+    post:
+      operationId: openInvitation
+      description: >-
+        What an invitation is for: shop, role, email, and whether that person has an account already.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: invitation_ended
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/join:
+    post:
+      operationId: acceptInvitation
+      description: >-
+        Join the shop. Somebody without a password chooses one here and is signed in; anyone else signs in as usual, so the link alone opens no account.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: {type: string}
+                password: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: invitation_ended or weak_password
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/auth/sign-out:
     post:
       operationId: signOut
@@ -692,6 +751,186 @@ paths:
           content:
             application/json:
               schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/team:
+    get:
+      operationId: team
+      description: >-
+        The members of the shop and its open invitations. For owners.
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: forbidden
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/team/invitations:
+    post:
+      operationId: inviteMember
+      description: >-
+        Email somebody a link to join the shop, for 7 days. Inviting the same person again replaces the first link.
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, role]
+              properties:
+                email: {type: string}
+                role: {type: string}
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required, or forbidden for anyone but an owner
+        '409':
+          description: already_member
+        '422':
+          description: invalid_email or invalid_role
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/team/invitations/{id}/cancel:
+    post:
+      operationId: cancelInvitation
+      description: >-
+        Stop an invitation.
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required, or forbidden for anyone but an owner
+        '404':
+          description: not_found
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/team/members/{id}/role:
+    post:
+      operationId: changeRole
+      description: >-
+        Give a member another role, at once.
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                role: {type: string}
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required, or forbidden for anyone but an owner
+        '404':
+          description: not_found
+        '409':
+          description: last_owner
+        '422':
+          description: invalid_role
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/team/members/{id}/remove:
+    post:
+      operationId: removeMember
+      description: >-
+        End a member's access, at once. The records keep what the person did.
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required, or forbidden for anyone but an owner
+        '404':
+          description: not_found
+        '409':
+          description: last_owner
         default:
           description: Error
           content:

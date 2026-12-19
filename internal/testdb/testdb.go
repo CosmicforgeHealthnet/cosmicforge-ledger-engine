@@ -64,7 +64,7 @@ func publisher(t testing.TB, api *pgxpool.Pool) jobs.Publisher {
 func Accounts(t testing.TB, api *pgxpool.Pool) store.Accounts {
 	t.Helper()
 	p := publisher(t, api)
-	return store.Accounts{Pool: api, Announce: p.Announce, AnnounceSignUp: p.AnnounceSignUp, AnnounceCode: p.AnnounceCode, Steps: Steps()}
+	return store.Accounts{Pool: api, Announce: p.Announce, AnnounceSignUp: p.AnnounceSignUp, AnnounceCode: p.AnnounceCode, AnnounceInvitation: p.AnnounceInvitation, AnnounceTeam: p.AnnounceTeam, Steps: Steps()}
 }
 
 // Steps is the key of the second step in tests.

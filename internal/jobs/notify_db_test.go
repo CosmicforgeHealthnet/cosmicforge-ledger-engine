@@ -326,7 +326,7 @@ func TestChoosingWhichEmailsToGet(t *testing.T) {
 		t.Fatal("security emails were switched off", e)
 	}
 	got, e := w.accounts.Settings(w.ctx, checker.id)
-	if e != nil || !slices.Equal(got, []store.Setting{{Topic: "approvals"}, {Topic: "decisions", Email: true}, {Topic: "payments"}}) {
+	if e != nil || !slices.Equal(got, []store.Setting{{Topic: "approvals"}, {Topic: "decisions", Email: true}, {Topic: "payments"}, {Topic: "team", Email: true}}) {
 		t.Fatal(got, e)
 	}
 	w.run()
@@ -554,6 +554,110 @@ func TestSecondStepWarnings(t *testing.T) {
 	worker := jobs.StepCodeWorker{Pool: w.worker, Mail: w.mail, Steps: testdb.Steps()}
 	if e = worker.Work(w.ctx, &river.Job[jobs.StepCode]{JobRow: &rivertype.JobRow{}, Args: jobs.StepCode{ID: id}}); e != nil || len(w.mail.codes(p.email)) != 2 {
 		t.Fatal("a late code was sent", e)
+	}
+	if s := w.log.String(); strings.Contains(s, "job failed") {
+		t.Fatal(s)
+	}
+}
+
+var joinLink = regexp.MustCompile("^" + web + "/join#code=([A-Z2-7]{52})$")
+
+func TestTeamEmails(t *testing.T) {
+	w := newWorld(t)
+	owner, second := w.member("owner"), w.member("owner")
+	w.run()
+	// An owner with a fresh session, as after signing in.
+	session := store.NewSecret()
+	w.exec("insert into cufs.sessions(token_hash,account_id,expires_at,verified_at) values($1,$2,now()+interval '1 hour',now())", store.Digest(session), owner.id)
+	invite := func(email string, emails int) mail.Message {
+		t.Helper()
+		if e := w.accounts.InviteMember(w.ctx, session, w.shop, email, "checker"); e != nil {
+			t.Fatal(e)
+		}
+		w.wait("the invitation", func() bool { return len(w.mail.to(email)) == emails })
+		m := w.mail.to(email)[emails-1]
+		if m.Subject != "You are invited to a shop" || !joinLink.MatchString(m.Link) || !slices.Contains(m.Facts, [2]string{"Invited by", owner.email}) || !slices.Contains(m.Facts, [2]string{"Your role", "Finance approver"}) {
+			t.Fatalf("%+v", m)
+		}
+		return m
+	}
+	email := strings.ToLower(testdb.Key()) + "@example.test"
+	// A shop's name can hold anything, so one that a mail app would make clickable is left out.
+	for _, name := range []string{"Win at evil.example/now", "www evil", "a@b", "Ada & Co. Stores"} {
+		shown := name == "Ada & Co. Stores"
+		w.exec("update cufs.tenants set name=$1 where id=$2", name, w.shop)
+		n := len(w.mail.to(email)) + 1
+		if m := invite(email, n); slices.Contains(m.Facts, [2]string{"Shop", name}) != shown || strings.Contains(m.Subject+m.Text+m.Note, name) {
+			t.Fatalf("%+v", m)
+		}
+	}
+	all := w.mail.to(email)
+	code := joinLink.FindStringSubmatch(all[len(all)-1].Link)[1]
+	if _, e := w.accounts.OpenInvitation(w.ctx, joinLink.FindStringSubmatch(all[0].Link)[1]); e != store.ErrCodeInvalid {
+		t.Fatal("a replaced link still works", e)
+	}
+	var stored int
+	if e := w.admin.QueryRow(w.ctx, "select count(*) from river_job where args::text like '%'||$1||'%' or args::text like '%'||$2||'%'", code, email).Scan(&stored); e != nil || stored != 0 {
+		t.Fatal("the code or address was stored", stored, e)
+	}
+	in, e := w.accounts.AcceptInvitation(w.ctx, code, chosen, store.NewSecret(), "Chrome")
+	if e != nil || in.Token == "" {
+		t.Fatal(e)
+	}
+	one := func(p person, n int, subject, body, link string) {
+		t.Helper()
+		w.wait(subject, func() bool { return len(w.mail.to(p.email)) == n })
+		if m := w.mail.to(p.email)[n-1]; m.Subject != subject || m.Text != strings.ReplaceAll(body, "$", email) || m.Link != web+link || m.Button == "This was not me" {
+			t.Fatalf("%+v", m)
+		}
+	}
+	for _, p := range []person{owner, second} {
+		one(p, 1, "Someone joined your shop", "$ joined Ada & Co. Stores as Finance approver.", "/team")
+	}
+	members, _, e := w.accounts.Team(w.ctx, session, w.shop)
+	if e != nil || len(members) != 3 {
+		t.Fatal(members, e)
+	}
+	p := person{email: email}
+	for _, m := range members {
+		if m.Email == email {
+			p.id = m.ID
+		}
+	}
+	if e = w.accounts.ChangeMember(w.ctx, session, w.shop, p.id, "auditor"); e != nil {
+		t.Fatal(e)
+	}
+	n := len(all)
+	one(p, n+1, "Your role has changed", "Your role at Ada & Co. Stores is now Auditor.", "/overview")
+	one(second, 2, "A role in your shop has changed", owner.email+" made $ Auditor at Ada & Co. Stores.", "/team")
+	if e = w.accounts.ChangeMember(w.ctx, session, w.shop, p.id, ""); e != nil {
+		t.Fatal(e)
+	}
+	// They are told, although they can no longer see anything of the shop.
+	one(p, n+2, "You were removed from a shop", "You can no longer open Ada & Co. Stores.", "/overview")
+	one(second, 3, "Someone was removed from your shop", owner.email+" removed $ from Ada & Co. Stores.", "/team")
+	if x := w.list(p); len(x) != 1 || x[0].MerchantID != "" || x[0].Title != "You were removed from a shop" {
+		t.Fatalf("%+v", x)
+	}
+	if got := w.mail.to(owner.email); len(got) != 1 { // what the owner did needs no news
+		t.Fatalf("%+v", got)
+	}
+
+	// A cancelled invitation is not sent, and the emails can be switched off.
+	if e = w.accounts.InviteMember(w.ctx, session, w.shop, strings.ToLower(testdb.Key())+"@example.test", "maker"); e != nil {
+		t.Fatal(e)
+	}
+	_, invited, e := w.accounts.Team(w.ctx, session, w.shop)
+	if e != nil || len(invited) != 1 {
+		t.Fatal(invited, e)
+	}
+	if e = w.accounts.CancelInvitation(w.ctx, session, w.shop, invited[0].ID); e != nil {
+		t.Fatal(e)
+	}
+	before := len(w.mail.to(invited[0].Email))
+	worker := jobs.InvitationWorker{Pool: w.worker, Mail: w.mail, WebURL: web}
+	if e = worker.Work(w.ctx, &river.Job[jobs.Invitation]{JobRow: &rivertype.JobRow{}, Args: jobs.Invitation{ID: invited[0].ID}}); e != nil || len(w.mail.to(invited[0].Email)) > max(before, 1) {
+		t.Fatal("a cancelled invitation was sent", e)
 	}
 	if s := w.log.String(); strings.Contains(s, "job failed") {
 		t.Fatal(s)

@@ -48,21 +48,26 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 			return e
 		}
 		// Notifications and their emails are queued together with the receipt: all of them or none.
-		rows, e := tx.Query(ctx, "select notification::text from cufs.notify_event($1,$2) where send", ev.TenantID, ev.ID)
-		if e != nil {
-			return e
-		}
-		ids, e := pgx.CollectRows(rows, pgx.RowTo[string])
-		if e != nil || len(ids) == 0 {
-			return e
-		}
-		batch := make([]river.InsertManyParams, len(ids))
-		for i, id := range ids {
-			batch[i] = river.InsertManyParams{Args: Email{NotificationID: id}}
-		}
-		_, e = w.Queue.InsertManyTx(ctx, tx, batch)
-		return e
+		return sendAll(ctx, tx, w.Queue, "select notification::text from cufs.notify_event($1,$2) where send", ev.TenantID, ev.ID)
 	})
+}
+
+// sendAll queues an email for every notification that the query made.
+func sendAll(ctx context.Context, tx pgx.Tx, queue *river.Client[pgx.Tx], query string, args ...any) error {
+	rows, e := tx.Query(ctx, query, args...)
+	if e != nil {
+		return e
+	}
+	ids, e := pgx.CollectRows(rows, pgx.RowTo[string])
+	if e != nil || len(ids) == 0 {
+		return e
+	}
+	batch := make([]river.InsertManyParams, len(ids))
+	for i, id := range ids {
+		batch[i] = river.InsertManyParams{Args: Email{NotificationID: id}}
+	}
+	_, e = queue.InsertManyTx(ctx, tx, batch)
+	return e
 }
 
 // Inserter queues jobs but never runs them. The API uses it.
@@ -90,6 +95,8 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	river.AddWorker(reg, &AccountWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL, Queue: queue})
 	river.AddWorker(reg, &SignUpWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
 	river.AddWorker(reg, &StepCodeWorker{Pool: pool, Mail: o.Mail, Steps: o.Steps})
+	river.AddWorker(reg, &InvitationWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
+	river.AddWorker(reg, &TeamWorker{Pool: pool, Queue: queue})
 	river.AddWorker(reg, &EmailWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
 	river.AddWorker(reg, &CleanUpWorker{Pool: pool})
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
@@ -116,6 +123,18 @@ func (p Publisher) AnnounceSignUp(ctx context.Context, tx pgx.Tx, id string) err
 // AnnounceCode queues the email with a challenge's code. It carries only the challenge's ID.
 func (p Publisher) AnnounceCode(ctx context.Context, tx pgx.Tx, id string) error {
 	_, e := p.Client.InsertTx(ctx, tx, StepCode{ID: id}, nil)
+	return e
+}
+
+// AnnounceInvitation queues the email of an invitation. It carries only the invitation's ID.
+func (p Publisher) AnnounceInvitation(ctx context.Context, tx pgx.Tx, id string) error {
+	_, e := p.Client.InsertTx(ctx, tx, Invitation{ID: id}, nil)
+	return e
+}
+
+// AnnounceTeam queues a change of a shop's team. It carries only the event's ID.
+func (p Publisher) AnnounceTeam(ctx context.Context, tx pgx.Tx, id string) error {
+	_, e := p.Client.InsertTx(ctx, tx, TeamEvent{ID: id}, nil)
 	return e
 }
 func (p Publisher) Publish(ctx context.Context, tx pgx.Tx, ev events.Event) error {

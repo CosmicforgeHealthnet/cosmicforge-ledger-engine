@@ -27,6 +27,8 @@ func (p Principal) Allows(action string) bool {
 		return p.Role == "checker"
 	case "simulate":
 		return p.Role == "sandbox_operator"
+	case "team":
+		return p.Role == "owner"
 	case "manage":
 		return p.Role == "owner" || p.Role == "developer"
 	}

@@ -113,10 +113,13 @@ func run() error {
  cufs.sign_up(text,text,text),cufs.open_sign_up(text),cufs.confirm_sign_up(text),
  cufs.begin_sign_in(text,uuid,text,text),cufs.begin_confirm(text,text),cufs.try_challenge(text),cufs.finish_challenge(text,bigint,text,text,text,text,boolean),
  cufs.fail_challenge(text,text),cufs.challenge_again(text),cufs.session_fresh(text),cufs.second_step_state(uuid),cufs.start_authenticator(text,bytea),
- cufs.pending_authenticator(text),cufs.confirm_authenticator(text,uuid,bigint,text[]),cufs.remove_authenticator(text),cufs.new_backup_codes(text,text[]) TO cufs_api;
+ cufs.pending_authenticator(text),cufs.confirm_authenticator(text,uuid,bigint,text[]),cufs.remove_authenticator(text),cufs.new_backup_codes(text,text[]),
+ cufs.team_members(text,uuid),cufs.team_invitations(text,uuid),cufs.invite_member(text,uuid,text,text),cufs.cancel_invitation(text,uuid,uuid),
+ cufs.change_member(text,uuid,uuid,text),cufs.open_invitation(text),cufs.accept_invitation(text,text) TO cufs_api;
  GRANT EXECUTE ON FUNCTION cufs.notify_event(uuid,uuid),cufs.account_notice(uuid),cufs.email_password_code(uuid,text),cufs.notify_account(uuid),
  cufs.notification_mail(uuid),cufs.finish_mail(uuid,boolean),cufs.clean_up(),
- cufs.sign_up_notice(uuid),cufs.email_sign_up_code(uuid,text),cufs.challenge_mail(uuid) TO cufs_worker;
+ cufs.sign_up_notice(uuid),cufs.email_sign_up_code(uuid,text),cufs.challenge_mail(uuid),
+ cufs.invitation_notice(uuid),cufs.email_invitation_code(uuid,text),cufs.notify_team(uuid) TO cufs_worker;
  GRANT SELECT,INSERT ON cufs.intents,cufs.idempotency,cufs.approvals,cufs.ledger_accounts,cufs.journal,cufs.audit_events,cufs.outbox,cufs.applications,cufs.customers TO cufs_api;
  GRANT UPDATE(state,updated_at) ON cufs.intents TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;

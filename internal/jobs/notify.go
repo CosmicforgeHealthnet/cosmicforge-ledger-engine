@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -185,6 +186,82 @@ func (w *StepCodeWorker) Work(ctx context.Context, j *river.Job[StepCode]) error
 	}))
 }
 
+// Invitation emails a person who is invited to a shop.
+type Invitation struct {
+	ID string `json:"id"`
+}
+
+func (Invitation) Kind() string { return "invitation_v1" }
+func (Invitation) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 8, Queue: emailQueue}
+}
+
+type InvitationWorker struct {
+	river.WorkerDefaults[Invitation]
+	Pool   *pgxpool.Pool
+	Mail   Mailer
+	WebURL string
+}
+
+// looksLikeLink finds names that a mail app would turn into a link.
+var looksLikeLink = regexp.MustCompile(`(?i)[:/@]|www|[^\s.]\.[^\s.]`)
+
+func (w *InvitationWorker) Work(ctx context.Context, j *river.Job[Invitation]) error {
+	if !financial.ValidID(j.Args.ID) {
+		return river.JobCancel(telemetry.SafeError("invalid invitation"))
+	}
+	var email, shop, role, by string
+	e := w.Pool.QueryRow(ctx, "select email,shop,role,invited_by from cufs.invitation_notice($1)", j.Args.ID).Scan(&email, &shop, &role, &by)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return nil // cancelled, replaced, too old, or a disabled account
+	}
+	if e != nil {
+		return e
+	}
+	facts := [][2]string{{"Your role", role}, {"Invited by", by}}
+	// Anyone can name a shop anything, and this email goes to people who never heard of us.
+	if !looksLikeLink.MatchString(shop) {
+		facts = append([][2]string{{"Shop", shop}}, facts...)
+	}
+	// The code exists only in this function and in the email. Earlier ones keep working, in case they did arrive.
+	code := store.NewSecret()
+	var allowed bool
+	if e = w.Pool.QueryRow(ctx, "select cufs.email_invitation_code($1,$2)", j.Args.ID, store.Digest(code)).Scan(&allowed); e != nil || !allowed {
+		return e
+	}
+	return outcome(j.JobRow, w.Mail.Send(ctx, mail.Message{
+		To: email, Subject: "You are invited to a shop", Tag: "Invitation", Button: "See the invitation", Link: w.WebURL + "/join#code=" + code,
+		Text: "You are invited to work in a shop on CosmicForge Pay, where businesses take payments.", Facts: facts,
+		Note: "The link works for 7 days. If you do not know this person, ignore this email: nothing will happen.",
+		Key:  "invitation-" + j.Args.ID + "-" + code[:8],
+	}))
+}
+
+// TeamEvent tells people that the team of a shop changed.
+type TeamEvent struct {
+	ID string `json:"id"`
+}
+
+func (TeamEvent) Kind() string { return "team_event_v1" }
+func (TeamEvent) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 8, Queue: emailQueue}
+}
+
+type TeamWorker struct {
+	river.WorkerDefaults[TeamEvent]
+	Pool  *pgxpool.Pool
+	Queue *river.Client[pgx.Tx]
+}
+
+func (w *TeamWorker) Work(ctx context.Context, j *river.Job[TeamEvent]) error {
+	if !financial.ValidID(j.Args.ID) {
+		return river.JobCancel(telemetry.SafeError("invalid event"))
+	}
+	return pgx.BeginFunc(ctx, w.Pool, func(tx pgx.Tx) error {
+		return sendAll(ctx, tx, w.Queue, "select notification::text from cufs.notify_team($1) where send", j.Args.ID)
+	})
+}
+
 // outcome turns a sending error into what River must do: wait, stop or try again.
 func outcome(j *rivertype.JobRow, e error) error {
 	switch {
@@ -236,7 +313,7 @@ func (w *EmailWorker) Work(ctx context.Context, j *river.Job[Email]) error {
 	if d.Button != "" {
 		m.Button = d.Button
 	}
-	if security {
+	if security && d.Button == "" {
 		m.Button, m.Settings = "This was not me", ""
 		m.Note = "If this was you, there is nothing to do. If not, use the button to choose a new password now."
 	}

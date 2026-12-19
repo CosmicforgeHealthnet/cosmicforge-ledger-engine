@@ -65,7 +65,7 @@ func run(log *slog.Logger) error {
 	if e != nil {
 		return e
 	}
-	accounts := store.Accounts{Pool: p, Announce: publisher.Announce, AnnounceSignUp: publisher.AnnounceSignUp, AnnounceCode: publisher.AnnounceCode, Steps: steps}
+	accounts := store.Accounts{Pool: p, Announce: publisher.Announce, AnnounceSignUp: publisher.AnnounceSignUp, AnnounceCode: publisher.AnnounceCode, AnnounceInvitation: publisher.AnnounceInvitation, AnnounceTeam: publisher.AnnounceTeam, Steps: steps}
 	metrics := &telemetry.Metrics{}
 	service := api.Service{Finance: store.Financial{Pool: p, Publisher: publisher}, Auth: a, Accounts: accounts, Limit: lim, Log: log, Metrics: metrics, Origin: c.Origin, Environment: c.Environment, Checks: []api.Check{
 		{Name: "postgres", Required: true, Run: p.Ping},

@@ -11,7 +11,7 @@ import (
 )
 
 // Topics a person can receive by email or not. Security emails are always sent.
-var Topics = []string{"approvals", "decisions", "payments"}
+var Topics = []string{"approvals", "decisions", "payments", "team"}
 
 type Notification struct {
 	ID         string    `json:"id"`
