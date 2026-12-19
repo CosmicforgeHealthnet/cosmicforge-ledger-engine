@@ -62,7 +62,8 @@ func publisher(t testing.TB, api *pgxpool.Pool) jobs.Publisher {
 // Accounts builds the sign-in store exactly as the API process does.
 func Accounts(t testing.TB, api *pgxpool.Pool) store.Accounts {
 	t.Helper()
-	return store.Accounts{Pool: api, Announce: publisher(t, api).Announce}
+	p := publisher(t, api)
+	return store.Accounts{Pool: api, Announce: p.Announce, AnnounceSignUp: p.AnnounceSignUp}
 }
 
 // Tenant is a fresh merchant with one member and one local token per role.

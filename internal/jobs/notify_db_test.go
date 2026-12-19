@@ -530,3 +530,36 @@ func TestAllOrNothing(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestSignUpEmails(t *testing.T) {
+	w := newWorld(t)
+	known, disabled := w.member(""), w.member("")
+	w.exec("update cufs.accounts set active=false where id=$1", disabled.id)
+	fresh := strings.ToLower(testdb.Key()) + "@example.test"
+	w.mail.fail[fresh] = 1 // the first try fails, so a second link is made
+	w.run()
+	for _, email := range []string{disabled.email, known.email, fresh} {
+		if e := w.accounts.SignUp(w.ctx, "Visit evil.example", email, chosen); e != nil {
+			t.Fatal(e)
+		}
+	}
+	w.wait("both emails", func() bool { return len(w.mail.to(known.email)) == 1 && len(w.mail.to(fresh)) == 1 })
+	if m := w.mail.to(known.email)[0]; m.Subject != "You already have an account" || m.Link != web+"/login" {
+		t.Fatalf("%+v", m)
+	}
+	m := w.mail.to(fresh)[0]
+	link := regexp.MustCompile("^" + web + "/confirm#code=([A-Z2-7]{52})$").FindStringSubmatch(m.Link)
+	if link == nil || strings.Contains(m.Subject+m.Text+m.Note, "evil") {
+		t.Fatalf("%+v", m)
+	}
+	if _, _, e := w.accounts.ConfirmSignUp(w.ctx, link[1], chosen, store.NewSecret(), "Chrome on Windows"); e != nil {
+		t.Fatal(e)
+	}
+	var stored int
+	if e := w.admin.QueryRow(w.ctx, "select count(*) from river_job where args::text like '%'||$1||'%' or args::text like '%'||$2||'%'", link[1], fresh).Scan(&stored); e != nil || stored != 0 {
+		t.Fatal("the code or address is in a job", stored, e)
+	}
+	if len(w.mail.to(disabled.email)) != 0 {
+		t.Fatal("a disabled account was written to")
+	}
+}

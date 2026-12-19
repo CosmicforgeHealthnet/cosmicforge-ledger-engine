@@ -99,6 +99,58 @@ func (w *AccountWorker) Work(ctx context.Context, j *river.Job[AccountEvent]) er
 	}))
 }
 
+// SignUp emails a person who wants an account.
+type SignUp struct {
+	ID string `json:"id"`
+}
+
+func (SignUp) Kind() string { return "sign_up_v1" }
+func (SignUp) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 8, Queue: emailQueue}
+}
+
+type SignUpWorker struct {
+	river.WorkerDefaults[SignUp]
+	Pool   *pgxpool.Pool
+	Mail   Mailer
+	WebURL string
+}
+
+func (w *SignUpWorker) Work(ctx context.Context, j *river.Job[SignUp]) error {
+	if !financial.ValidID(j.Args.ID) {
+		return river.JobCancel(telemetry.SafeError("invalid sign-up"))
+	}
+	var email string
+	var known bool
+	e := w.Pool.QueryRow(ctx, "select email,known from cufs.sign_up_notice($1)", j.Args.ID).Scan(&email, &known)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return nil // already confirmed, too old, or a disabled account
+	}
+	if e != nil {
+		return e
+	}
+	if known {
+		return outcome(j.JobRow, w.Mail.Send(ctx, mail.Message{
+			To: email, Subject: "You already have an account", Tag: "Account", Button: "Sign in", Link: w.WebURL + "/login", Key: "known-" + j.Args.ID,
+			Text: "Someone tried to create a CosmicForge Pay account with this email address, but it already has one.",
+			Note: "If that was you, sign in, or choose \"Forgot password?\" on the sign-in page. If it was not you, there is nothing to do.",
+		}))
+	}
+	// The code exists only in this function and in the email. Earlier ones keep working, in case they did arrive.
+	code := store.NewSecret()
+	var allowed bool
+	if e = w.Pool.QueryRow(ctx, "select cufs.email_sign_up_code($1,$2)", j.Args.ID, store.Digest(code)).Scan(&allowed); e != nil || !allowed {
+		return e
+	}
+	// The business name stays out of the email: anyone can type anything there, for any address.
+	return outcome(j.JobRow, w.Mail.Send(ctx, mail.Message{
+		To: email, Subject: "Confirm your email", Tag: "Welcome", Button: "Confirm my email", Link: w.WebURL + "/confirm#code=" + code,
+		Text: "One step left. Confirm your email address and enter the password you chose, and your shop opens.",
+		Note: "The link works for 24 hours. If you did not sign up for CosmicForge Pay, ignore this email: no account will be created.",
+		Key:  "sign-up-" + j.Args.ID + "-" + code[:8],
+	}))
+}
+
 // outcome turns a sending error into what River must do: wait, stop or try again.
 func outcome(j *rivertype.JobRow, e error) error {
 	switch {

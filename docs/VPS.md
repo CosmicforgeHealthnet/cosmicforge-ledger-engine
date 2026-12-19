@@ -58,7 +58,7 @@ bash merchant.sh disable -email <email>
 bash merchant.sh list
 ```
 
-`invite` creates an account and prints a code for choosing its password. The code works once, for 24 hours: give it to that person only, and never in a group chat. Use it again to reset a password, or let the person use "Forgot your password?" on the sign-in page. `disable` signs the account out and blocks it; `invite` brings it back.
+People normally sign up by themselves on the web app, which creates their account and shop. `invite` creates an account by hand and prints a code for choosing its password. The code works once, for 24 hours: give it to that person only, and never in a group chat. Use it again to reset a password, or let the person use "Forgot password?" on the sign-in page. `disable` signs the account out and blocks it; `invite` brings it back.
 
 `set` adds a member or changes their role. A member has one role per merchant:
 

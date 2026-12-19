@@ -86,6 +86,7 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	reg := river.NewWorkers()
 	river.AddWorker(reg, &Worker{Pool: pool, Queue: queue})
 	river.AddWorker(reg, &AccountWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL, Queue: queue})
+	river.AddWorker(reg, &SignUpWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
 	river.AddWorker(reg, &EmailWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
 	river.AddWorker(reg, &CleanUpWorker{Pool: pool})
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
@@ -100,6 +101,12 @@ type Publisher struct{ Client *river.Client[pgx.Tx] }
 // Announce queues an account event. It carries only the event's ID.
 func (p Publisher) Announce(ctx context.Context, tx pgx.Tx, event string) error {
 	_, e := p.Client.InsertTx(ctx, tx, AccountEvent{ID: event}, nil)
+	return e
+}
+
+// AnnounceSignUp queues the answer to a sign-up. It carries only the sign-up's ID.
+func (p Publisher) AnnounceSignUp(ctx context.Context, tx pgx.Tx, id string) error {
+	_, e := p.Client.InsertTx(ctx, tx, SignUp{ID: id}, nil)
 	return e
 }
 func (p Publisher) Publish(ctx context.Context, tx pgx.Tx, ev events.Event) error {

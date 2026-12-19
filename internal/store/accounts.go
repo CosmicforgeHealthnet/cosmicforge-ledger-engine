@@ -58,6 +58,8 @@ type Accounts struct {
 	Pool *pgxpool.Pool
 	// Announce queues an account event, so that the worker tells the person about it.
 	Announce func(ctx context.Context, tx pgx.Tx, event string) error
+	// AnnounceSignUp queues the email that answers a sign-up.
+	AnnounceSignUp func(ctx context.Context, tx pgx.Tx, id string) error
 }
 
 func (a Accounts) directory() Directory { return Directory{Pool: a.Pool} }

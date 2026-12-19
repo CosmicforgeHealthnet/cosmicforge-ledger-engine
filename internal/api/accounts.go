@@ -41,6 +41,17 @@ func (s Service) device(value string) *http.Cookie {
 	return c
 }
 
+// knownDevice keeps the browser's value, or gives it a new one.
+func (s Service) knownDevice(r *http.Request) *http.Cookie {
+	device := s.device("")
+	if c, e := r.Cookie(device.Name); e == nil && len(c.Value) == store.SecretLength {
+		device.Value = c.Value
+	} else {
+		device.Value = store.NewSecret()
+	}
+	return device
+}
+
 // credentials finds the request's login, or answers 401: the session cookie, or a local developer's token.
 func (s Service) credentials(w http.ResponseWriter, r *http.Request) (identity.Verifier, string, bool) {
 	if len(r.Header.Values("Authorization")) > 0 {
@@ -129,12 +140,7 @@ func (s Service) signIn(w http.ResponseWriter, r *http.Request) {
 	if !s.mayGuess(w, r, "client:"+client(r), guessesPerClient) || !s.mayGuess(w, r, guessKey(email), guessesPerEmail) {
 		return
 	}
-	device := s.device("")
-	if c, e := r.Cookie(device.Name); e == nil && len(c.Value) == store.SecretLength {
-		device.Value = c.Value
-	} else {
-		device.Value = store.NewSecret()
-	}
+	device := s.knownDevice(r)
 	who, token, e := s.Accounts.SignIn(r.Context(), email, in.Password, device.Value, browser(r))
 	if errors.Is(e, store.ErrWrongLogin) {
 		fail(w, r, 401, "wrong_login")

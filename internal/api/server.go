@@ -67,6 +67,8 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/auth/session", s.whoAmI)
 	mux.HandleFunc("POST /v1/auth/password", s.setPassword)
 	mux.HandleFunc("POST /v1/auth/forgot-password", s.forgotPassword)
+	mux.HandleFunc("POST /v1/auth/sign-up", s.signUp)
+	mux.HandleFunc("POST /v1/auth/confirm", s.confirmSignUp)
 	mux.HandleFunc("GET /v1/me/notifications", s.notifications)
 	mux.HandleFunc("POST /v1/me/notifications/read", s.markRead)
 	mux.HandleFunc("GET /v1/me/notification-settings", s.settings)

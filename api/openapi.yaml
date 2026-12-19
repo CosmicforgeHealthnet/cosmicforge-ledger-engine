@@ -82,6 +82,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/auth/sign-up:
+    post:
+      operationId: signUp
+      description: >-
+        Ask for an account and a shop. An email with a link follows. The answer is the same when the email already has an account.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [business_name, email, password]
+              properties:
+                business_name: {type: string}
+                email: {type: string}
+                password: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: invalid_email, invalid_business_name or weak_password
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/confirm:
+    post:
+      operationId: confirmSignUp
+      description: >-
+        Create the account and its shop with the emailed code and the password chosen at sign-up, and sign in. Returns email and actor, and sets the session cookie.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, password]
+              properties:
+                code: {type: string}
+                password: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: code_invalid or wrong_password
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/auth/sign-out:
     post:
       operationId: signOut
