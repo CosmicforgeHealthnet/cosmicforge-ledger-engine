@@ -36,21 +36,45 @@ func (p Principal) Allows(action string) bool {
 	return false
 }
 
+// Merchant is one merchant a signed-in person belongs to, with their role there.
+type Merchant struct {
+	ID   string `json:"merchant_id"`
+	Name string `json:"name"`
+	Role string `json:"role"`
+}
 type Verifier interface {
 	Verify(context.Context, string, string) (Principal, error)
+	// Merchants identifies the person and lists their merchants. The principal has no role or tenant.
+	Merchants(context.Context, string) (Principal, []Merchant, error)
 }
 type Directory interface {
 	LocalToken(context.Context, string, string) (Principal, error)
 	Membership(context.Context, string, string, string) (Principal, error)
+	LocalMerchants(context.Context, string) (Principal, []Merchant, error)
+	MerchantsOf(context.Context, string, string) ([]Merchant, error)
 }
 type Local struct{ Directory Directory }
 
-func (l Local) Verify(ctx context.Context, token, tenant string) (Principal, error) {
+func localHash(token string) (string, bool) {
 	if !strings.HasPrefix(token, "cf_local_") || len(token) < 45 || len(token) > 256 {
-		return Principal{}, ErrUnauthenticated
+		return "", false
 	}
 	h := sha256.Sum256([]byte(token))
-	return l.Directory.LocalToken(ctx, hex.EncodeToString(h[:]), tenant)
+	return hex.EncodeToString(h[:]), true
+}
+func (l Local) Verify(ctx context.Context, token, tenant string) (Principal, error) {
+	hash, ok := localHash(token)
+	if !ok {
+		return Principal{}, ErrUnauthenticated
+	}
+	return l.Directory.LocalToken(ctx, hash, tenant)
+}
+func (l Local) Merchants(ctx context.Context, token string) (Principal, []Merchant, error) {
+	hash, ok := localHash(token)
+	if !ok {
+		return Principal{}, nil, ErrUnauthenticated
+	}
+	return l.Directory.LocalMerchants(ctx, hash)
 }
 
 type Introspector struct {
@@ -91,6 +115,23 @@ func unavailable(reason string) error {
 	return errors.Join(ErrUnavailable, telemetry.SafeError(reason))
 }
 func (i Introspector) Verify(ctx context.Context, token, tenant string) (Principal, error) {
+	p, e := i.identify(ctx, token)
+	if e != nil {
+		return Principal{}, e
+	}
+	return i.Directory.Membership(ctx, p.Issuer, p.Subject, tenant)
+}
+func (i Introspector) Merchants(ctx context.Context, token string) (Principal, []Merchant, error) {
+	p, e := i.identify(ctx, token)
+	if e != nil {
+		return Principal{}, nil, e
+	}
+	out, e := i.Directory.MerchantsOf(ctx, p.Issuer, p.Subject)
+	return p, out, e
+}
+
+// identify asks the login provider who the token belongs to.
+func (i Introspector) identify(ctx context.Context, token string) (Principal, error) {
 	if len(token) < 16 || len(token) > 8192 {
 		return Principal{}, ErrUnauthenticated
 	}
@@ -123,5 +164,5 @@ func (i Introspector) Verify(ctx context.Context, token, tenant string) (Princip
 	if !c.Active || c.Subject == "" || len(c.Subject) > 255 || c.Issuer != i.Issuer || !audienceMatches(c.Audience, i.Audience) || c.Expiry <= now || c.NotBefore > now {
 		return Principal{}, ErrUnauthenticated
 	}
-	return i.Directory.Membership(ctx, c.Issuer, c.Subject, tenant)
+	return Principal{Issuer: c.Issuer, Subject: c.Subject}, nil
 }

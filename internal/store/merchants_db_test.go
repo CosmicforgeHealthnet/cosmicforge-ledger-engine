@@ -174,3 +174,40 @@ func TestAPICannotAdministerMerchants(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestMerchantsOfOnePerson(t *testing.T) {
+	m, d := merchants(t)
+	user := testdb.Key()
+	list := func(iss string) []identity.Merchant {
+		t.Helper()
+		out, e := d.MerchantsOf(ctx, iss, user)
+		if e != nil || out == nil {
+			t.Fatal(out, e)
+		}
+		return out
+	}
+	if len(list(issuer)) != 0 {
+		t.Fatal("a stranger has merchants")
+	}
+	b, e1 := m.Create(ctx, "B shop", user)
+	a, e2 := m.Create(ctx, "A shop", "100")
+	_, e3 := m.Create(ctx, "Someone else's", "100")
+	if e := errors.Join(e1, e2, e3, m.SetMember(ctx, a.ID, user, "auditor")); e != nil {
+		t.Fatal(e)
+	}
+	if got := list(issuer); len(got) != 2 || got[0] != (identity.Merchant{ID: a.ID, Name: "A shop", Role: "auditor"}) || got[1] != (identity.Merchant{ID: b.ID, Name: "B shop", Role: "owner"}) {
+		t.Fatal(got)
+	}
+	if len(list("https://impostor.example")) != 0 {
+		t.Fatal("another login provider's user has merchants")
+	}
+	if e := m.RemoveMember(ctx, a.ID, user); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := m.Pool.Exec(ctx, "update cufs.tenants set active=false where id=$1", b.ID); e != nil {
+		t.Fatal(e)
+	}
+	if got := list(issuer); len(got) != 0 {
+		t.Fatal("removed or closed merchants listed", got)
+	}
+}

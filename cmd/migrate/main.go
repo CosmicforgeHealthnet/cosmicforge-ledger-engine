@@ -106,7 +106,7 @@ func run() error {
 	// Role creation/bootstrap is infrastructure-owned. No runtime role can grant itself access.
 	_, e = lock.Exec(ctx, `GRANT USAGE ON SCHEMA cufs TO cufs_api,cufs_worker;
  GRANT SELECT ON cufs.schema_migrations,cufs.database_environment TO cufs_api,cufs_worker;
- GRANT EXECUTE ON FUNCTION cufs.membership_role(text,text,uuid) TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.membership_role(text,text,uuid),cufs.merchants_of(text,text) TO cufs_api;
  GRANT SELECT,INSERT ON cufs.intents,cufs.idempotency,cufs.approvals,cufs.ledger_accounts,cufs.journal,cufs.audit_events,cufs.outbox,cufs.applications,cufs.customers TO cufs_api;
  GRANT UPDATE(state,updated_at) ON cufs.intents TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
@@ -121,9 +121,9 @@ func run() error {
 	}
 	// API has no permission to use local credential lookups outside local deployments.
 	if c.Environment == "local" {
-		_, e = lock.Exec(ctx, "GRANT EXECUTE ON FUNCTION cufs.authenticate_local(text,uuid) TO cufs_api")
+		_, e = lock.Exec(ctx, "GRANT EXECUTE ON FUNCTION cufs.authenticate_local(text,uuid),cufs.local_merchant(text) TO cufs_api")
 	} else {
-		_, e = lock.Exec(ctx, "REVOKE EXECUTE ON FUNCTION cufs.authenticate_local(text,uuid) FROM cufs_api")
+		_, e = lock.Exec(ctx, "REVOKE EXECUTE ON FUNCTION cufs.authenticate_local(text,uuid),cufs.local_merchant(text) FROM cufs_api")
 	}
 	if e != nil {
 		return errors.New("local auth grant failed")

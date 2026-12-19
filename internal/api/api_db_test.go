@@ -233,3 +233,26 @@ func TestRefundErrors(t *testing.T) {
 		t.Fatal(r.Body)
 	}
 }
+
+func TestMyMerchants(t *testing.T) {
+	c, other := setup(t), setup(t)
+	ask := func(headers ...string) (int, string) {
+		r := httptest.NewRequest("GET", "/v1/me/merchants", nil)
+		for i := 0; i < len(headers); i += 2 {
+			r.Header.Add(headers[i], headers[i+1])
+		}
+		w := httptest.NewRecorder()
+		c.h.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	// Both merchants have a member with the local subject "maker"; each token must see only its own.
+	code, got := ask("Authorization", "Bearer "+c.Tokens["maker"])
+	if code != 200 || strings.TrimSpace(got) != `{"items":[{"merchant_id":"`+c.ID+`","name":"Test merchant","role":"maker"}]}` || strings.Contains(got, other.ID) {
+		t.Fatal(code, got)
+	}
+	for _, h := range [][]string{{}, {"Authorization", "Bearer cf_local_" + strings.Repeat("x", 60)}, {"Authorization", c.Tokens["maker"]}, {"Authorization", "Bearer " + c.Tokens["maker"], "Authorization", "Bearer " + c.Tokens["owner"]}} {
+		if code, got = ask(h...); code != 401 {
+			t.Fatal(h, code, got)
+		}
+	}
+}

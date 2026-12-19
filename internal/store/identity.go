@@ -35,3 +35,29 @@ func (d Directory) LocalToken(ctx context.Context, hash, tenant string) (identit
 	}
 	return p, nil
 }
+func (d Directory) MerchantsOf(ctx context.Context, iss, sub string) ([]identity.Merchant, error) {
+	rows, e := d.Pool.Query(ctx, "select tenant_id::text,name,role from cufs.merchants_of($1,$2)", iss, sub)
+	if e != nil {
+		return nil, errors.Join(identity.ErrUnavailable, e)
+	}
+	out, e := pgx.CollectRows(rows, pgx.RowToStructByPos[identity.Merchant])
+	if e != nil {
+		return nil, errors.Join(identity.ErrUnavailable, e)
+	}
+	if out == nil {
+		out = []identity.Merchant{}
+	}
+	return out, nil
+}
+func (d Directory) LocalMerchants(ctx context.Context, hash string) (identity.Principal, []identity.Merchant, error) {
+	p := identity.Principal{Issuer: "local"}
+	var m identity.Merchant
+	e := d.Pool.QueryRow(ctx, "select tenant_id::text,name,subject,role from cufs.local_merchant($1)", hash).Scan(&m.ID, &m.Name, &p.Subject, &m.Role)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return p, nil, identity.ErrUnauthenticated
+	}
+	if e != nil {
+		return p, nil, errors.Join(identity.ErrUnavailable, e)
+	}
+	return p, []identity.Merchant{m}, nil
+}
