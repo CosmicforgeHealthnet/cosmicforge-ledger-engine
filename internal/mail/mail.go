@@ -29,6 +29,8 @@ var (
 
 type Message struct {
 	To, Subject, Text, Link, Button string
+	// Code is shown very large, for typing. Such an email needs no Link or Button.
+	Code string
 	// Amount is shown large; Facts are pairs of label and value below it.
 	Amount string
 	Facts  [][2]string
@@ -82,6 +84,9 @@ var page = template.Must(template.New("mail").Funcs(template.FuncMap{
 
 func (m Message) plain() string {
 	lines := []string{m.Text}
+	if m.Code != "" {
+		lines = append(lines, "", m.Code)
+	}
 	if m.Amount != "" {
 		lines = append(lines, "", "Amount: "+m.Amount)
 	} else if len(m.Facts) > 0 {
@@ -90,7 +95,9 @@ func (m Message) plain() string {
 	for _, f := range m.Facts {
 		lines = append(lines, f[0]+": "+f[1])
 	}
-	lines = append(lines, "", m.Button+": "+m.Link)
+	if m.Link != "" {
+		lines = append(lines, "", m.Button+": "+m.Link)
+	}
 	if m.Note != "" {
 		lines = append(lines, "", m.Note)
 	}

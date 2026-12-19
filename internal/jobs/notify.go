@@ -9,6 +9,7 @@ import (
 
 	"github.com/cosmicforge-fintech/cufs/internal/financial"
 	"github.com/cosmicforge-fintech/cufs/internal/mail"
+	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/cosmicforge-fintech/cufs/internal/telemetry"
 	"github.com/jackc/pgx/v5"
@@ -148,6 +149,39 @@ func (w *SignUpWorker) Work(ctx context.Context, j *river.Job[SignUp]) error {
 		Text: "One step left. Confirm your email address and enter the password you chose, and your shop opens.",
 		Note: "The link works for 24 hours. If you did not sign up for CosmicForge Pay, ignore this email: no account will be created.",
 		Key:  "sign-up-" + j.Args.ID + "-" + code[:8],
+	}))
+}
+
+// StepCode emails the code of a second step.
+type StepCode struct {
+	ID string `json:"id"`
+}
+
+func (StepCode) Kind() string { return "step_code_v1" }
+func (StepCode) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 8, Queue: emailQueue, Priority: 1}
+}
+
+type StepCodeWorker struct {
+	river.WorkerDefaults[StepCode]
+	Pool  *pgxpool.Pool
+	Mail  Mailer
+	Steps secondstep.Key
+}
+
+func (w *StepCodeWorker) Work(ctx context.Context, j *river.Job[StepCode]) error {
+	if !financial.ValidID(j.Args.ID) {
+		return river.JobCancel(telemetry.SafeError("invalid challenge"))
+	}
+	var email *string
+	if e := w.Pool.QueryRow(ctx, "select cufs.challenge_mail($1)", j.Args.ID).Scan(&email); e != nil || email == nil {
+		return e // without an email: already used or too old, so the code would not help
+	}
+	return outcome(j.JobRow, w.Mail.Send(ctx, mail.Message{
+		To: *email, Subject: "Your security code", Tag: "Security", Code: w.Steps.EmailCode(j.Args.ID),
+		Text: "Type this code on the CosmicForge Pay page that asked for it. It works for 10 minutes.",
+		Note: "If you did not just sign in or confirm something, someone else knows your password. Choose a new one now with \"Forgot password?\" on the sign-in page, and give this code to nobody.",
+		Key:  "step-" + j.Args.ID + "-" + strconv.FormatInt(j.ID, 10),
 	}))
 }
 

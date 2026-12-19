@@ -33,6 +33,7 @@ The server also runs other applications. Their nginx gateway (`cosmic_gateway_de
 | REDIS_PASSWORD | Generated |
 | EMAIL_FROM | Sender of every email, such as `CosmicForge Pay <pay@example.com>`. Its domain must be verified in Resend |
 | RESEND_API_KEY | From Resend, with sending access only |
+| SECOND_STEP_KEY | Generated, at least 32 characters. It protects authenticator apps and emailed codes. Never change it: everyone with an authenticator app would be locked out until `reset-second-step` |
 
 `LOCAL_AUTH` and `ENABLE_LIVE_PAYMENTS` are fixed to `false` in compose.yaml. Passwords must be letters and digits only, as generated, because they become part of connection addresses.
 
@@ -55,6 +56,7 @@ bash merchant.sh create -name "Shop name" -owner <email>
 bash merchant.sh set -merchant <merchant ID> -user <email> -role maker
 bash merchant.sh remove -merchant <merchant ID> -user <email>
 bash merchant.sh disable -email <email>
+bash merchant.sh reset-second-step -email <email>
 bash merchant.sh list
 ```
 

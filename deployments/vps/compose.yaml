@@ -106,6 +106,7 @@ services:
       <<: *app-env
       DATABASE_URL: postgres://cufs_api:${DB_API_PASSWORD}@cufs-postgres:5432/cufs?sslmode=verify-full
       REDIS_URL: rediss://default:${REDIS_PASSWORD}@cufs-redis:6379/0
+      SECOND_STEP_KEY: ${SECOND_STEP_KEY:?}
       CORS_ORIGIN: ${CORS_ORIGIN:?}
     depends_on:
       postgres: {condition: service_healthy}
@@ -121,6 +122,7 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:?}
       EMAIL_FROM: ${EMAIL_FROM:?}
       RESEND_API_KEY: ${RESEND_API_KEY:?}
+      SECOND_STEP_KEY: ${SECOND_STEP_KEY:?}
     depends_on:
       postgres: {condition: service_healthy}
     # The internal network has no way out; the worker needs one to reach the email provider.

@@ -69,6 +69,15 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/auth/forgot-password", s.forgotPassword)
 	mux.HandleFunc("POST /v1/auth/sign-up", s.signUp)
 	mux.HandleFunc("POST /v1/auth/confirm", s.confirmSignUp)
+	mux.HandleFunc("POST /v1/auth/second-step", s.finishSignIn)
+	mux.HandleFunc("POST /v1/auth/second-step/again", s.sendCodeAgain)
+	mux.HandleFunc("POST /v1/me/second-step/begin", s.beginConfirm)
+	mux.HandleFunc("POST /v1/me/second-step", s.finishConfirm)
+	mux.HandleFunc("GET /v1/me/security", s.security)
+	mux.HandleFunc("POST /v1/me/authenticator/start", s.startAuthenticator)
+	mux.HandleFunc("POST /v1/me/authenticator", s.confirmAuthenticator)
+	mux.HandleFunc("POST /v1/me/authenticator/remove", s.removeAuthenticator)
+	mux.HandleFunc("POST /v1/me/backup-codes", s.newBackupCodes)
 	mux.HandleFunc("GET /v1/me/notifications", s.notifications)
 	mux.HandleFunc("POST /v1/me/notifications/read", s.markRead)
 	mux.HandleFunc("GET /v1/me/notification-settings", s.settings)
@@ -348,6 +357,9 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 422, "invalid_intent")
 		return
 	}
+	if in.Kind != "payment" && !verified(w, r) {
+		return
+	}
 	out, replay, e := s.Finance.Create(r.Context(), principal(r), in, k[0])
 	if e != nil {
 		s.respondErr(w, r, e)
@@ -411,6 +423,9 @@ func (s Service) decide(decision string) http.HandlerFunc {
 		body.Reason = strings.TrimSpace(body.Reason)
 		if len(body.Reason) < 1 || len(body.Reason) > 500 {
 			fail(w, r, 422, "invalid_reason")
+			return
+		}
+		if !verified(w, r) {
 			return
 		}
 		out, e := s.Finance.Decide(r.Context(), principal(r), id, decision, body.Reason)

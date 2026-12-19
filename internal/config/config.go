@@ -8,10 +8,10 @@ import (
 )
 
 type Config struct {
-	Environment, DatabaseURL, RedisURL, Listen, MetricsListen, Origin, EmailFrom, EmailKey, LocalMail string
-	LocalAuth                                                                                         bool
-	PoolSize                                                                                          int32
-	Workers                                                                                           int
+	Environment, DatabaseURL, RedisURL, Listen, MetricsListen, Origin, EmailFrom, EmailKey, LocalMail, StepKey string
+	LocalAuth                                                                                                  bool
+	PoolSize                                                                                                   int32
+	Workers                                                                                                    int
 }
 
 func get(k, fallback string) string {
@@ -27,6 +27,7 @@ func LoadRuntime(role string) (Config, error) {
 		Listen: get("HTTP_ADDR", ":8080"), MetricsListen: get("METRICS_ADDR", ":9090"),
 		Origin:    os.Getenv("CORS_ORIGIN"),
 		EmailFrom: os.Getenv("EMAIL_FROM"), EmailKey: os.Getenv("RESEND_API_KEY"), LocalMail: os.Getenv("LOCAL_MAIL_URL"),
+		StepKey:   os.Getenv("SECOND_STEP_KEY"),
 		LocalAuth: os.Getenv("LOCAL_AUTH") == "true",
 	}
 	n, e := strconv.Atoi(get("DB_POOL_SIZE", "12"))
@@ -76,6 +77,10 @@ func (c Config) ValidateFor(role string) error {
 		if e != nil || o.Host == "" || o.User != nil || o.Path != "" || o.RawQuery != "" || o.Fragment != "" || (o.Scheme != "https" && !(c.Environment == "local" && o.Scheme == "http")) {
 			return errors.New("CORS_ORIGIN must be an exact allowed origin")
 		}
+	}
+	// The API checks codes and the worker emails them, so both need the same key.
+	if (role == "api" || role == "worker") && len(c.StepKey) < 32 {
+		return errors.New("SECOND_STEP_KEY must have at least 32 characters")
 	}
 	if role == "worker" {
 		// Local email always goes to the pretend inbox, so that nobody gets a real one by mistake.

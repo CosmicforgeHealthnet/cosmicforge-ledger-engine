@@ -16,6 +16,7 @@ import (
 	"github.com/cosmicforge-fintech/cufs/internal/identity"
 	"github.com/cosmicforge-fintech/cufs/internal/jobs"
 	"github.com/cosmicforge-fintech/cufs/internal/mail"
+	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/cosmicforge-fintech/cufs/internal/telemetry"
 	"github.com/cosmicforge-fintech/cufs/internal/testdb"
@@ -44,10 +45,17 @@ func (o *outbox) Send(_ context.Context, m mail.Message) error {
 	o.sent[m.To] = append(o.sent[m.To], m)
 	return nil
 }
+
+// to returns the messages to one person, except those with a code for the second step.
 func (o *outbox) to(email string) []mail.Message {
 	o.Lock()
 	defer o.Unlock()
-	return slices.Clone(o.sent[email])
+	return slices.DeleteFunc(slices.Clone(o.sent[email]), func(m mail.Message) bool { return m.Code != "" })
+}
+func (o *outbox) codes(email string) []mail.Message {
+	o.Lock()
+	defer o.Unlock()
+	return slices.DeleteFunc(slices.Clone(o.sent[email]), func(m mail.Message) bool { return m.Code == "" })
 }
 
 type world struct {
@@ -76,7 +84,7 @@ func newWorld(t *testing.T) *world {
 // run starts the real worker process' queue.
 func (w *world) run() {
 	w.t.Helper()
-	q, e := jobs.Runner(w.worker, jobs.Options{Workers: 4, Mail: w.mail, WebURL: web, Log: slog.New(slog.NewTextHandler(w.log, nil))})
+	q, e := jobs.Runner(w.worker, jobs.Options{Workers: 4, Mail: w.mail, WebURL: web, Steps: testdb.Steps(), Log: slog.New(slog.NewTextHandler(w.log, nil))})
 	if e == nil {
 		e = q.Start(w.ctx)
 	}
@@ -145,6 +153,28 @@ func (w *world) list(p person) []store.Notification {
 		w.t.Fatal(e)
 	}
 	return out
+}
+
+// signIn does both steps, with the code from the email, and returns the session.
+func (w *world) signIn(p person, pass, device string) (string, error) {
+	w.t.Helper()
+	before := len(w.mail.codes(p.email))
+	_, token, step, e := w.accounts.SignIn(w.ctx, p.email, pass, device, "Chrome on Windows")
+	if e != nil || step == nil {
+		return token, e
+	}
+	w.wait("the code", func() bool { return len(w.mail.codes(p.email)) == before+1 })
+	m := w.mail.codes(p.email)[before]
+	if token != "" || m.Link != "" || strings.Contains(m.Subject+m.Text+m.Note, m.Code) {
+		w.t.Fatalf("%+v", m)
+	}
+	g, e := w.accounts.Try(w.ctx, step.Token)
+	if e != nil {
+		return "", e
+	}
+	token = store.NewSecret()
+	_, e = w.accounts.Finish(w.ctx, g, m.Code, token, store.Device{Value: device, Browser: "Chrome on Windows"})
+	return token, e
 }
 
 // topic returns the notifications of one kind, newest first.
@@ -395,7 +425,7 @@ func TestForgottenPasswordAndNewDevice(t *testing.T) {
 	p := w.member("")
 	w.run()
 	signIn := func(pass, device string) error {
-		_, _, e := w.accounts.SignIn(w.ctx, p.email, pass, device, "Chrome on Windows")
+		_, e := w.signIn(p, pass, device)
 		return e
 	}
 	reset := func(pass string) {
@@ -443,6 +473,87 @@ func TestForgottenPasswordAndNewDevice(t *testing.T) {
 	}
 	if n := w.list(p); len(n) != 3 || n[0].MerchantID != "" || n[0].Topic != "security" {
 		t.Fatalf("%+v", n)
+	}
+	if s := w.log.String(); strings.Contains(s, "job failed") {
+		t.Fatal(s)
+	}
+}
+
+// Every change to the second step is told to the person, in case it was somebody else.
+func TestSecondStepWarnings(t *testing.T) {
+	w := newWorld(t)
+	p := w.member("")
+	code := store.NewSecret()
+	w.exec("insert into cufs.password_codes(code_hash,account_id,expires_at) values($1,$2,now()+interval '1 hour')", store.Digest(code), p.id)
+	if e := w.accounts.SetPassword(w.ctx, code, chosen); e != nil {
+		t.Fatal(e)
+	}
+	w.run()
+	device := store.NewSecret()
+	session, e := w.signIn(p, chosen, device)
+	if e != nil {
+		t.Fatal(e)
+	}
+	secret, e := w.accounts.StartAuthenticator(w.ctx, session, p.id)
+	if e != nil {
+		t.Fatal(e)
+	}
+	backup, e := w.accounts.ConfirmAuthenticator(w.ctx, session, p.id, secondstep.Code(secret, secondstep.StepAt(time.Now())))
+	if e != nil {
+		t.Fatal(e)
+	}
+	enter := func(codes ...string) (e error) {
+		t.Helper()
+		_, _, step, e := w.accounts.SignIn(w.ctx, p.email, chosen, device, "Chrome on Windows")
+		if e != nil || step.Method != "app" {
+			t.Fatal(step, e)
+		}
+		for _, c := range codes {
+			g, e2 := w.accounts.Try(w.ctx, step.Token)
+			if e2 != nil {
+				return e2
+			}
+			_, e = w.accounts.Finish(w.ctx, g, c, store.NewSecret(), store.Device{Value: device, Browser: "Chrome on Windows"})
+		}
+		return e
+	}
+	if e = enter(backup[0]); e != nil {
+		t.Fatal(e)
+	}
+	if e = enter("1", "2", "3", "4", "5"); e != store.ErrCodeWrong {
+		t.Fatal(e)
+	}
+	if e = w.accounts.RemoveAuthenticator(w.ctx, session); e != nil {
+		t.Fatal(e)
+	}
+	want := []string{"Authenticator app added", "Authenticator app removed", "A backup code was used", "Someone may know your password", "Your password was changed"}
+	w.wait("the warnings", func() bool { return len(w.mail.to(p.email)) == len(want) })
+	var got []string
+	for _, m := range w.mail.to(p.email) {
+		got = append(got, m.Subject)
+		if m.Button != "This was not me" || m.Link != web+"/forgot-password" || m.Text == "" {
+			t.Errorf("%+v", m)
+		}
+	}
+	if slices.Sort(got); !slices.Equal(got, slices.Sorted(slices.Values(want))) {
+		t.Fatal(got)
+	}
+	if n := len(w.mail.codes(p.email)); n != 1 {
+		t.Fatal(n, "codes were emailed to somebody with an app")
+	}
+	// A code that comes too late is not sent at all.
+	if _, _, step, e := w.accounts.SignIn(w.ctx, p.email, chosen, store.NewSecret(), ""); e != nil || step.Method != "email" {
+		t.Fatal(step, e)
+	}
+	w.wait("the code", func() bool { return len(w.mail.codes(p.email)) == 2 })
+	w.exec("update cufs.challenges set created_at=now()-interval '11 minutes' where account_id=$1", p.id)
+	var id string
+	if e = w.admin.QueryRow(w.ctx, "select id::text from cufs.challenges where account_id=$1 and method='email' and used_at is null", p.id).Scan(&id); e != nil {
+		t.Fatal(e)
+	}
+	worker := jobs.StepCodeWorker{Pool: w.worker, Mail: w.mail, Steps: testdb.Steps()}
+	if e = worker.Work(w.ctx, &river.Job[jobs.StepCode]{JobRow: &rivertype.JobRow{}, Args: jobs.StepCode{ID: id}}); e != nil || len(w.mail.codes(p.email)) != 2 {
+		t.Fatal("a late code was sent", e)
 	}
 	if s := w.log.String(); strings.Contains(s, "job failed") {
 		t.Fatal(s)

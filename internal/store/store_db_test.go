@@ -476,7 +476,9 @@ func TestDirectory(t *testing.T) {
 	other := testdb.NewTenant(t, x.migrator)
 	hash := testdb.Hash(x.Tokens["maker"])
 	p, e := d.LocalToken(ctx, hash, x.ID)
-	if e != nil || p != x.As("maker") {
+	verified := x.As("maker")
+	verified.Verified = true // a local token has no second step
+	if e != nil || p != verified {
 		t.Fatal(p, e)
 	}
 	_, e = d.LocalToken(ctx, hash, other.ID)

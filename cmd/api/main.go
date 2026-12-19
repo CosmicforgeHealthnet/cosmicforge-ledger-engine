@@ -8,6 +8,7 @@ import (
 	"github.com/cosmicforge-fintech/cufs/internal/identity"
 	"github.com/cosmicforge-fintech/cufs/internal/jobs"
 	"github.com/cosmicforge-fintech/cufs/internal/ratelimit"
+	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/cosmicforge-fintech/cufs/internal/telemetry"
 	"log/slog"
@@ -60,8 +61,13 @@ func run(log *slog.Logger) error {
 		a = identity.Local{Directory: store.Directory{Pool: p}}
 	}
 	publisher := jobs.Publisher{Client: jc}
+	steps, e := secondstep.New(c.StepKey)
+	if e != nil {
+		return e
+	}
+	accounts := store.Accounts{Pool: p, Announce: publisher.Announce, AnnounceSignUp: publisher.AnnounceSignUp, AnnounceCode: publisher.AnnounceCode, Steps: steps}
 	metrics := &telemetry.Metrics{}
-	service := api.Service{Finance: store.Financial{Pool: p, Publisher: publisher}, Auth: a, Accounts: store.Accounts{Pool: p, Announce: publisher.Announce, AnnounceSignUp: publisher.AnnounceSignUp}, Limit: lim, Log: log, Metrics: metrics, Origin: c.Origin, Environment: c.Environment, Checks: []api.Check{
+	service := api.Service{Finance: store.Financial{Pool: p, Publisher: publisher}, Auth: a, Accounts: accounts, Limit: lim, Log: log, Metrics: metrics, Origin: c.Origin, Environment: c.Environment, Checks: []api.Check{
 		{Name: "postgres", Required: true, Run: p.Ping},
 		{Name: "redis", Required: true, Run: func(ctx context.Context) error { return lim.Client.Ping(ctx).Err() }},
 		{Name: "river", Required: true, Run: func(ctx context.Context) error { return jobs.CheckQueue(ctx, p) }},

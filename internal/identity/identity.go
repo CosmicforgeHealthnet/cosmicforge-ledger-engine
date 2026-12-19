@@ -11,7 +11,11 @@ import (
 var ErrUnauthenticated = errors.New("unauthenticated")
 var ErrUnavailable = errors.New("identity service unavailable")
 
-type Principal struct{ Issuer, Subject, Role, TenantID string }
+type Principal struct {
+	Issuer, Subject, Role, TenantID string
+	// Verified means that the person did a second step within the last five minutes.
+	Verified bool
+}
 
 func (p Principal) Allows(action string) bool {
 	switch action {

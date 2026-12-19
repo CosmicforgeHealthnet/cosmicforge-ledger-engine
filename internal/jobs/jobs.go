@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/cosmicforge-fintech/cufs/internal/events"
 	"github.com/cosmicforge-fintech/cufs/internal/financial"
+	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -75,6 +76,7 @@ type Options struct {
 	Mail    Mailer
 	WebURL  string
 	Log     *slog.Logger
+	Steps   secondstep.Key
 }
 
 // Runner runs jobs: events in one queue, email in another.
@@ -87,6 +89,7 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	river.AddWorker(reg, &Worker{Pool: pool, Queue: queue})
 	river.AddWorker(reg, &AccountWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL, Queue: queue})
 	river.AddWorker(reg, &SignUpWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
+	river.AddWorker(reg, &StepCodeWorker{Pool: pool, Mail: o.Mail, Steps: o.Steps})
 	river.AddWorker(reg, &EmailWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
 	river.AddWorker(reg, &CleanUpWorker{Pool: pool})
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
@@ -107,6 +110,12 @@ func (p Publisher) Announce(ctx context.Context, tx pgx.Tx, event string) error 
 // AnnounceSignUp queues the answer to a sign-up. It carries only the sign-up's ID.
 func (p Publisher) AnnounceSignUp(ctx context.Context, tx pgx.Tx, id string) error {
 	_, e := p.Client.InsertTx(ctx, tx, SignUp{ID: id}, nil)
+	return e
+}
+
+// AnnounceCode queues the email with a challenge's code. It carries only the challenge's ID.
+func (p Publisher) AnnounceCode(ctx context.Context, tx pgx.Tx, id string) error {
+	_, e := p.Client.InsertTx(ctx, tx, StepCode{ID: id}, nil)
 	return e
 }
 func (p Publisher) Publish(ctx context.Context, tx pgx.Tx, ev events.Event) error {

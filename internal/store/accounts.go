@@ -12,6 +12,7 @@ import (
 
 	"github.com/cosmicforge-fintech/cufs/internal/identity"
 	"github.com/cosmicforge-fintech/cufs/internal/password"
+	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -60,21 +61,36 @@ type Accounts struct {
 	Announce func(ctx context.Context, tx pgx.Tx, event string) error
 	// AnnounceSignUp queues the email that answers a sign-up.
 	AnnounceSignUp func(ctx context.Context, tx pgx.Tx, id string) error
+	// AnnounceCode queues the email with the code of a challenge.
+	AnnounceCode func(ctx context.Context, tx pgx.Tx, id string) error
+	Steps        secondstep.Key
 }
 
 func (a Accounts) directory() Directory { return Directory{Pool: a.Pool} }
 
-// SignIn checks a password and opens a session. Every refusal looks the same to the caller.
+// SignIn checks a password. It opens a session on a device that the person trusts; otherwise it returns the
+// second step that is still needed, and no token. Every refusal looks the same to the caller.
 // The device is a random value the browser keeps; browser describes it for the person.
-func (a Accounts) SignIn(ctx context.Context, email, pass, device, browser string) (Account, string, error) {
+func (a Accounts) SignIn(ctx context.Context, email, pass, device, browser string) (Account, string, *Step, error) {
 	var id, hash string
 	e := a.Pool.QueryRow(ctx, "select id::text,password_hash from cufs.account_password($1)", email).Scan(&id, &hash)
 	if e != nil && !errors.Is(e, pgx.ErrNoRows) {
-		return Account{}, "", e
+		return Account{}, "", nil, e
 	}
 	ok, e := password.Matches(ctx, pass, hash)
 	if e != nil {
-		return Account{}, "", e
+		return Account{}, "", nil, e
+	}
+	if ok {
+		step, e := a.challenge(ctx, "select method,challenge::text from cufs.begin_sign_in($1,$2,$3,$4)", id, hash, Digest(device))
+		switch {
+		case errors.Is(e, pgx.ErrNoRows):
+			ok = false // the password changed at this very moment
+		case e != nil:
+			return Account{}, "", nil, e
+		case step.Method != trusted:
+			return Account{}, "", &step, nil
+		}
 	}
 	token := NewSecret()
 	if ok {
@@ -86,16 +102,16 @@ func (a Accounts) SignIn(ctx context.Context, email, pass, device, browser strin
 			return a.Announce(ctx, tx, *alert)
 		})
 		if e != nil {
-			return Account{}, "", e
+			return Account{}, "", nil, e
 		}
 	}
 	if !ok {
 		if _, e = a.Pool.Exec(ctx, "select cufs.sign_in_failed($1)", email); e != nil {
-			return Account{}, "", e
+			return Account{}, "", nil, e
 		}
-		return Account{}, "", ErrWrongLogin
+		return Account{}, "", nil, ErrWrongLogin
 	}
-	return account(id, email), token, nil
+	return account(id, email), token, nil, nil
 }
 func (a Accounts) session(ctx context.Context, token string) (id, email string, e error) {
 	e = a.Pool.QueryRow(ctx, "select id::text,email from cufs.session_account($1)", Digest(token)).Scan(&id, &email)
@@ -164,7 +180,14 @@ func (a Accounts) Verify(ctx context.Context, token, tenant string) (identity.Pr
 	if e != nil {
 		return identity.Principal{}, e
 	}
-	return a.directory().Membership(ctx, AccountIssuer, id, tenant)
+	p, e := a.directory().Membership(ctx, AccountIssuer, id, tenant)
+	if e != nil {
+		return p, e
+	}
+	if e = a.Pool.QueryRow(ctx, "select cufs.session_fresh($1)", Digest(token)).Scan(&p.Verified); e != nil {
+		return identity.Principal{}, errors.Join(identity.ErrUnavailable, e)
+	}
+	return p, nil
 }
 func (a Accounts) Merchants(ctx context.Context, token string) (identity.Principal, []identity.Merchant, error) {
 	id, _, e := a.session(ctx, token)

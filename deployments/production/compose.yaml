@@ -21,6 +21,7 @@ services:
     environment:
       <<: *common
       DATABASE_URL: ${API_DATABASE_URL:?separate production API database identity}
+      SECOND_STEP_KEY: ${SECOND_STEP_KEY:?inject from production vault}
       REDIS_URL: ${REDIS_URL:?production authenticated TLS Redis}
       CORS_ORIGIN: ${CORS_ORIGIN:?exact HTTPS origin}
   worker:
@@ -32,6 +33,7 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:?exact HTTPS origin, used for links in emails}
       EMAIL_FROM: ${EMAIL_FROM:?sender, such as CosmicForge Pay <pay@example.com>}
       RESEND_API_KEY: ${RESEND_API_KEY:?inject from production vault}
+      SECOND_STEP_KEY: ${SECOND_STEP_KEY:?inject from production vault}
   migrate:
     <<: *runtime
     restart: "no"

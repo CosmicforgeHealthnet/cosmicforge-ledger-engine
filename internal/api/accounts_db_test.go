@@ -122,8 +122,9 @@ func (s *site) person() string {
 	s.want(s.other().choose(s.invite(email), goodPassword), 200, "")
 	return email
 }
-func (s *site) signIn(email, password string) response {
-	r := s.send("POST", "/v1/auth/sign-in", jsonBody("email", email, "password", password))
+
+// keep stores the cookies of an answer, as a browser does.
+func (s *site) keep(r response) {
 	for _, c := range (&http.Response{Header: r.Header}).Cookies() {
 		if strings.HasSuffix(c.Name, "cf_session") {
 			s.cookie = c
@@ -131,6 +132,15 @@ func (s *site) signIn(email, password string) response {
 			s.device = c
 		}
 	}
+}
+
+// signIn gives the password and, when that is right, the emailed code.
+func (s *site) signIn(email, password string) response {
+	r := s.send("POST", "/v1/auth/sign-in", jsonBody("email", email, "password", password))
+	if c, ok := r.Body["challenge"].(string); ok {
+		return s.enter(c, s.codeFor(c), false)
+	}
+	s.keep(r)
 	return r
 }
 

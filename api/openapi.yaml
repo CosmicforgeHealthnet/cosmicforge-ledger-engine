@@ -56,7 +56,7 @@ paths:
     post:
       operationId: signIn
       description: >-
-        Sign in with email and password. Returns email and actor, and sets the session cookie.
+        First half of signing in. Returns method (app or email) and challenge, to finish at /v1/auth/second-step. On a trusted device it returns email and actor instead, and sets the session cookie.
       security: []
       requestBody:
         required: true
@@ -137,6 +137,243 @@ paths:
           description: code_invalid or wrong_password
         '429':
           description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/second-step:
+    post:
+      operationId: finishSignIn
+      description: >-
+        Finish signing in with the code from the authenticator app, a backup code or the emailed code. Returns email and actor, and sets the session cookie. With trust, this browser needs no code for 30 days.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challenge, code]
+              properties:
+                challenge: {type: string}
+                code: {type: string}
+                trust: {type: boolean}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: code_wrong, or code_ended when it is too old, used or had five wrong codes
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/second-step/again:
+    post:
+      operationId: sendCodeAgain
+      description: >-
+        Email the code of an open challenge again, up to three times.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challenge]
+              properties:
+                challenge: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: code_ended
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/second-step/begin:
+    post:
+      operationId: beginConfirm
+      description: >-
+        Ask for a code again before something important. Returns method (app or email) and challenge.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/second-step:
+    post:
+      operationId: finishConfirm
+      description: >-
+        Confirm with a code. For five minutes, this session may then create and decide refunds and transfers and change its authenticator app.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challenge, code]
+              properties:
+                challenge: {type: string}
+                code: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: code_wrong, or code_ended when it is too old, used or had five wrong codes
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/security:
+    get:
+      operationId: security
+      description: >-
+        How this person gets codes, since when, and how many backup codes are left.
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/authenticator/start:
+    post:
+      operationId: startAuthenticator
+      description: >-
+        Begin connecting an authenticator app. Returns the secret, and a QR code as an SVG path with its size. An app that is already connected works until the new one is confirmed.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required. Confirm with /v1/me/second-step first
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/authenticator:
+    post:
+      operationId: confirmAuthenticator
+      description: >-
+        Connect the app with a code it shows, within 30 minutes. Returns ten backup codes, only this once.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: code_wrong or code_ended
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/authenticator/remove:
+    post:
+      operationId: removeAuthenticator
+      description: >-
+        Disconnect the app. Codes then come by email.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required. Confirm with /v1/me/second-step first
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/backup-codes:
+    post:
+      operationId: newBackupCodes
+      description: >-
+        Replace all backup codes. Returns the new ones, only this once.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required. Confirm with /v1/me/second-step first
         default:
           description: Error
           content:

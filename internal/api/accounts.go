@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -110,7 +111,10 @@ func guessKey(email string) string {
 
 // mayGuess counts an attempt before it is made, so simultaneous attempts cannot get past the limit.
 func (s Service) mayGuess(w http.ResponseWriter, r *http.Request, key string, limit int) bool {
-	ok, e := s.Limit.AllowFor(r.Context(), key, limit, guessWindow)
+	return s.mayGuessFor(w, r, key, limit, guessWindow)
+}
+func (s Service) mayGuessFor(w http.ResponseWriter, r *http.Request, key string, limit int, window time.Duration) bool {
+	ok, e := s.Limit.AllowFor(r.Context(), key, limit, window)
 	if e != nil {
 		s.logFailure(r, "rate_limit_unavailable", e)
 		fail(w, r, 503, "rate_limit_unavailable")
@@ -118,7 +122,7 @@ func (s Service) mayGuess(w http.ResponseWriter, r *http.Request, key string, li
 	}
 	if !ok {
 		s.Metrics.Rejected.Add(1)
-		w.Header().Set("Retry-After", "900")
+		w.Header().Set("Retry-After", strconv.Itoa(int(window.Seconds())))
 		fail(w, r, 429, "too_many_attempts")
 	}
 	return ok
@@ -141,13 +145,18 @@ func (s Service) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	device := s.knownDevice(r)
-	who, token, e := s.Accounts.SignIn(r.Context(), email, in.Password, device.Value, browser(r))
+	who, token, step, e := s.Accounts.SignIn(r.Context(), email, in.Password, device.Value, browser(r))
 	if errors.Is(e, store.ErrWrongLogin) {
 		fail(w, r, 401, "wrong_login")
 		return
 	}
 	if e != nil {
 		s.respondErr(w, r, e)
+		return
+	}
+	if step != nil {
+		// The count of passwords goes on until the code is right, so it also limits emails with codes.
+		write(w, 200, step)
 		return
 	}
 	if e = s.Limit.Reset(r.Context(), guessKey(email)); e != nil {

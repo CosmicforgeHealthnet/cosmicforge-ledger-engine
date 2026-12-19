@@ -5,7 +5,7 @@ from pathlib import Path
 env = "staging"
 values = {"APP_ENV": env, "CORS_ORIGIN": "https://REPLACE_ME",
           "EMAIL_FROM": "CosmicForge Pay <REPLACE_ME>", "RESEND_API_KEY": "REPLACE_ME"}
-for name in ("POSTGRES_PASSWORD", "DB_MIGRATOR_PASSWORD", "DB_API_PASSWORD", "DB_WORKER_PASSWORD", "REDIS_PASSWORD"):
+for name in ("POSTGRES_PASSWORD", "DB_MIGRATOR_PASSWORD", "DB_API_PASSWORD", "DB_WORKER_PASSWORD", "REDIS_PASSWORD", "SECOND_STEP_KEY"):
     values[name] = secrets.token_hex(32)
 target = Path(__file__).resolve().parents[2] / ".local" / f"doppler-{env}.env"
 target.parent.mkdir(mode=0o700, exist_ok=True)

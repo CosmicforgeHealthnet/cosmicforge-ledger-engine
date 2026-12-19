@@ -13,6 +13,7 @@ import (
 	"github.com/cosmicforge-fintech/cufs/internal/config"
 	"github.com/cosmicforge-fintech/cufs/internal/identity"
 	"github.com/cosmicforge-fintech/cufs/internal/jobs"
+	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -63,7 +64,16 @@ func publisher(t testing.TB, api *pgxpool.Pool) jobs.Publisher {
 func Accounts(t testing.TB, api *pgxpool.Pool) store.Accounts {
 	t.Helper()
 	p := publisher(t, api)
-	return store.Accounts{Pool: api, Announce: p.Announce, AnnounceSignUp: p.AnnounceSignUp}
+	return store.Accounts{Pool: api, Announce: p.Announce, AnnounceSignUp: p.AnnounceSignUp, AnnounceCode: p.AnnounceCode, Steps: Steps()}
+}
+
+// Steps is the key of the second step in tests.
+func Steps() secondstep.Key {
+	k, e := secondstep.New("a key that is only for the tests")
+	if e != nil {
+		panic(e)
+	}
+	return k
 }
 
 // Tenant is a fresh merchant with one member and one local token per role.

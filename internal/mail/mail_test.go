@@ -50,6 +50,12 @@ func TestSend(t *testing.T) {
 	if text := got["text"].(string); !strings.Contains(text, "Amount: ₦1,250.50\nShop: Ada <b>Stores</b>\n") || !strings.Contains(text, m.Link) {
 		t.Error(text)
 	}
+	if e = s.Send(context.Background(), Message{To: "ada@example.test", Subject: "Your security code", Text: "Type it.", Code: "012345"}); e != nil {
+		t.Fatal(e)
+	}
+	if html, text := got["html"].(string), got["text"].(string); !strings.Contains(html, ">012345</td>") || strings.Contains(html, "<a ") || !strings.HasPrefix(text, "Type it.\n\n012345\n\nWe never") {
+		t.Error(text)
+	}
 	for code, want := range map[int]error{429: ErrBusy, 422: ErrRefused, 400: ErrRefused} {
 		status = code
 		if e = s.Send(context.Background(), m); !errors.Is(e, want) {

@@ -19,12 +19,14 @@ import (
 const usage = `Usage:
   merchant invite  -email <email>      creates an account, or lets it choose a new password
   merchant disable -email <email>      signs the account out and blocks it
+  merchant reset-second-step -email <email>  for a lost phone and lost backup codes: codes come by email again
   merchant create -name "Shop name" -owner <email>
   merchant set    -merchant <merchant ID> -user <email> -role <role>
   merchant remove -merchant <merchant ID> -user <email>
   merchant list
 
 Give the code from invite to that person only. It works once, for 24 hours.
+Before reset-second-step, make sure who is asking: speak to the person, do not trust an email.
 Roles: `
 
 func main() {
@@ -49,7 +51,7 @@ func run(args []string, out io.Writer) error {
 	given := []string{}
 	f.Visit(func(x *flag.Flag) { given = append(given, x.Name) })
 	// Visit returns the options in alphabetical order.
-	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "invite": "email", "disable": "email"}[args[0]]
+	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
 	if !known || strings.Join(given, " ") != want {
 		return help
 	}
@@ -84,6 +86,9 @@ func run(args []string, out io.Writer) error {
 	case "disable":
 		e = store.Disable(ctx, p, *email)
 		result = map[string]string{"disabled": *email}
+	case "reset-second-step":
+		e = store.ResetSecondStep(ctx, p, *email)
+		result = map[string]string{"reset": *email}
 	case "list":
 		result, e = m.List(ctx)
 	}

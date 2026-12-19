@@ -10,6 +10,7 @@ require (
 	github.com/riverqueue/river/rivertype v0.23.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/text v0.45.0
+	rsc.io/qr v0.2.0
 )
 
 require (
