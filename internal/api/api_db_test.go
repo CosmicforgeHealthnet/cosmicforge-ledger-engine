@@ -117,9 +117,9 @@ func TestRolePermissions(t *testing.T) {
 		{"GET", text("/applications"), text(""), 200, testdb.Roles},
 		{"GET", text("/customers"), text(""), 200, testdb.Roles},
 		{"POST", text("/intents"), func() string { return body("payment") }, 201, []string{"owner", "maker"}},
-		{"POST", on("refund", "/approve"), text(`{"reason":"ok"}`), 200, []string{"checker"}},
-		{"POST", on("refund", "/reject"), text(`{"reason":"ok"}`), 200, []string{"checker"}},
-		{"POST", on("payment", "/simulate-confirm"), text(""), 200, []string{"sandbox_operator"}},
+		{"POST", on("refund", "/approve"), text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
+		{"POST", on("refund", "/reject"), text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
+		{"POST", on("payment", "/simulate-confirm"), text(""), 200, []string{"owner", "sandbox_operator"}},
 		{"POST", text("/applications"), value, 201, []string{"owner", "developer"}},
 		{"POST", text("/customers"), value, 201, []string{"owner", "developer"}},
 	} {

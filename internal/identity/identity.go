@@ -17,6 +17,7 @@ type Principal struct {
 	Verified bool
 }
 
+// Allows says what each role may do. An owner may do everything.
 func (p Principal) Allows(action string) bool {
 	switch action {
 	case "read":
@@ -24,9 +25,9 @@ func (p Principal) Allows(action string) bool {
 	case "create":
 		return p.Role == "owner" || p.Role == "maker"
 	case "approve":
-		return p.Role == "checker"
+		return p.Role == "owner" || p.Role == "checker"
 	case "simulate":
-		return p.Role == "sandbox_operator"
+		return p.Role == "owner" || p.Role == "sandbox_operator"
 	case "team":
 		return p.Role == "owner"
 	case "manage":

@@ -11,7 +11,7 @@ Confidential financial data, tenant membership, money instructions, ledger integ
 | Supply chain | Pinned direct versions, lock gate, test/vet/govulncheck, digest-based build, Trivy, SBOM, Cosign | Resolve dependency lock, verify all image digests/SHAs, SAST/DAST and independent security review |
 | Secret leakage | Separate credentials, no defaults, no sensitive payload logs, no local auth outside local | Vault rotation, KMS, audit CloudTrail, secret scanning and break-glass process |
 | SSRF and replay | No arbitrary URL feature; the API makes no outbound requests | Signed outbound webhooks, destination allowlist/public DNS verification and egress proxy; timestamp/replay inbox |
-| Insider abuse | Restricted roles, owner cannot approve, checker cannot approve same actor, immutable audit | Segregated support/admin roles, dual control, MFA and privileged access management |
+| Insider abuse | Restricted roles, checker cannot approve their own request; an owner can, and the approval records it, immutable audit | Segregated support/admin roles, dual control, MFA and privileged access management |
 | Disaster | Durable PostgreSQL transaction model and migration checks | Encrypted PITR/backup restore tests, multi-AZ, defined RPO/RTO, DR exercises |
 
 Adopt OWASP ASVS 5.0 and NIST SSDF as verification baselines; no claim of conformance. Determine PCI DSS 4.0.1 scope with a qualified assessor when card acceptance is designed. Hosted/tokenized provider payment flows preferred; do not receive PAN/CVV/identity documents in this version. Regulatory approval, actual custodial/rail agreements, Nigeria and country-specific data/privacy obligations require legal and compliance review. Remain fail-closed.

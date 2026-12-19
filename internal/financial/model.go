@@ -75,8 +75,10 @@ func InitialState(kind string) string {
 	}
 	return "approval_pending"
 }
-func CanDecide(state, maker, checker string) bool {
-	return state == "approval_pending" && maker != "" && checker != "" && maker != checker
+
+// CanDecide keeps people from approving what they asked for themselves. Only an owner may do that.
+func CanDecide(state, maker, checker string, owner bool) bool {
+	return state == "approval_pending" && maker != "" && checker != "" && (maker != checker || owner)
 }
 func ActionKey(s string) bool {
 	return strings.EqualFold(s, "approve") || strings.EqualFold(s, "reject")

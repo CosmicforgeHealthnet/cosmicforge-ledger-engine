@@ -262,6 +262,11 @@ func TestDecide(t *testing.T) {
 	self.Role = "checker" // the same person, later given the checker role
 	_, e := x.f.Decide(ctx, self, i.ID, "approved", "ok")
 	wantErr(t, e, store.ErrForbidden)
+	self.Role = "owner"
+	own := x.create("transfer")
+	if done, e := x.f.Decide(ctx, self, own.ID, "approved", "ok"); e != nil || done.State != "approved" {
+		t.Fatal(done, e)
+	}
 	out, e := x.f.Decide(ctx, x.As("checker"), i.ID, "approved", "ok")
 	if e != nil || out.State != "approved" {
 		t.Fatal(out, e)
@@ -275,7 +280,7 @@ func TestDecide(t *testing.T) {
 	wantErr(t, e, store.ErrConflict)
 	_, e = x.f.Decide(ctx, x.As("checker"), x.create("payment").ID, "approved", "ok")
 	wantErr(t, e, store.ErrConflict)
-	x.wantCounts(map[string]int{"approvals": 1})
+	x.wantCounts(map[string]int{"approvals": 2}) // this one and the owner's own
 }
 func TestConcurrentOpposingDecisions(t *testing.T) {
 	x := setup(t)
@@ -417,9 +422,9 @@ func TestRolesAreEnforcedByTheStore(t *testing.T) {
 	nobody := x.As("unknown")
 	_, _, e := x.f.Create(ctx, x.As("checker"), intent("payment"), testdb.Key())
 	wantErr(t, e, store.ErrForbidden)
-	_, e = x.f.Decide(ctx, x.As("owner"), refund.ID, "approved", "ok")
+	_, e = x.f.Decide(ctx, x.As("maker"), refund.ID, "approved", "ok")
 	wantErr(t, e, store.ErrForbidden)
-	_, e = x.f.ConfirmSandbox(ctx, x.As("owner"), pay.ID)
+	_, e = x.f.ConfirmSandbox(ctx, x.As("maker"), pay.ID)
 	wantErr(t, e, store.ErrForbidden)
 	_, e = x.f.RegistryCreate(ctx, x.As("maker"), "customers", "x")
 	wantErr(t, e, store.ErrForbidden)
@@ -429,7 +434,7 @@ func TestRolesAreEnforcedByTheStore(t *testing.T) {
 	wantErr(t, e, store.ErrForbidden)
 	_, e = x.f.Summary(ctx, nobody, store.IntentFilter{})
 	wantErr(t, e, store.ErrForbidden)
-	_, e = x.f.FailSandbox(ctx, x.As("owner"), pay.ID)
+	_, e = x.f.FailSandbox(ctx, x.As("maker"), pay.ID)
 	wantErr(t, e, store.ErrForbidden)
 	_, e = x.f.Balance(ctx, nobody)
 	wantErr(t, e, store.ErrForbidden)

@@ -172,7 +172,8 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 		if e != nil {
 			return e
 		}
-		if i.CreatedBy == Actor(p) {
+		owner := p.Role == "owner"
+		if i.CreatedBy == Actor(p) && !owner {
 			return ErrForbidden
 		}
 		if i.State == decision {
@@ -190,10 +191,10 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 		if decision == "approved" && i.Kind == "refund" && i.PaymentID == "" {
 			return ErrPaymentNotRefundable
 		}
-		if !financial.CanDecide(i.State, i.CreatedBy, Actor(p)) {
+		if !financial.CanDecide(i.State, i.CreatedBy, Actor(p), owner) {
 			return ErrConflict
 		}
-		_, e = tx.Exec(ctx, `insert into cufs.approvals(tenant_id,mode,intent_id,maker,checker,decision,reason) values($1,'sandbox',$2,$3,$4,$5,$6)`, p.TenantID, id, i.CreatedBy, Actor(p), decision, reason)
+		_, e = tx.Exec(ctx, `insert into cufs.approvals(tenant_id,mode,intent_id,maker,checker,decision,reason,by_owner) values($1,'sandbox',$2,$3,$4,$5,$6,$7)`, p.TenantID, id, i.CreatedBy, Actor(p), decision, reason, owner)
 		if e != nil {
 			return e
 		}

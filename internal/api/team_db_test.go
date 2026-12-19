@@ -92,12 +92,15 @@ func TestInviteSomebodyNew(t *testing.T) {
 	x.want(x.join(code, goodPassword), 422, "invitation_ended")
 	x.want(x.send("GET", shop+"/intents", ""), 200, "")
 
-	// The whole point: a second person can now approve what the owner asks for.
+	// A second person can now approve what the owner asks for.
 	made := s.send("POST", shop+"/intents", body("transfer"), "Idempotency-Key", testdb.Key())
 	s.want(made, 201, "")
 	path := shop + "/intents/" + made.Body["id"].(string) + "/approve"
-	s.want(s.send("POST", path, jsonBody("reason", "mine")), 403, "forbidden")
 	x.want(x.send("POST", path, jsonBody("reason", "checked")), 200, "")
+	// An owner does not have to wait for anybody.
+	made = s.send("POST", shop+"/intents", body("transfer"), "Idempotency-Key", testdb.Key())
+	s.want(made, 201, "")
+	s.want(s.send("POST", shop+"/intents/"+made.Body["id"].(string)+"/approve", jsonBody("reason", "mine")), 200, "")
 
 	// Only owners see or change the team.
 	x.want(x.send("GET", shop+"/team", ""), 403, "forbidden")

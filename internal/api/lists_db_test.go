@@ -59,7 +59,7 @@ func TestRecordsAreFilteredAndAddedUp(t *testing.T) {
 			t.Fatal(x, r.Code)
 		}
 	}
-	if r := c.do("owner", "POST", "/intents/"+b+"/simulate-fail", "{}"); r.Code != 403 {
+	if r := c.do("maker", "POST", "/intents/"+b+"/simulate-fail", "{}"); r.Code != 403 {
 		t.Fatal(r.Code)
 	}
 	refund := func(reference, payment string, naira int) string {

@@ -240,9 +240,12 @@ func TestTheRightPeopleAreTold(t *testing.T) {
 		len(m.Facts) != 4 || m.Facts[1] != [2]string{"Reference", refund.Reference} || m.Facts[2] != [2]string{"Shop", "Ada <b>Stores</b>"} {
 		t.Fatalf("%+v", m)
 	}
+	if n := w.topic(owner, "approvals"); len(n) != 1 || len(w.mail.to(owner.email)) != 1 {
+		t.Fatalf("an owner can approve, so they are asked too: %+v", n)
+	}
 	// The refund's payment was confirmed first: the owner and its maker see that, without an email.
 	for _, p := range []person{owner, maker} {
-		if n := w.list(p); len(n) != 1 || n[0].Topic != "payments" || w.emailState(p, "payments") != "off" {
+		if n := w.topic(p, "payments"); len(n) != 1 || w.emailState(p, "payments") != "off" {
 			t.Fatalf("%+v", n)
 		}
 	}
@@ -262,7 +265,7 @@ func TestTheRightPeopleAreTold(t *testing.T) {
 	if n := w.list(checker); len(n) != 2 {
 		t.Fatalf("the checker must not be told about their own decisions: %+v", n)
 	}
-	if n := w.list(owner); len(n) != 1 || len(w.mail.to(owner.email)) != 0 {
+	if n := w.list(owner); len(n) != 3 || len(w.mail.to(owner.email)) != 2 { // two to approve, one payment
 		t.Fatalf("%+v", n)
 	}
 	for _, p := range []person{auditor, stranger, gone, disabled} {
@@ -272,6 +275,20 @@ func TestTheRightPeopleAreTold(t *testing.T) {
 	}
 	if strings.Contains(w.log.String(), "job failed") {
 		t.Fatal(w.log)
+	}
+}
+
+func TestAnOwnerWhoDecidesAloneIsNotToldAboutIt(t *testing.T) {
+	w := newWorld(t)
+	owner := w.member("owner")
+	w.run()
+	made := w.create(owner, "owner", "transfer")
+	if _, e := w.finance.Decide(w.ctx, w.as(owner, "owner"), made.ID, "approved", "mine"); e != nil {
+		t.Fatal(e)
+	}
+	w.settled()
+	if n := w.list(owner); len(n) != 0 {
+		t.Fatalf("%+v", n)
 	}
 }
 
@@ -335,7 +352,7 @@ func TestChoosingWhichEmailsToGet(t *testing.T) {
 	if len(w.list(checker)) != 1 || len(w.mail.to(checker.email)) != 0 {
 		t.Fatal("muted means no email, but still in the app")
 	}
-	if m := w.mail.to(owner.email); len(m) != 1 || m[0].Subject != "Payment confirmed" {
+	if m := w.mail.to(owner.email); len(m) != 2 || m[0].Subject != "Payment confirmed" || m[1].Subject != "A refund needs your approval" {
 		t.Fatalf("%+v", m)
 	}
 }

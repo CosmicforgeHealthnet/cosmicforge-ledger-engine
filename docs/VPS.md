@@ -66,9 +66,9 @@ People normally sign up by themselves on the web app, which creates their accoun
 
 | Role | Can do, besides reading |
 |---|---|
-| owner | Create payments, refunds and transfers; manage applications and customers |
+| owner | Everything, including approving their own requests |
 | maker | Create payments, refunds and transfers |
-| checker | Approve or reject refunds and transfers |
+| checker | Approve or reject other people's refunds and transfers |
 | developer | Manage applications and customers |
 | sandbox_operator | Confirm simulated payments |
 | auditor | Nothing else |

@@ -1092,7 +1092,7 @@ paths:
   /v1/merchants/{tenant}/intents/{id}/approve:
     post:
       operationId: approveIntent
-      description: Independent checker only; approval is not execution.
+      description: Owner, or a checker who did not create it; approval is not execution.
       security: *id002
       parameters:
       - name: tenant
@@ -1132,7 +1132,7 @@ paths:
   /v1/merchants/{tenant}/intents/{id}/reject:
     post:
       operationId: rejectIntent
-      description: Independent checker only.
+      description: Owner, or a checker who did not create it.
       security: *id002
       parameters:
       - name: tenant

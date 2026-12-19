@@ -31,13 +31,16 @@ func TestIntentValidation(t *testing.T) {
 	}
 }
 func TestMakerChecker(t *testing.T) {
-	if CanDecide("approval_pending", "same", "same") {
+	if CanDecide("approval_pending", "same", "same", false) {
 		t.Fatal("self approval accepted")
 	}
-	if !CanDecide("approval_pending", "one", "two") {
+	if !CanDecide("approval_pending", "same", "same", true) {
+		t.Fatal("an owner may decide on their own request")
+	}
+	if !CanDecide("approval_pending", "one", "two", false) {
 		t.Fatal("independent approval refused")
 	}
-	if CanDecide("approved", "one", "two") {
+	if CanDecide("approved", "one", "two", true) {
 		t.Fatal("invalid transition")
 	}
 }
