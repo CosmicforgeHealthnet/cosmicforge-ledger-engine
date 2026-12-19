@@ -185,7 +185,7 @@ func TestInvalidRequests(t *testing.T) {
 		{"empty value", "owner", "POST", "/customers", `{"value":" "}`, nil, 422, "invalid_value"},
 		{"bad id", "owner", "GET", "/intents/1", "", nil, 404, "not_found"},
 		{"big limit", "owner", "GET", "/intents?limit=101", "", nil, 400, "invalid_pagination"},
-		{"unknown query", "owner", "GET", "/intents?sort=x", "", nil, 400, "invalid_pagination"},
+		{"unknown query", "owner", "GET", "/intents?sort=x", "", nil, 400, "invalid_filter"},
 		{"live mode", "owner", "GET", "/intents", "", []string{"X-Processing-Mode", "live"}, 403, "live_disabled"},
 		{"foreign origin", "owner", "GET", "/intents", "", []string{"Origin", "https://evil.example"}, 403, "origin_not_allowed"},
 	} {
@@ -209,7 +209,7 @@ func TestCORSPreflight(t *testing.T) {
 func TestRateLimitIsPerActor(t *testing.T) {
 	c := setup(t)
 	limited := 0
-	for range 125 {
+	for range 305 {
 		if r := c.do("auditor", "GET", "/balances", ""); r.Code != 200 {
 			c.want(r, 429, "rate_limited")
 			limited++

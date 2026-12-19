@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"runtime"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"time"
 
@@ -76,6 +75,8 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/auth/invitation", s.openInvitation)
 	mux.HandleFunc("POST /v1/auth/join", s.acceptInvitation)
 	mux.HandleFunc("GET /v1/me/security", s.security)
+	mux.HandleFunc("GET /v1/me/sessions", s.sessions)
+	mux.HandleFunc("POST /v1/me/sessions/close-others", s.closeOthers)
 	mux.HandleFunc("POST /v1/me/authenticator/start", s.startAuthenticator)
 	mux.HandleFunc("POST /v1/me/authenticator", s.confirmAuthenticator)
 	mux.HandleFunc("POST /v1/me/authenticator/remove", s.removeAuthenticator)
@@ -92,6 +93,8 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("POST "+base+"/intents/{id}/approve", s.auth("approve", s.decide("approved")))
 	mux.Handle("POST "+base+"/intents/{id}/reject", s.auth("approve", s.decide("rejected")))
 	mux.Handle("POST "+base+"/intents/{id}/simulate-confirm", s.auth("simulate", s.confirm))
+	mux.Handle("POST "+base+"/intents/{id}/simulate-fail", s.auth("simulate", s.failPayment))
+	mux.Handle("GET "+base+"/summary", s.auth("read", s.summary))
 	mux.Handle("GET "+base+"/balances", s.auth("read", s.balance))
 	mux.Handle("GET "+base+"/team", s.auth("team", s.team))
 	mux.Handle("POST "+base+"/team/invitations", s.auth("team", s.invite))
@@ -242,9 +245,13 @@ func (s Service) identityErr(w http.ResponseWriter, r *http.Request, e error) {
 	fail(w, r, 401, "unauthenticated")
 }
 
+// perMinute is how often one person may ask. Opening a page takes up to ten requests, and a download of
+// a long list up to a hundred.
+const perMinute = 300
+
 // allowed applies the rate limit, answering the request itself when it is exceeded or unavailable.
 func (s Service) allowed(w http.ResponseWriter, r *http.Request, key string) bool {
-	ok, e := s.Limit.Allow(r.Context(), key, 120)
+	ok, e := s.Limit.Allow(r.Context(), key, perMinute)
 	if e != nil {
 		s.logFailure(r, "rate_limit_unavailable", e)
 		fail(w, r, 503, "rate_limit_unavailable")
@@ -330,26 +337,6 @@ func pathID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	}
 	return id, true
 }
-func page(w http.ResponseWriter, r *http.Request) (int, int, bool) {
-	limit, offset := 50, 0
-	for k, v := range r.URL.Query() {
-		if len(v) != 1 || (k != "limit" && k != "offset") {
-			fail(w, r, 400, "invalid_pagination")
-			return 0, 0, false
-		}
-		n, e := strconv.Atoi(v[0])
-		if e != nil || n < 0 || (k == "limit" && (n < 1 || n > 100)) || (k == "offset" && n > 10000) {
-			fail(w, r, 400, "invalid_pagination")
-			return 0, 0, false
-		}
-		if k == "limit" {
-			limit = n
-		} else {
-			offset = n
-		}
-	}
-	return limit, offset, true
-}
 func (s Service) create(w http.ResponseWriter, r *http.Request) {
 	k := r.Header.Values("Idempotency-Key")
 	if len(k) != 1 || !financial.ValidKey(k[0]) {
@@ -403,18 +390,6 @@ func (s Service) truth(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, 200, map[string]any{"intent_id": out.ID, "state": out.State, "processing_mode": "sandbox", "authoritative_for_live_money": false, "source": "CUFS sandbox state", "financial_finality": false})
 }
-func (s Service) list(w http.ResponseWriter, r *http.Request) {
-	l, o, ok := page(w, r)
-	if !ok {
-		return
-	}
-	out, e := s.Finance.List(r.Context(), principal(r), l, o)
-	if e != nil {
-		s.respondErr(w, r, e)
-		return
-	}
-	write(w, 200, map[string]any{"items": out, "limit": l, "offset": o})
-}
 func (s Service) decide(decision string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
@@ -462,20 +437,6 @@ func (s Service) balance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, 200, out)
-}
-func (s Service) registryList(k string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		l, o, ok := page(w, r)
-		if !ok {
-			return
-		}
-		out, e := s.Finance.RegistryList(r.Context(), principal(r), k, l, o)
-		if e != nil {
-			s.respondErr(w, r, e)
-			return
-		}
-		write(w, 200, map[string]any{"items": out, "limit": l, "offset": o})
-	}
 }
 func (s Service) registryCreate(k string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -139,8 +139,7 @@ func (s Service) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if out.Token != "" {
-		http.SetCookie(w, s.cookie(out.Token))
-		http.SetCookie(w, device)
+		s.signedIn(w, r, out.Token, device)
 	}
 	write(w, 200, map[string]any{"email": out.Account.Email, "actor": out.Account.Actor, "merchant_id": out.Shop, "signed_in": out.Token != ""})
 }

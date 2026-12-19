@@ -1,6 +1,9 @@
 package financial
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestIntentValidation(t *testing.T) {
 	good := CreateIntent{Kind: "payment", AmountMinor: 5000000, Currency: "NGN", Reference: "ORDER-001"}
@@ -8,14 +11,18 @@ func TestIntentValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	const id = "0b0e4c9e-5f0c-4c54-9a51-0d7c1f1d2a3b"
-	refund := CreateIntent{"refund", 1, "NGN", "REF", id}
+	refund := CreateIntent{Kind: "refund", AmountMinor: 1, Currency: "NGN", Reference: "REF", PaymentID: id, Reason: "Duplicate – item"}
 	if err := refund.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	cases := []CreateIntent{
-		{"payment", 0, "NGN", "REF", ""}, {"payment", -1, "NGN", "REF", ""}, {"payment", MaxAmountMinor + 1, "NGN", "REF", ""},
-		{"payment", 1, "USD", "REF", ""}, {"unknown", 1, "NGN", "REF", ""}, {"payment", 1, "NGN", "bad ref", ""},
-		{"refund", 1, "NGN", "REF", ""}, {"refund", 1, "NGN", "REF", "nope"}, {"payment", 1, "NGN", "REF", id}, {"transfer", 1, "NGN", "REF", id},
+		{Kind: "payment", AmountMinor: 0, Currency: "NGN", Reference: "REF", PaymentID: ""}, {Kind: "payment", AmountMinor: -1, Currency: "NGN", Reference: "REF", PaymentID: ""}, {Kind: "payment", AmountMinor: MaxAmountMinor + 1, Currency: "NGN", Reference: "REF", PaymentID: ""},
+		{Kind: "payment", AmountMinor: 1, Currency: "USD", Reference: "REF", PaymentID: ""}, {Kind: "unknown", AmountMinor: 1, Currency: "NGN", Reference: "REF", PaymentID: ""}, {Kind: "payment", AmountMinor: 1, Currency: "NGN", Reference: "bad ref", PaymentID: ""},
+		{Kind: "refund", AmountMinor: 1, Currency: "NGN", Reference: "REF", PaymentID: ""}, {Kind: "refund", AmountMinor: 1, Currency: "NGN", Reference: "REF", PaymentID: "nope"}, {Kind: "payment", AmountMinor: 1, Currency: "NGN", Reference: "REF", PaymentID: id}, {Kind: "transfer", AmountMinor: 1, Currency: "NGN", Reference: "REF", PaymentID: id},
+		{Kind: "payment", AmountMinor: 1, Currency: "NGN", Reference: "REF", Channel: "cash"}, {Kind: "payment", AmountMinor: 1, Currency: "NGN", Reference: "REF", CustomerID: "x"},
+		{Kind: "payment", AmountMinor: 1, Currency: "NGN", Reference: "REF", ApplicationID: "x"}, {Kind: "payment", AmountMinor: 1, Currency: "NGN", Reference: "REF", Reason: "why"},
+		{Kind: "transfer", AmountMinor: 1, Currency: "NGN", Reference: "REF", Channel: "card"}, {Kind: "transfer", AmountMinor: 1, Currency: "NGN", Reference: "REF", Reason: "a\nb"},
+		{Kind: "transfer", AmountMinor: 1, Currency: "NGN", Reference: "REF", Reason: " "}, {Kind: "transfer", AmountMinor: 1, Currency: "NGN", Reference: "REF", Reason: strings.Repeat("a", 201)},
 	}
 	for _, x := range cases {
 		if x.Validate() == nil {

@@ -310,8 +310,8 @@ func TestOtherTenantsAreInvisible(t *testing.T) {
 	wantErr(t, e, store.ErrNotFound)
 	_, e = x.f.Decide(ctx, other.As("checker"), refund.ID, "approved", "ok")
 	wantErr(t, e, store.ErrNotFound)
-	list, e := x.f.List(ctx, other.As("owner"), 100, 0)
-	if e != nil || len(list) != 0 {
+	list, total, e := x.f.List(ctx, other.As("owner"), store.IntentFilter{Limit: 100})
+	if e != nil || len(list) != 0 || total != 0 {
 		t.Fatal(list, e)
 	}
 	// References are unique per tenant, so one merchant cannot probe another's.
@@ -425,11 +425,15 @@ func TestRolesAreEnforcedByTheStore(t *testing.T) {
 	wantErr(t, e, store.ErrForbidden)
 	_, e = x.f.Get(ctx, nobody, pay.ID)
 	wantErr(t, e, store.ErrForbidden)
-	_, e = x.f.List(ctx, nobody, 1, 0)
+	_, _, e = x.f.List(ctx, nobody, store.IntentFilter{Limit: 1})
+	wantErr(t, e, store.ErrForbidden)
+	_, e = x.f.Summary(ctx, nobody, store.IntentFilter{})
+	wantErr(t, e, store.ErrForbidden)
+	_, e = x.f.FailSandbox(ctx, x.As("owner"), pay.ID)
 	wantErr(t, e, store.ErrForbidden)
 	_, e = x.f.Balance(ctx, nobody)
 	wantErr(t, e, store.ErrForbidden)
-	_, e = x.f.RegistryList(ctx, nobody, "customers", 1, 0)
+	_, _, e = x.f.RegistryList(ctx, nobody, "customers", "", 1, 0)
 	wantErr(t, e, store.ErrForbidden)
 }
 func TestListIsNewestFirstAndPaged(t *testing.T) {
@@ -440,8 +444,8 @@ func TestListIsNewestFirstAndPaged(t *testing.T) {
 	}
 	slices.Reverse(want)
 	for offset := 0; offset < 6; offset += 2 {
-		page, e := x.f.List(ctx, x.As("auditor"), 2, offset)
-		if e != nil {
+		page, total, e := x.f.List(ctx, x.As("auditor"), store.IntentFilter{Limit: 2, Offset: offset})
+		if e != nil || total != 5 {
 			t.Fatal(e)
 		}
 		for _, i := range page {
@@ -461,8 +465,8 @@ func TestRegistry(t *testing.T) {
 		}
 		_, e = x.f.RegistryCreate(ctx, x.As("developer"), kind, "first")
 		wantErr(t, e, store.ErrConflict)
-		list, e := x.f.RegistryList(ctx, x.As("auditor"), kind, 10, 0)
-		if e != nil || len(list) != 1 || list[0] != a {
+		list, total, e := x.f.RegistryList(ctx, x.As("auditor"), kind, "", 10, 0)
+		if e != nil || len(list) != 1 || total != 1 || list[0].ID != a.ID || list[0].Value != a.Value || list[0].LastActivity != nil {
 			t.Fatal(list, e)
 		}
 	}

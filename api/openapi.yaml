@@ -275,6 +275,36 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/me/sessions:
+    get:
+      operationId: sessions
+      description: Where this person is or was signed in, up to 8 places. The one that asks comes first.
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/sessions/close-others:
+    post:
+      operationId: closeOtherSessions
+      description: Sign this person out everywhere else. Needs no code.
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/me/authenticator/start:
     post:
       operationId: startAuthenticator
@@ -652,7 +682,7 @@ paths:
   /v1/merchants/{tenant}/intents:
     get:
       operationId: listIntents
-      description: List tenant sandbox Economic Intents.
+      description: List sandbox records, newest first. The answer also gives the total that matches. A wrong filter is invalid_filter (400).
       security: &id002
       - bearerAuth: []
       - sessionCookie: []
@@ -677,6 +707,45 @@ paths:
           minimum: 0
           maximum: 10000
           default: 0
+      - name: q
+        in: query
+        description: Part of a reference or customer code, or the start of a record number
+        schema: {type: string, maxLength: 100}
+      - name: kind
+        in: query
+        schema: {type: string, enum: [payment, refund, transfer]}
+      - name: state
+        in: query
+        schema: {type: string, enum: [created, approval_pending, approved, rejected, sandbox_confirmed, sandbox_failed]}
+      - name: channel
+        in: query
+        schema: {type: string, enum: [card, bank_transfer]}
+      - name: application
+        in: query
+        schema: {type: string, format: uuid}
+      - name: customer
+        in: query
+        schema: {type: string, format: uuid}
+      - name: size
+        in: query
+        description: Whether a refund returns the whole payment
+        schema: {type: string, enum: [full, partial]}
+      - name: from
+        in: query
+        description: First day, Lagos time
+        schema: {type: string, format: date}
+      - name: to
+        in: query
+        description: Last day, Lagos time
+        schema: {type: string, format: date}
+      - name: min
+        in: query
+        description: Kobo
+        schema: {type: integer, minimum: 1}
+      - name: max
+        in: query
+        description: Kobo
+        schema: {type: integer, minimum: 1}
       responses:
         '200':
           description: Success
@@ -963,6 +1032,63 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/intents/{id}/simulate-fail:
+    post:
+      operationId: simulateFail
+      description: Sandbox operator only. Pretends that a payment did not go through. Records no money.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/summary:
+    get:
+      operationId: getSummary
+      description: Figures of the records created in a period of at most 366 days. Both days are required. Sums are text, in kobo.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: from
+        in: query
+        schema: {type: string, format: date}
+      - name: to
+        in: query
+        schema: {type: string, format: date}
+      - name: application
+        in: query
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/intents/{id}/approve:
     post:
       operationId: approveIntent
@@ -1106,6 +1232,9 @@ paths:
           minimum: 0
           maximum: 10000
           default: 0
+      - name: q
+        in: query
+        schema: {type: string, maxLength: 100}
       responses:
         '200':
           description: Success
@@ -1177,6 +1306,9 @@ paths:
           minimum: 0
           maximum: 10000
           default: 0
+      - name: q
+        in: query
+        schema: {type: string, maxLength: 100}
       responses:
         '200':
           description: Success
@@ -1283,3 +1415,7 @@ components:
           type: string
           format: uuid
           description: The confirmed payment being refunded. Required for a refund, not accepted otherwise.
+        application_id: {type: string, format: uuid, description: Payments only}
+        customer_id: {type: string, format: uuid, description: Payments only}
+        channel: {type: string, enum: [card, bank_transfer], description: Payments only}
+        reason: {type: string, minLength: 1, maxLength: 200, description: Refunds and transfers only. No personal data.}

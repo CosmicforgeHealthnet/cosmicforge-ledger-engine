@@ -79,8 +79,7 @@ func (s Service) finishSignIn(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	http.SetCookie(w, s.cookie(token))
-	http.SetCookie(w, device)
+	s.signedIn(w, r, token, device)
 	write(w, 200, who)
 }
 func (s Service) sendCodeAgain(w http.ResponseWriter, r *http.Request) {

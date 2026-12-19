@@ -162,8 +162,7 @@ func (s Service) signIn(w http.ResponseWriter, r *http.Request) {
 	if e = s.Limit.Reset(r.Context(), guessKey(email)); e != nil {
 		s.logFailure(r, "rate_limit_unavailable", e) // the person is signed in all the same
 	}
-	http.SetCookie(w, s.cookie(token))
-	http.SetCookie(w, device)
+	s.signedIn(w, r, token, device)
 	write(w, 200, who)
 }
 func (s Service) whoAmI(w http.ResponseWriter, r *http.Request) {

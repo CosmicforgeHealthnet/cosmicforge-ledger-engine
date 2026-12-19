@@ -69,8 +69,7 @@ func (s Service) confirmSignUp(w http.ResponseWriter, r *http.Request) {
 	case e != nil:
 		s.respondErr(w, r, e)
 	default:
-		http.SetCookie(w, s.cookie(token))
-		http.SetCookie(w, device)
+		s.signedIn(w, r, token, device)
 		write(w, 200, who)
 	}
 }
