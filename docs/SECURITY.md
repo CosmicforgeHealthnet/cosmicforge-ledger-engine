@@ -4,13 +4,13 @@ Confidential financial data, tenant membership, money instructions, ledger integ
 | Threat | Implemented foundation | Remaining live gate |
 |---|---|---|
 | Tenant leakage/BOLA | Server membership, explicit tenant predicates, transaction-local FORCE RLS, cross-tenant tests | Per-application and delegated authority; isolation penetration test |
-| Credential misuse | HTTPS token introspection, expiry/issuer/audience, local hashed short-lived credentials, no request logging | IdP MFA, phishing-resistance, step-up, token binding/rotation, customer account recovery |
+| Credential misuse | Argon2id passwords, limited guesses, HttpOnly SameSite session cookie with idle and absolute expiry, hashed session tokens, local hashed short-lived credentials, no request logging, alerts for new devices and password changes | Second factor, phishing-resistance, step-up, token binding/rotation |
 | Duplicate operations | Atomic durable idempotency, reference uniqueness, locked transitions, unique journal, durable events | Provider idempotency, replay/evidence controls for real money |
 | Ledger tampering | Immutable paired journal, scoped FK, deferred invariants, constrained types, audit events | Multi-leg posting controls, financial reconciliation, reserves, external immutable evidence/WORM |
 | Abuse/DoS | Body/header bounds, deadlines, Redis limit after identity, fail closed, bounded pools | Edge WAF/IP budgets before identity, circuit breakers, load tests, quotas, multi-AZ |
 | Supply chain | Pinned direct versions, lock gate, test/vet/govulncheck, digest-based build, Trivy, SBOM, Cosign | Resolve dependency lock, verify all image digests/SHAs, SAST/DAST and independent security review |
 | Secret leakage | Separate credentials, no defaults, no sensitive payload logs, no local auth outside local | Vault rotation, KMS, audit CloudTrail, secret scanning and break-glass process |
-| SSRF and replay | No arbitrary URL feature, introspection fixed HTTPS endpoint, redirects rejected | Signed outbound webhooks, destination allowlist/public DNS verification and egress proxy; timestamp/replay inbox |
+| SSRF and replay | No arbitrary URL feature; the API makes no outbound requests | Signed outbound webhooks, destination allowlist/public DNS verification and egress proxy; timestamp/replay inbox |
 | Insider abuse | Restricted roles, owner cannot approve, checker cannot approve same actor, immutable audit | Segregated support/admin roles, dual control, MFA and privileged access management |
 | Disaster | Durable PostgreSQL transaction model and migration checks | Encrypted PITR/backup restore tests, multi-AZ, defined RPO/RTO, DR exercises |
 

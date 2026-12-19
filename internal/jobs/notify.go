@@ -1,0 +1,189 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strconv"
+	"time"
+
+	"github.com/cosmicforge-fintech/cufs/internal/financial"
+	"github.com/cosmicforge-fintech/cufs/internal/mail"
+	"github.com/cosmicforge-fintech/cufs/internal/store"
+	"github.com/cosmicforge-fintech/cufs/internal/telemetry"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+)
+
+const (
+	// emailQueue keeps slow email away from the jobs that record events.
+	emailQueue = "email"
+	// patience is how long an email may wait for the provider. It stays under the 24 hours in which
+	// the provider recognises a repeated message.
+	patience = 20 * time.Hour
+)
+
+// Mailer sends one message; mail.Sender in the real worker.
+type Mailer interface {
+	Send(context.Context, mail.Message) error
+}
+
+// AccountEvent announces something about an account: a requested or changed password, or a new device.
+type AccountEvent struct {
+	ID string `json:"id"`
+}
+
+func (AccountEvent) Kind() string { return "account_event_v1" }
+func (AccountEvent) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 8, Queue: emailQueue}
+}
+
+// Email sends one stored notification.
+type Email struct {
+	NotificationID string `json:"notification_id"`
+}
+
+func (Email) Kind() string { return "notification_email_v1" }
+func (Email) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 8, Queue: emailQueue}
+}
+
+type CleanUp struct{}
+
+func (CleanUp) Kind() string { return "clean_up_v1" }
+
+type AccountWorker struct {
+	river.WorkerDefaults[AccountEvent]
+	Pool *pgxpool.Pool
+	Mail Mailer
+	// WebURL is the address of the web app, for links.
+	WebURL string
+	Queue  *river.Client[pgx.Tx]
+}
+
+func (w *AccountWorker) Work(ctx context.Context, j *river.Job[AccountEvent]) error {
+	if !financial.ValidID(j.Args.ID) {
+		return river.JobCancel(telemetry.SafeError("invalid event"))
+	}
+	var action, email string
+	e := w.Pool.QueryRow(ctx, "select action,email from cufs.account_notice($1)", j.Args.ID).Scan(&action, &email)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return nil // no such account, or it was disabled: there is nobody to tell
+	}
+	if e != nil {
+		return e
+	}
+	if action != "password_requested" {
+		return pgx.BeginFunc(ctx, w.Pool, func(tx pgx.Tx) error {
+			var id *string
+			if e := tx.QueryRow(ctx, "select cufs.notify_account($1)::text", j.Args.ID).Scan(&id); e != nil || id == nil {
+				return e
+			}
+			_, e := w.Queue.InsertTx(ctx, tx, Email{NotificationID: *id}, nil)
+			return e
+		})
+	}
+	// The code exists only in this function and in the email. Each try makes a new one.
+	code := store.NewSecret()
+	var allowed bool
+	if e = w.Pool.QueryRow(ctx, "select cufs.email_password_code($1,$2)", j.Args.ID, store.Digest(code)).Scan(&allowed); e != nil || !allowed {
+		return e
+	}
+	return outcome(j.JobRow, w.Mail.Send(ctx, mail.Message{
+		To: email, Subject: "Choose a new password", Button: "Choose a new password", Link: w.WebURL + "/set-password#code=" + code,
+		Text: "You asked for a new password. Use the button to choose one.", Tag: "Account",
+		Note: "The link works once, for 1 hour. If you did not ask for it, ignore this email: your password stays the same.",
+		Key:  "password-" + j.Args.ID + "-" + strconv.FormatInt(j.ID, 10) + "-" + code[:8],
+	}))
+}
+
+// outcome turns a sending error into what River must do: wait, stop or try again.
+func outcome(j *rivertype.JobRow, e error) error {
+	switch {
+	case errors.Is(e, mail.ErrRefused):
+		return river.JobCancel(e)
+	case errors.Is(e, mail.ErrBusy) && time.Since(j.CreatedAt) < patience:
+		return river.JobSnooze(time.Minute + time.Duration(j.ID%30)*time.Second) // spread out; does not use up a try
+	}
+	return e
+}
+
+// details are the parts of a notification that only its email shows.
+type details struct {
+	Intro  string      `json:"intro"`
+	Tag    string      `json:"tag"`
+	Tone   string      `json:"tone"`
+	Amount string      `json:"amount"`
+	Button string      `json:"button"`
+	Facts  [][2]string `json:"facts"`
+}
+
+type EmailWorker struct {
+	river.WorkerDefaults[Email]
+	Pool   *pgxpool.Pool
+	Mail   Mailer
+	WebURL string
+}
+
+func (w *EmailWorker) Work(ctx context.Context, j *river.Job[Email]) error {
+	id := j.Args.NotificationID
+	if !financial.ValidID(id) {
+		return river.JobCancel(telemetry.SafeError("invalid notification"))
+	}
+	m := mail.Message{Key: "notification-" + id, Button: "Open CosmicForge Pay", Settings: w.WebURL + "/notifications"}
+	var security bool
+	var d details
+	e := w.Pool.QueryRow(ctx, "select email,title,body,link,security,details from cufs.notification_mail($1)", id).Scan(&m.To, &m.Subject, &m.Text, &m.Link, &security, &d)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return nil // already sent, or the person may no longer see it
+	}
+	if e != nil {
+		return e
+	}
+	m.Link = w.WebURL + m.Link
+	m.Amount, m.Facts, m.Tag, m.Tone = d.Amount, d.Facts, d.Tag, d.Tone
+	if d.Intro != "" {
+		m.Text = d.Intro
+	}
+	if d.Button != "" {
+		m.Button = d.Button
+	}
+	if security {
+		m.Button, m.Settings = "This was not me", ""
+		m.Note = "If this was you, there is nothing to do. If not, use the button to choose a new password now."
+	}
+	sent := w.Mail.Send(ctx, m)
+	result := outcome(j.JobRow, sent)
+	var later *river.JobSnoozeError
+	if sent != nil && (errors.As(result, &later) || (j.Attempt < j.MaxAttempts && !errors.Is(sent, mail.ErrRefused))) {
+		return result
+	}
+	if _, e = w.Pool.Exec(ctx, "select cufs.finish_mail($1,$2)", id, sent == nil); e != nil {
+		return e // sent again later with the same key, which the provider recognises
+	}
+	return result
+}
+
+type CleanUpWorker struct {
+	river.WorkerDefaults[CleanUp]
+	Pool *pgxpool.Pool
+}
+
+func (w *CleanUpWorker) Work(ctx context.Context, _ *river.Job[CleanUp]) error {
+	_, e := w.Pool.Exec(ctx, "select cufs.clean_up()")
+	return e
+}
+
+// failures logs what went wrong without the job's content or raw error text.
+type failures struct{ log *slog.Logger }
+
+func (f failures) HandleError(_ context.Context, j *rivertype.JobRow, e error) *river.ErrorHandlerResult {
+	f.log.Error("job failed", "kind", j.Kind, "job", j.ID, "attempt", j.Attempt, "last", j.Attempt >= j.MaxAttempts, "reason", telemetry.Describe(e))
+	return nil
+}
+func (f failures) HandlePanic(_ context.Context, j *rivertype.JobRow, _ any, trace string) *river.ErrorHandlerResult {
+	f.log.Error("job panic", "kind", j.Kind, "job", j.ID, "attempt", j.Attempt, "stack", trace)
+	return nil
+}

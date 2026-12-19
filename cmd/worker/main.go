@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/cosmicforge-fintech/cufs/internal/config"
 	"github.com/cosmicforge-fintech/cufs/internal/jobs"
+	"github.com/cosmicforge-fintech/cufs/internal/mail"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"log/slog"
 	"os"
@@ -37,7 +38,11 @@ func run(log *slog.Logger) error {
 	if e = store.CheckRuntime(start, p, "cufs_worker", c.Environment); e != nil {
 		return e
 	}
-	jc, e := jobs.Client(p, c.Workers)
+	sender, e := mail.New(c.EmailFrom, c.EmailKey, c.LocalMail, c.Environment)
+	if e != nil {
+		return e
+	}
+	jc, e := jobs.Runner(p, jobs.Options{Workers: c.Workers, Mail: sender, WebURL: c.Origin, Log: log})
 	if e != nil {
 		return errors.New("River initialization failed")
 	}

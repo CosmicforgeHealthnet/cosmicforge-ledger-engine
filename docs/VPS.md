@@ -20,18 +20,19 @@ The server also runs other applications. Their nginx gateway (`cosmic_gateway_de
 | HEALTH_URL | variable | `https://` and the staging API name |
 | VPS_SSH_KEY | secret | The private key from step 2 |
 
-7. **Gateway.** After DNS points at the server, put `deployments/vps/nginx-gateway.inc` in place with the real domain, obtain a certificate with certbot, include the file from the gateway's nginx configuration, test with `nginx -t`, and only then reload. Back up the gateway configuration first: a mistake there affects every application on the server.
+7. **Gateway.** After DNS points at the server, put `deployments/vps/nginx-gateway.inc` in place with the real domain, obtain a certificate with certbot, include the file from the gateway's nginx configuration, test with `nginx -t`, and only then reload. The `X-Forwarded-For` line must stay: without it every visitor shares one limit on wrong passwords. Back up the gateway configuration first: a mistake there affects every application on the server.
 8. **Switch on.** Set the repository variable `DEPLOY_ENABLED` to `true`. The next push to `staging` deploys.
 
 ## Values in Doppler
 | Name | Meaning |
 |---|---|
 | APP_ENV | `staging` |
-| CORS_ORIGIN | Exact address of the staging web app, such as `https://app-staging.example.com` |
+| CORS_ORIGIN | Exact address of the staging web app, such as `https://app-staging.example.com`. Links in emails use it too |
 | POSTGRES_PASSWORD | Database administrator, generated |
 | DB_MIGRATOR_PASSWORD, DB_API_PASSWORD, DB_WORKER_PASSWORD | One per database account, generated |
 | REDIS_PASSWORD | Generated |
-| OIDC_ISSUER, OIDC_INTROSPECTION_URL, OIDC_AUDIENCE, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET | From the login provider. It must support token introspection and return `sub`, `iss`, `aud` and `exp`. The secret needs at least 16 characters |
+| EMAIL_FROM | Sender of every email, such as `CosmicForge Pay <pay@example.com>`. Its domain must be verified in Resend |
+| RESEND_API_KEY | From Resend, with sending access only |
 
 `LOCAL_AUTH` and `ENABLE_LIVE_PAYMENTS` are fixed to `false` in compose.yaml. Passwords must be letters and digits only, as generated, because they become part of connection addresses.
 
@@ -39,6 +40,7 @@ The server also runs other applications. Their nginx gateway (`cosmic_gateway_de
 - Each deployment migrates, starts the new image, and waits for every check on `/health/ready`. If that fails, the previous image is restored and the GitHub run fails. Migrations are not undone.
 - Deployments download only missing images, so PostgreSQL and Redis updates are not automatic. To take one, run `docker pull postgres:17-bookworm` and `docker pull redis:7.4-alpine` on the server, then deploy.
 - Logs, on the server as `deploy`: `docker logs --tail 100 cufs-cufs-api-1` (or `cufs-worker-1`).
+- An email that fails is tried again for hours, and the reason is in the worker log without the address. `status 401` or `403` means the Resend key or sender domain is wrong: correct it and deploy; waiting emails are then sent.
 - After changing a setting in Doppler, deploy again by running the staging workflow.
 - Changing a database password in Doppler is not enough: run `ALTER ROLE <account> PASSWORD ...` in PostgreSQL as well, then deploy.
 - Anyone in the `docker` group, including the deployment key, effectively has root on this server, including the other applications on it. Protect them accordingly.
@@ -48,13 +50,17 @@ On the server as `deploy`, using the version that is currently deployed:
 
 ```
 cd /opt/cufs/deployments/vps
-bash merchant.sh create -name "Shop name" -owner <user ID>
-bash merchant.sh set -merchant <merchant ID> -user <user ID> -role maker
-bash merchant.sh remove -merchant <merchant ID> -user <user ID>
+bash merchant.sh invite -email <email>
+bash merchant.sh create -name "Shop name" -owner <email>
+bash merchant.sh set -merchant <merchant ID> -user <email> -role maker
+bash merchant.sh remove -merchant <merchant ID> -user <email>
+bash merchant.sh disable -email <email>
 bash merchant.sh list
 ```
 
-The user ID is the number on the user's page in Zitadel, not their email address. `set` adds a member or changes their role. A member has one role per merchant:
+`invite` creates an account and prints a code for choosing its password. The code works once, for 24 hours: give it to that person only, and never in a group chat. Use it again to reset a password, or let the person use "Forgot your password?" on the sign-in page. `disable` signs the account out and blocks it; `invite` brings it back.
+
+`set` adds a member or changes their role. A member has one role per merchant:
 
 | Role | Can do, besides reading |
 |---|---|

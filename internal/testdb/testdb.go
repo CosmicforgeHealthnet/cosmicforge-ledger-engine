@@ -48,11 +48,21 @@ func Migrator(t testing.TB) *pgxpool.Pool { t.Helper(); return open(t, "TEST_MIG
 // Financial builds the store exactly as the API process does.
 func Financial(t testing.TB, api *pgxpool.Pool) store.Financial {
 	t.Helper()
-	client, e := jobs.Client(api, 0)
+	return store.Financial{Pool: api, Publisher: publisher(t, api)}
+}
+func publisher(t testing.TB, api *pgxpool.Pool) jobs.Publisher {
+	t.Helper()
+	client, e := jobs.Inserter(api)
 	if e != nil {
 		t.Fatal(e)
 	}
-	return store.Financial{Pool: api, Publisher: jobs.Publisher{Client: client}}
+	return jobs.Publisher{Client: client}
+}
+
+// Accounts builds the sign-in store exactly as the API process does.
+func Accounts(t testing.TB, api *pgxpool.Pool) store.Accounts {
+	t.Helper()
+	return store.Accounts{Pool: api, Announce: publisher(t, api).Announce}
 }
 
 // Tenant is a fresh merchant with one member and one local token per role.

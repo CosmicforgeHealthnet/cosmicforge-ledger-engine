@@ -26,7 +26,8 @@ import (
 
 type Service struct {
 	Finance             store.Financial
-	Auth                identity.Verifier
+	Auth                identity.Verifier // checks bearer tokens; nil outside a developer's computer
+	Accounts            store.Accounts
 	Limit               ratelimit.Limiter
 	Log                 *slog.Logger
 	Metrics             *telemetry.Metrics
@@ -61,6 +62,15 @@ func (s Service) Handler() http.Handler {
 		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "public_merchant_keys"}})
 	})
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
+	mux.HandleFunc("POST /v1/auth/sign-in", s.signIn)
+	mux.HandleFunc("POST /v1/auth/sign-out", s.signOut)
+	mux.HandleFunc("GET /v1/auth/session", s.whoAmI)
+	mux.HandleFunc("POST /v1/auth/password", s.setPassword)
+	mux.HandleFunc("POST /v1/auth/forgot-password", s.forgotPassword)
+	mux.HandleFunc("GET /v1/me/notifications", s.notifications)
+	mux.HandleFunc("POST /v1/me/notifications/read", s.markRead)
+	mux.HandleFunc("GET /v1/me/notification-settings", s.settings)
+	mux.HandleFunc("POST /v1/me/notification-settings", s.changeSetting)
 	base := "/v1/merchants/{tenant}"
 	mux.Handle("GET "+base+"/intents", s.auth("read", s.list))
 	mux.Handle("POST "+base+"/intents", s.auth("create", s.create))
@@ -147,6 +157,7 @@ func (s Service) middleware(next http.Handler) http.Handler {
 				return
 			}
 			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Add("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key")
@@ -172,11 +183,11 @@ func (s Service) auth(action string, h http.HandlerFunc) http.Handler {
 			fail(w, r, 404, "not_found")
 			return
 		}
-		token, ok := bearer(w, r)
+		login, token, ok := s.credentials(w, r)
 		if !ok {
 			return
 		}
-		p, e := s.Auth.Verify(r.Context(), token, tenant)
+		p, e := login.Verify(r.Context(), token, tenant)
 		if e != nil {
 			s.identityErr(w, r, e)
 			return
@@ -231,11 +242,11 @@ func (s Service) allowed(w http.ResponseWriter, r *http.Request, key string) boo
 
 // myMerchants tells a signed-in person which merchants they can open. An empty list is a normal answer.
 func (s Service) myMerchants(w http.ResponseWriter, r *http.Request) {
-	token, ok := bearer(w, r)
+	login, token, ok := s.credentials(w, r)
 	if !ok {
 		return
 	}
-	p, out, e := s.Auth.Merchants(r.Context(), token)
+	p, out, e := login.Merchants(r.Context(), token)
 	if e != nil {
 		s.identityErr(w, r, e)
 		return

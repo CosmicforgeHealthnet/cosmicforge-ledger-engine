@@ -52,12 +52,253 @@ paths:
               schema: *id001
         '503':
           description: Unavailable
+  /v1/auth/sign-in:
+    post:
+      operationId: signIn
+      description: >-
+        Sign in with email and password. Returns email and actor, and sets the session cookie.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: {type: string}
+                password: {type: string}
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: wrong_login. The same for an unknown email
+        '429':
+          description: too_many_attempts. Five per email and fifty per address in 15 minutes
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/sign-out:
+    post:
+      operationId: signOut
+      description: >-
+        End this session. Needs the Origin header of the web app.
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: origin_required
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/session:
+    get:
+      operationId: currentSession
+      description: >-
+        Who is signed in. A session ends after 30 minutes without a request and after 12 hours in any case.
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Not signed in
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/password:
+    post:
+      operationId: setPassword
+      description: >-
+        Choose a password with a single-use code. Signs the account out everywhere.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, password]
+              properties:
+                code: {type: string}
+                password: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: code_invalid or weak_password
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/forgot-password:
+    post:
+      operationId: forgotPassword
+      description: >-
+        Email a link for choosing a new password. The answer is the same whether or not the account exists. Three per address in 15 minutes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: invalid_email
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/notifications:
+    get:
+      operationId: myNotifications
+      description: >-
+        The signed-in person's notifications, newest first, with unread counted up to 100. Does not keep the session open.
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000}
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Not signed in
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/notifications/read:
+    post:
+      operationId: markNotificationRead
+      description: >-
+        Mark one notification as read, or with all also every older one.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id]
+              properties:
+                id: {type: string, format: uuid}
+                all: {type: boolean}
+      responses:
+        '200':
+          description: Success
+        '404':
+          description: not_found
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/notification-settings:
+    get:
+      operationId: notificationSettings
+      description: >-
+        Which topics also come by email. Security messages are not listed, because they are always sent.
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: changeNotificationSetting
+      description: >-
+        Switch email on or off for one topic. Returns all settings.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [topic, email]
+              properties:
+                topic: {type: string, enum: [approvals, decisions, payments]}
+                email: {type: boolean}
+      responses:
+        '200':
+          description: Success
+        '404':
+          description: not_found
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/merchants:
+    get:
+      operationId: myMerchants
+      description: >-
+        The merchants the signed-in person belongs to, with their role.
+      security:
+      - bearerAuth: []
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Not signed in
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/intents:
     get:
       operationId: listIntents
       description: List tenant sandbox Economic Intents.
       security: &id002
       - bearerAuth: []
+      - sessionCookie: []
       parameters:
       - name: tenant
         in: path
@@ -439,10 +680,15 @@ paths:
             schema: *id005
 components:
   securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-cf_session
+      description: Set by signIn. Named cf_session on a developer's computer. Requests that change something also need Origin.
     bearerAuth:
       type: http
       scheme: bearer
-      description: OIDC access token; local short-lived seeded token only in local.
+      description: Short-lived seeded token. Works only on a developer's computer.
   schemas:
     Problem:
       type: object

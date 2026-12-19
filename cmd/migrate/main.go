@@ -106,7 +106,12 @@ func run() error {
 	// Role creation/bootstrap is infrastructure-owned. No runtime role can grant itself access.
 	_, e = lock.Exec(ctx, `GRANT USAGE ON SCHEMA cufs TO cufs_api,cufs_worker;
  GRANT SELECT ON cufs.schema_migrations,cufs.database_environment TO cufs_api,cufs_worker;
- GRANT EXECUTE ON FUNCTION cufs.membership_role(text,text,uuid),cufs.merchants_of(text,text) TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.membership_role(text,text,uuid),cufs.merchants_of(text,text),cufs.account_password(text),cufs.sign_in_failed(text),
+ cufs.open_session(uuid,text,text,text,text),cufs.session_account(text),cufs.close_session(text),cufs.password_code_email(text),cufs.set_password(text,text),
+ cufs.session_peek(text),cufs.request_password(text),cufs.my_notifications(uuid,integer,integer),cufs.my_unread(uuid),cufs.mark_read(uuid,uuid,boolean),
+ cufs.my_settings(uuid),cufs.set_setting(uuid,text,boolean) TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.notify_event(uuid,uuid),cufs.account_notice(uuid),cufs.email_password_code(uuid,text),cufs.notify_account(uuid),
+ cufs.notification_mail(uuid),cufs.finish_mail(uuid,boolean),cufs.clean_up() TO cufs_worker;
  GRANT SELECT,INSERT ON cufs.intents,cufs.idempotency,cufs.approvals,cufs.ledger_accounts,cufs.journal,cufs.audit_events,cufs.outbox,cufs.applications,cufs.customers TO cufs_api;
  GRANT UPDATE(state,updated_at) ON cufs.intents TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;

@@ -8,7 +8,7 @@ This is initial backend scaffolding plus a functional-intent **sandbox reference
 
 ### What's built in source
 - Go API, worker, migration, merchant administration and local-only seed commands.
-- Tenant-scoped membership authorisation, OIDC token introspection, local temporary credentials, restricted PostgreSQL roles and row-level policies.
+- Own accounts with password sign-in and sessions, tenant-scoped membership authorisation, local temporary credentials, restricted PostgreSQL roles and row-level policies.
 - Canonical economic intent create/read/list, idempotency, approval workflow, synthetic payment confirmation, immutable balanced paired journal, synthetic balance and truth projection.
 - Application and fictional customer-reference registers.
 - PostgreSQL transactional outbox + River worker receipt, Redis distributed per-actor limiter.
@@ -63,10 +63,10 @@ scripts/                 provisioning, integration, release scripts
 ```
 
 ## Local vs staging vs production
-All independent deployments with separate data and secrets. Only sandbox processing exists in this code. Staging and production API require HTTPS IdP introspection and TLS-verified PostgreSQL / authenticated TLS Redis. Do not use the Compose example as a production HA architecture. Read docs/RUNBOOK.md and deployments/aws/README.md before provisioning the reference AWS infrastructure. Branch protection, deployment reviewers, OIDC roles, verified base image digests, secret vault, IAM and workload configuration must be installed in the repository/cloud manually.
+All independent deployments with separate data and secrets. Only sandbox processing exists in this code. Staging and production API require TLS-verified PostgreSQL / authenticated TLS Redis. Do not use the Compose example as a production HA architecture. Read docs/RUNBOOK.md and deployments/aws/README.md before provisioning the reference AWS infrastructure. Branch protection, deployment reviewers, OIDC roles, verified base image digests, secret vault, IAM and workload configuration must be installed in the repository/cloud manually.
 
 ## Verification status
-The source compiles and passes vet, gosec, govulncheck, unit, database, API and local end-to-end tests when run locally with Docker. `make test-db` migrates as a non-superuser and exercises the real restricted database roles; without it, database tests are skipped. The GitHub workflows, AWS deployment, Terraform, a real identity provider and load behaviour have not been exercised. This is not a certified release. docs/VALIDATION.md records the original authoring environment and the outstanding acceptance gates.
+The source compiles and passes vet, gosec, govulncheck, unit, database, API and local end-to-end tests when run locally with Docker. `make test-db` migrates as a non-superuser and exercises the real restricted database roles; without it, database tests are skipped. The GitHub workflows, AWS deployment, Terraform and load behaviour have not been exercised. This is not a certified release. docs/VALIDATION.md records the original authoring environment and the outstanding acceptance gates.
 
 ## References
 docs/ARCHITECTURE.md · docs/BLUEPRINT_TRACEABILITY.csv · docs/ANGULAR_INTEGRATION.md · docs/SECURITY.md · docs/RUNBOOK.md · docs/REFERENCES.md

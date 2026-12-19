@@ -7,7 +7,7 @@
 5. make local-down retains volume. For a wholly disposable local database only, docker compose down -v deletes it and all synthetic data. Do not use on staging/production.
 
 ## Non-local
-Separate DB/Redis/vault/IdP and account; only sandbox data. See deployments/aws/README.md. Provision OIDC issuer token introspection and pre-authorized tenant/membership via controlled administrative workflow. No public signup or tenant provisioning endpoint currently. Managed identities and separate secrets. Never copy the local database, .env or local tokens.
+Separate DB/Redis/vault and account; only sandbox data. See deployments/aws/README.md. Create accounts, merchants and memberships with the merchant command (docs/VPS.md). No public signup or tenant provisioning endpoint currently. Managed identities and separate secrets. Never copy the local database, .env or local tokens.
 
 Branches: short-lived `feature/...` branches merge into `staging` by pull request. `main` holds only code that has been tested on staging: bring it up to date by merging `staging` into it, never by committing to it directly.
 

@@ -365,8 +365,8 @@ func TestEveryTenantTableForcesRowLevelSecurity(t *testing.T) {
 		t.Fatal(e)
 	}
 	open, e := pgx.CollectRows(rows, pgx.RowTo[string])
-	// Runtime roles have no access to the identity directory; see TestRuntimePrivileges.
-	if e != nil || !slices.Equal(open, []string{"local_tokens", "memberships"}) {
+	// Runtime roles have no access to these at all: see TestRuntimePrivileges and TestTheWorkerCannotMakeCodesByItself.
+	if e != nil || !slices.Equal(open, []string{"local_tokens", "memberships", "notifications"}) {
 		t.Fatalf("tables without forced row-level security: %v (%v)", open, e)
 	}
 }

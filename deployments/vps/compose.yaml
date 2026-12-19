@@ -100,7 +100,6 @@ services:
     environment:
       <<: *app-env
       DATABASE_URL: postgres://cufs_migrator:${DB_MIGRATOR_PASSWORD}@cufs-postgres:5432/cufs?sslmode=verify-full
-      OIDC_ISSUER: ${OIDC_ISSUER:?}
   cufs-api:
     <<: *app
     environment:
@@ -108,11 +107,6 @@ services:
       DATABASE_URL: postgres://cufs_api:${DB_API_PASSWORD}@cufs-postgres:5432/cufs?sslmode=verify-full
       REDIS_URL: rediss://default:${REDIS_PASSWORD}@cufs-redis:6379/0
       CORS_ORIGIN: ${CORS_ORIGIN:?}
-      OIDC_ISSUER: ${OIDC_ISSUER:?}
-      OIDC_AUDIENCE: ${OIDC_AUDIENCE:?}
-      OIDC_INTROSPECTION_URL: ${OIDC_INTROSPECTION_URL:?}
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?}
-      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -124,11 +118,17 @@ services:
     environment:
       <<: *app-env
       DATABASE_URL: postgres://cufs_worker:${DB_WORKER_PASSWORD}@cufs-postgres:5432/cufs?sslmode=verify-full
+      CORS_ORIGIN: ${CORS_ORIGIN:?}
+      EMAIL_FROM: ${EMAIL_FROM:?}
+      RESEND_API_KEY: ${RESEND_API_KEY:?}
     depends_on:
       postgres: {condition: service_healthy}
+    # The internal network has no way out; the worker needs one to reach the email provider.
+    networks: [internal, outbound]
     restart: unless-stopped
 networks:
   internal: {internal: true}
+  outbound: {}
   gateway:
     name: ${GATEWAY_NETWORK:-cosmic_network_dev}
     external: true

@@ -50,17 +50,18 @@ func run(log *slog.Logger) error {
 	if lim.Client.Ping(start).Err() != nil {
 		return errors.New("Redis unavailable")
 	}
-	jc, e := jobs.Client(p, 0)
+	jc, e := jobs.Inserter(p)
 	if e != nil {
 		return errors.New("River initialization failed")
 	}
-	d := store.Directory{Pool: p}
-	var a identity.Verifier = identity.Introspector{Directory: d, Endpoint: c.IntrospectionURL, Issuer: c.Issuer, Audience: c.Audience, ClientID: c.ClientID, Secret: c.ClientSecret, HTTP: identity.NewHTTPClient()}
+	// Signed-in people use a session cookie. Bearer tokens exist only on a developer's computer.
+	var a identity.Verifier
 	if c.LocalAuth {
-		a = identity.Local{Directory: d}
+		a = identity.Local{Directory: store.Directory{Pool: p}}
 	}
+	publisher := jobs.Publisher{Client: jc}
 	metrics := &telemetry.Metrics{}
-	service := api.Service{Finance: store.Financial{Pool: p, Publisher: jobs.Publisher{Client: jc}}, Auth: a, Limit: lim, Log: log, Metrics: metrics, Origin: c.Origin, Environment: c.Environment, Checks: []api.Check{
+	service := api.Service{Finance: store.Financial{Pool: p, Publisher: publisher}, Auth: a, Accounts: store.Accounts{Pool: p, Announce: publisher.Announce}, Limit: lim, Log: log, Metrics: metrics, Origin: c.Origin, Environment: c.Environment, Checks: []api.Check{
 		{Name: "postgres", Required: true, Run: p.Ping},
 		{Name: "redis", Required: true, Run: func(ctx context.Context) error { return lim.Client.Ping(ctx).Err() }},
 		{Name: "river", Required: true, Run: func(ctx context.Context) error { return jobs.CheckQueue(ctx, p) }},

@@ -19,6 +19,8 @@ server {
         set $cufs http://cufs-api:8080;
         proxy_pass $cufs;
         proxy_set_header Host $host;
+        # The API limits password guessing by this address. Replace what the visitor sent; never pass it on.
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_read_timeout 25s;
     }
 }
