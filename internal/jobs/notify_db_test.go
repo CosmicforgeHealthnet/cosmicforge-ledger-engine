@@ -352,7 +352,11 @@ func TestChoosingWhichEmailsToGet(t *testing.T) {
 	if len(w.list(checker)) != 1 || len(w.mail.to(checker.email)) != 0 {
 		t.Fatal("muted means no email, but still in the app")
 	}
-	if m := w.mail.to(owner.email); len(m) != 2 || m[0].Subject != "Payment confirmed" || m[1].Subject != "A refund needs your approval" {
+	// Two jobs send these, so either can be first.
+	has := func(subject string) bool {
+		return slices.ContainsFunc(w.mail.to(owner.email), func(m mail.Message) bool { return m.Subject == subject })
+	}
+	if m := w.mail.to(owner.email); len(m) != 2 || !has("Payment confirmed") || !has("A refund needs your approval") {
 		t.Fatalf("%+v", m)
 	}
 }

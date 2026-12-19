@@ -1,7 +1,7 @@
 # Angular frontend integration contract
 The web console has a demo with sample data and a connected app (`src/app/connected`) that shows only what this API returns. Context (actor, role, organisation) is server-derived. A screen whose backend does not exist says "Not connected yet".
 
-Connected screens: Overview, Transactions, Transaction details, Refunds, Transfers, Customers, Applications (without API keys), Team & access, Security & notifications.
+Connected screens: Overview, Balances, Transactions, Transaction details, Refunds, Transfers, Customers, Applications (without API keys), Team & access, Security & notifications.
 
 | Existing screen | Backend foundation | Next gate |
 |---|---|---|
@@ -11,7 +11,7 @@ Connected screens: Overview, Transactions, Transaction details, Refunds, Transfe
 | Transaction details | GET intents/{id}, truth | Evidence timeline |
 | Refunds | POST intents kind refund with payment_id, capped at the payment, checker approval | Refund execution and ledger posting |
 | Customers | GET/POST customers with search and totals | Privacy-safe verified customer identity |
-| Balances | GET balances | Full ledger projection, currency and availability |
+| Balances | GET balances: available, pending until the next working day, held; GET intents for the activity | Public holidays, settlement, a limit on transfers |
 | Settlements | None | Settlement obligations, reconciliation |
 | Transfers | POST intents kind transfer, checker approval | Beneficiary verification, reserves, dispatch |
 | Settlement accounts | None | Verified partner accounts, approval |

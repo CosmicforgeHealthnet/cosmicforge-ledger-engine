@@ -269,21 +269,3 @@ func (f Financial) FailSandbox(ctx context.Context, p identity.Principal, id str
 	})
 	return
 }
-
-type Balance struct {
-	Currency     string `json:"currency"`
-	Mode         string `json:"mode"`
-	PayableMinor string `json:"simulated_payable_minor"`
-}
-
-func (f Financial) Balance(ctx context.Context, p identity.Principal) (b Balance, e error) {
-	b = Balance{Currency: "NGN", Mode: "sandbox"}
-	if !p.Allows("read") {
-		return b, ErrForbidden
-	}
-	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select coalesce(sum(j.amount_minor),0)::text from cufs.journal j join cufs.ledger_accounts a on (a.tenant_id,a.mode,a.id)=(j.tenant_id,j.mode,j.credit_account)
-  where j.tenant_id=$1 and j.mode='sandbox' and a.code='SIM_MERCHANT_PAYABLE'`, p.TenantID).Scan(&b.PayableMinor)
-	})
-	return
-}
