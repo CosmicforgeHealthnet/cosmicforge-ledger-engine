@@ -91,6 +91,9 @@ func (c client) create(kind string) string {
 		c.want(c.do("sandbox_operator", "POST", "/intents/"+pay+"/simulate-confirm", ""), 200, "")
 		in = refundBody(pay, "2500")
 	}
+	if kind == "transfer" {
+		testdb.Fund(c.t, testdb.Migrator(c.t), c.ID, 5000)
+	}
 	r := c.do("maker", "POST", "/intents", in)
 	c.want(r, 201, "")
 	return r.Body["id"].(string)

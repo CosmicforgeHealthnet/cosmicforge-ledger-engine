@@ -15,6 +15,7 @@ import (
 	"github.com/cosmicforge-fintech/cufs/internal/jobs"
 	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -103,6 +104,31 @@ func NewTenant(t testing.TB, migrator *pgxpool.Pool) Tenant {
 		}
 	}
 	return x
+}
+
+// Fund gives a merchant a payment without a fee that was confirmed ten days ago, so its money is available.
+// Nobody is told about it.
+func Fund(t testing.TB, migrator *pgxpool.Pool, tenant string, amount int64) (payment string) {
+	t.Helper()
+	ctx := context.Background()
+	e := store.Scoped(ctx, migrator, tenant, func(tx pgx.Tx) error {
+		if _, e := tx.Exec(ctx, `insert into cufs.ledger_accounts(tenant_id,mode,code,currency,normal_side)
+   values($1,'sandbox','SIM_CLEARING','NGN','debit'),($1,'sandbox','SIM_MERCHANT_PAYABLE','NGN','credit') on conflict do nothing`, tenant); e != nil {
+			return e
+		}
+		if e := tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,kind,amount_minor,currency,reference,state,created_by,created_at,updated_at)
+   values($1,'sandbox','payment',$2,'NGN',$3,'sandbox_confirmed','fund',now()-interval '10 days',now()-interval '10 days') returning id::text`, tenant, amount, "FUND-"+Key()).Scan(&payment); e != nil {
+			return e
+		}
+		_, e := tx.Exec(ctx, `insert into cufs.journal(tenant_id,mode,intent_id,debit_account,credit_account,amount_minor,currency,evidence_type,created_at)
+   select $1,'sandbox',$2,d.id,c.id,$3,'NGN','sandbox_simulation',now()-interval '10 days' from cufs.ledger_accounts d cross join cufs.ledger_accounts c
+   where d.tenant_id=$1 and c.tenant_id=$1 and d.code='SIM_CLEARING' and c.code='SIM_MERCHANT_PAYABLE'`, tenant, payment, amount)
+		return e
+	})
+	if e != nil {
+		t.Fatal(e)
+	}
+	return payment
 }
 
 func Hash(token string) string {

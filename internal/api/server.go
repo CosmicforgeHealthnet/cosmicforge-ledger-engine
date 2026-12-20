@@ -58,7 +58,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "public_merchant_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "public_merchant_keys"}})
 	})
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
 	mux.HandleFunc("POST /v1/auth/sign-in", s.signIn)
@@ -97,6 +97,11 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("GET "+base+"/summary", s.auth("read", s.summary))
 	mux.Handle("GET "+base+"/balances", s.auth("read", s.balance))
 	mux.Handle("GET "+base+"/pricing", s.auth("read", s.pricing))
+	mux.Handle("GET "+base+"/settlements", s.auth("read", s.settlements))
+	mux.Handle("POST "+base+"/settlements/simulate-pay", s.auth("simulate", s.paySettlement))
+	mux.Handle("GET "+base+"/settlements/{id}", s.auth("read", s.settlement))
+	mux.Handle("GET "+base+"/settlements/{id}/payments", s.auth("read", s.settlementPayments))
+	mux.Handle("POST "+base+"/settlements/{id}/simulate-match", s.auth("simulate", s.matchSettlement))
 	mux.Handle("GET "+base+"/settlement-accounts", s.auth("read", s.banking))
 	mux.Handle("POST "+base+"/settlement-accounts", s.auth("create", s.addBankAccount))
 	mux.Handle("POST "+base+"/settlement-accounts/{id}/default", s.auth("create", s.requestDefault))
@@ -328,6 +333,8 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 409, "payment_not_refundable")
 	case errors.Is(e, store.ErrRefundExceedsPayment):
 		fail(w, r, 409, "refund_exceeds_payment")
+	case errors.Is(e, store.ErrNotEnoughFunds):
+		fail(w, r, 409, "not_enough_available")
 	case errors.Is(e, store.ErrForbidden):
 		fail(w, r, 403, "forbidden")
 	default:

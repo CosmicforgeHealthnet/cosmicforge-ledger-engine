@@ -28,6 +28,15 @@ type Publisher interface {
 type Financial struct {
 	Pool      *pgxpool.Pool
 	Publisher Publisher
+	// Now is the clock. Tests change it, because money becomes available only on a later day.
+	Now func() time.Time
+}
+
+func (f Financial) now() time.Time {
+	if f.Now != nil {
+		return f.Now()
+	}
+	return time.Now()
 }
 
 func Actor(p identity.Principal) string {
@@ -52,17 +61,22 @@ const (
  coalesce(intents.channel,''),coalesce(intents.reason,''),
  coalesce((select v.reason from cufs.approvals v where (v.tenant_id,v.mode,v.intent_id)=(intents.tenant_id,intents.mode,intents.id)),''),
  (select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `'approved'),(select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `'approval_pending'),
- coalesce(intents.fee_minor,0),coalesce(intents.tariff,'')`
+ coalesce(intents.fee_minor,0),coalesce(intents.tariff,''),
+ coalesce((select s.reference from cufs.settlement_payments sp join cufs.settlements s on (s.tenant_id,s.mode,s.id)=(sp.tenant_id,sp.mode,sp.settlement_id)
+  where (sp.tenant_id,sp.mode,sp.payment_id)=(intents.tenant_id,intents.mode,intents.id)),'')`
 )
 
 func scan(row pgx.Row) (financial.Intent, error) {
 	var i financial.Intent
 	var at, changed time.Time
 	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
-		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FeeMinor, &i.Tariff)
+		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FeeMinor, &i.Tariff, &i.Settlement)
 	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound
+	}
+	if i.State == "sandbox_confirmed" { // its last change
+		i.SettlesOn = AvailableOn(lagosDate(changed)).Format(time.DateOnly)
 	}
 	return i, e
 }
@@ -136,6 +150,16 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 		if in.Kind == "refund" {
 			if e = checkRefund(ctx, tx, p.TenantID, in); e != nil {
 				return e
+			}
+		}
+		if in.Kind == "transfer" {
+			if e = payoutLock(ctx, tx, p.TenantID); e != nil {
+				return e
+			}
+			if _, available, e := balance(ctx, tx, p.TenantID, f.now()); e != nil {
+				return e
+			} else if in.AmountMinor > available {
+				return ErrNotEnoughFunds
 			}
 		}
 		out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason)

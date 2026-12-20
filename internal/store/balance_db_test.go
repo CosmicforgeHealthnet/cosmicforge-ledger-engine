@@ -57,13 +57,13 @@ func TestBalanceAddsUp(t *testing.T) {
 		t.Fatal(e)
 	}
 	transfer := x.create("transfer")
-	if b := check(later, "2462", "-1038", "0", "3500"); b.PendingTransfers != 1 {
+	if b := check(later, "7462", "3962", "0", "3500"); b.PendingTransfers != 1 {
 		t.Fatalf("%+v", b)
 	}
 	if _, e = x.f.Decide(ctx, x.As("checker"), transfer.ID, "rejected", "no"); e != nil {
 		t.Fatal(e)
 	}
-	if b := check(later, "2462", "1462", "0", "1000"); b.PendingTransfers != 0 {
+	if b := check(later, "7462", "6462", "0", "1000"); b.PendingTransfers != 0 {
 		t.Fatalf("%+v", b)
 	}
 }

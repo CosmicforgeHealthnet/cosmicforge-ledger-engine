@@ -3,6 +3,8 @@ package jobs_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/cosmicforge-fintech/cufs/internal/testdb"
 )
 
 func TestBankAccountNotifications(t *testing.T) {
@@ -67,6 +69,40 @@ func TestBankAccountNotifications(t *testing.T) {
 		}
 	}
 	if len(w.list(auditor)) != 0 || strings.Contains(w.log.String(), "job failed") {
+		t.Fatal(w.log)
+	}
+}
+
+func TestSettlementNotifications(t *testing.T) {
+	w := newWorld(t)
+	owner, second, maker := w.member("owner"), w.member("owner"), w.member("maker")
+	testdb.Fund(t, w.admin, w.shop, 125050)
+	asked, e := w.finance.AddBankAccount(w.ctx, w.as(owner, "owner"), "Example Bank", "Ada Ltd", "4821")
+	if e == nil {
+		_, e = w.finance.DecideBank(w.ctx, w.as(owner, "owner"), asked.ID, "approved", "ok")
+	}
+	if e != nil {
+		t.Fatal(e)
+	}
+	paid, e := w.finance.PaySettlement(w.ctx, w.as(owner, "owner"), "125050")
+	if e == nil {
+		_, e = w.finance.MatchSettlement(w.ctx, w.as(owner, "owner"), paid.ID)
+	}
+	if e != nil {
+		t.Fatal(e)
+	}
+	w.run()
+	w.settled()
+	n := w.topic(second, "payments")
+	if len(n) != 1 || n[0].Title != "Settlement paid" || n[0].Link != "/finance/settlements?record="+paid.ID+"&shop="+w.shop || !strings.HasPrefix(n[0].Body, "₦1,250.50 was paid out to Example Bank ···· 4821 for ") {
+		t.Fatalf("%+v", n)
+	}
+	for _, p := range []person{owner, maker} {
+		if n := w.topic(p, "payments"); len(n) != 0 {
+			t.Fatalf("%+v", n)
+		}
+	}
+	if strings.Contains(w.log.String(), "job failed") {
 		t.Fatal(w.log)
 	}
 }

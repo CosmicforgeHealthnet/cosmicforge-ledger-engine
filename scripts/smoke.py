@@ -61,6 +61,11 @@ assert over["code"]=="refund_exceeds_payment"
 req("POST",p+"/intents/"+refund["id"]+"/approve","maker",{"reason":"test"},status=403)
 assert req("POST",p+"/intents/"+refund["id"]+"/approve","checker",{"reason":"synthetic approval"})["state"]=="approved"
 req("POST",p+"/intents/"+refund["id"]+"/simulate-confirm","sandbox_operator",status=409)
+early=req("POST",p+"/intents","maker",{"kind":"transfer","currency":"NGN","amount_minor":100_000_000_000,"reference":"TRF-"+uuid.uuid4().hex},uuid.uuid4().hex,status=409)
+assert early["code"]=="not_enough_available"
+batches=req("GET",p+"/settlements","owner")["items"]
+assert batches and batches[0]["state"]=="draft" and req("GET",p+"/settlements/"+batches[0]["id"]+"/payments","owner")["total"]>=1
+req("POST",p+"/settlements/simulate-pay","maker",{"amount_minor":"1"},status=403)
 req("POST",p+"/applications","developer",{"value":"Synthetic application "+uuid.uuid4().hex},status=201)
 req("POST",p+"/customers","owner",{"value":"SYN-"+uuid.uuid4().hex},status=201)
 assert int(req("GET",p+"/balances","owner")["simulated_payable_minor"])==balance

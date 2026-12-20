@@ -114,4 +114,7 @@ type Intent struct {
 	// FeeMinor is what CosmicForge Pay takes, by the price list named in Tariff. No tariff: confirmed before there were fees.
 	FeeMinor int64  `json:"fee_minor,omitempty"`
 	Tariff   string `json:"tariff,omitempty"`
+	// SettlesOn is the day on which a confirmed payment is due to be paid out, and Settlement the batch that did.
+	SettlesOn  string `json:"settles_on,omitempty"`
+	Settlement string `json:"settlement,omitempty"`
 }

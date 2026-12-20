@@ -128,6 +128,9 @@ func (w *world) create(p person, role, kind string) financial.Intent {
 		in.PaymentID = w.create(p, role, "payment").ID
 		w.confirm(in.PaymentID)
 	}
+	if kind == "transfer" {
+		testdb.Fund(w.t, w.admin, w.shop, 2*in.AmountMinor)
+	}
 	x, _, e := w.finance.Create(w.ctx, w.as(p, role), in, testdb.Key())
 	if e != nil {
 		w.t.Fatal(e)

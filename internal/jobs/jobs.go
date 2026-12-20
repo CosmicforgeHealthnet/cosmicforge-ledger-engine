@@ -50,8 +50,11 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 		}
 		// Notifications and their emails are queued together with the receipt: all of them or none.
 		notify := "select notification::text from cufs.notify_event($1,$2) where send"
-		if strings.HasPrefix(ev.Type, "bank.") {
+		switch about, _, _ := strings.Cut(ev.Type, "."); about {
+		case "bank":
 			notify = "select notification::text from cufs.notify_bank($1,$2) where send"
+		case "settlement":
+			notify = "select notification::text from cufs.notify_settlement($1,$2) where send"
 		}
 		return sendAll(ctx, tx, w.Queue, notify, ev.TenantID, ev.ID)
 	})

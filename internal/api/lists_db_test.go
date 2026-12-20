@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cosmicforge-fintech/cufs/internal/testdb"
 )
 
 func (c client) made(role, path, body string) map[string]any {
@@ -69,14 +71,15 @@ func TestRecordsAreFilteredAndAddedUp(t *testing.T) {
 	refund("REF-WAIT", a, 100)
 	c.made("checker", "/intents/"+part+"/approve", `{"reason":"Checked"}`)
 	c.made("checker", "/intents/"+full+"/reject", `{"reason":"No"}`)
+	testdb.Fund(t, testdb.Migrator(t), c.ID, 60100)
 	c.made("maker", "/intents", `{"kind":"transfer","amount_minor":100,"currency":"NGN","reference":"TRF-1","reason":"Rent"}`)
 
 	today, tomorrow := time.Now().UTC().Add(time.Hour).Format(time.DateOnly), time.Now().UTC().Add(25*time.Hour).Format(time.DateOnly)
 	for query, want := range map[string]string{
-		"kind=payment": "ORD-A ORD-B ORD-F ORD-P", "state=sandbox_failed": "ORD-F", "kind=payment&channel=card": "ORD-A ORD-F",
+		"kind=payment&from=" + today: "ORD-A ORD-B ORD-F ORD-P", "state=sandbox_failed": "ORD-F", "kind=payment&channel=card": "ORD-A ORD-F",
 		"application=" + store: "ORD-A REF-PART REF-WAIT", "customer=" + ada: "ORD-A ORD-B", "kind=payment&q=cust-018": "ORD-A ORD-B",
 		"q=ord-p": "ORD-P", "q=PAY-" + strings.ToUpper(b[:8]): "ORD-B REF-FULL", "q=" + url.QueryEscape("%"): "", "q=" + url.QueryEscape("' or 1=1 --"): "",
-		"kind=payment&min=50000": "ORD-A ORD-B", "kind=payment&max=49999": "ORD-F ORD-P", "size=full": "REF-FULL", "size=partial": "REF-PART REF-WAIT",
+		"kind=payment&min=50000&from=" + today: "ORD-A ORD-B", "kind=payment&max=49999": "ORD-F ORD-P", "size=full": "REF-FULL", "size=partial": "REF-PART REF-WAIT",
 		"kind=transfer&from=" + today + "&to=" + today: "TRF-1", "from=" + tomorrow: "", "to=2020-01-01": "",
 	} {
 		if got := strings.Join(c.found(query), " "); got != want {
@@ -84,7 +87,7 @@ func TestRecordsAreFilteredAndAddedUp(t *testing.T) {
 		}
 	}
 	// A later page still knows the total.
-	if r := c.do("owner", "GET", "/intents?kind=payment&limit=3&offset=3", ""); len(r.Body["items"].([]any)) != 1 || r.Body["total"] != 4.0 {
+	if r := c.do("owner", "GET", "/intents?kind=payment&limit=3&offset=3&from="+today, ""); len(r.Body["items"].([]any)) != 1 || r.Body["total"] != 4.0 {
 		t.Fatal(r.Body)
 	}
 	for _, query := range []string{"kind=x", "state=x", "channel=cash", "application=x", "customer=x", "size=x", "from=2026-13-01", "to=x", "min=0", "max=x", "x=1", "q=a&q=b", "q=" + strings.Repeat("a", 101), "q=%00", "q=%ff"} {

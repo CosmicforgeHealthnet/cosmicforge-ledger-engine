@@ -342,6 +342,7 @@ func TestMoneyNeedsARecentCode(t *testing.T) {
 	s.want(s.send("POST", path, body("payment"), "Idempotency-Key", testdb.Key()), 201, "") // asks nobody's money back
 	banks, id := "/v1/merchants/"+shop.ID+"/settlement-accounts", "/00000000-0000-4000-8000-000000000000"
 	s.want(s.send("POST", banks, bankBody()), 403, "second_step_required")
+	s.want(s.send("POST", "/v1/merchants/"+shop.ID+"/settlements/simulate-pay", `{"amount_minor":"1"}`), 403, "second_step_required")
 	s.want(s.send("POST", banks+id+"/default", "{}"), 403, "second_step_required")
 	s.want(s.send("POST", banks+"/requests"+id+"/approve", `{"reason":"ok"}`), 403, "second_step_required")
 	s.want(s.send("POST", banks+"/requests"+id+"/reject", `{"reason":"ok"}`), 403, "second_step_required")
@@ -349,6 +350,7 @@ func TestMoneyNeedsARecentCode(t *testing.T) {
 	s.want(s.send("POST", path, body("transfer"), "Idempotency-Key", key), 403, "second_step_required")
 	s.want(s.send("POST", path, refundBody(shop.ID, "100"), "Idempotency-Key", testdb.Key()), 403, "second_step_required")
 	s.stepUp()
+	testdb.Fund(t, s.admin, shop.ID, 2500)
 	made := s.send("POST", path, body("transfer"), "Idempotency-Key", key) // the refused try did not use up the key
 	s.want(made, 201, "")
 

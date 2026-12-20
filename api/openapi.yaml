@@ -1236,6 +1236,162 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlements:
+    get:
+      operationId: listSettlements
+      description: >-
+        Settlement batches. Open ones (draft, ready) are worked out on every request and come first; their id is the day they are due.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      - name: q
+        in: query
+        schema: {type: string, maxLength: 100}
+      - name: status
+        in: query
+        schema: {type: string, enum: [draft, ready, paid, reconciled]}
+      - name: from
+        in: query
+        schema: {type: string, format: date}
+      - name: to
+        in: query
+        schema: {type: string, format: date}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Settlement'}}, total: {type: integer}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlements/simulate-pay:
+    post:
+      operationId: paySettlement
+      description: >-
+        Pretends that the ready batch was paid to the default bank account. Owner or sandbox_operator with a recent second step. amount_minor is what the person saw. Errors - nothing_to_settle, no_bank_account, settlement_changed.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [amount_minor], properties: {amount_minor: {type: string}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Settlement'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlements/{id}:
+    get:
+      operationId: getSettlement
+      description: >-
+        One paid batch.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Settlement'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlements/{id}/payments:
+    get:
+      operationId: listSettlementPayments
+      description: >-
+        The payments of a batch, as in the list of intents. Also accepts the due day of an open batch.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlements/{id}/simulate-match:
+    post:
+      operationId: matchSettlement
+      description: >-
+        Pretends that the payout was found on the bank statement. Owner or sandbox_operator.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Settlement'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/settlement-accounts:
     get:
       operationId: getSettlementAccounts
@@ -1647,3 +1803,22 @@ components:
           description: Open ones first, then the newest. At most 50.
           items:
             $ref: '#/components/schemas/BankRequest'
+    Settlement:
+      type: object
+      description: amount = gross - fees - refunds - transfers + earlier
+      properties:
+        id: {type: string, description: UUID of a paid batch, or the due day of an open one}
+        reference: {type: string}
+        state: {type: string, enum: [draft, ready, paid, reconciled]}
+        due: {type: string, format: date}
+        gross_minor: {type: string}
+        fees_minor: {type: string}
+        refunds_minor: {type: string, description: Held for open refunds}
+        transfers_minor: {type: string, description: Held for open transfers}
+        earlier_minor: {type: string, description: Left from before}
+        amount_minor: {type: string}
+        payments: {type: integer}
+        bank: {type: string, description: Empty without an approved account}
+        last4: {type: string}
+        paid_at: {type: [string, 'null'], format: date-time}
+        matched_at: {type: [string, 'null'], format: date-time}

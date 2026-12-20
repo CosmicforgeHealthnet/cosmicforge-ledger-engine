@@ -48,6 +48,9 @@ func (x fixture) create(kind string) financial.Intent {
 		}
 		return out
 	}
+	if kind == "transfer" {
+		testdb.Fund(x.t, x.migrator, x.ID, 5000)
+	}
 	out, _, e := x.f.Create(ctx, x.As("maker"), intent(kind), testdb.Key())
 	if e != nil {
 		x.t.Fatal(e)
@@ -253,7 +256,7 @@ func TestOnlyPaymentsCanBeConfirmed(t *testing.T) {
 		_, e = x.f.ConfirmSandbox(ctx, x.As("sandbox_operator"), i.ID)
 		wantErr(t, e, store.ErrConflict)
 	}
-	x.wantCounts(map[string]int{"journal": 2}) // only the payment being refunded, and its fee
+	x.wantCounts(map[string]int{"journal": 3}) // only the payment being refunded, its fee, and the money for the transfer
 }
 func TestDecide(t *testing.T) {
 	x := setup(t)

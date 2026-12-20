@@ -93,6 +93,7 @@ func TestInviteSomebodyNew(t *testing.T) {
 	x.want(x.send("GET", shop+"/intents", ""), 200, "")
 
 	// A second person can now approve what the owner asks for.
+	testdb.Fund(t, s.admin, in.Body["merchant_id"].(string), 5000)
 	made := s.send("POST", shop+"/intents", body("transfer"), "Idempotency-Key", testdb.Key())
 	s.want(made, 201, "")
 	path := shop + "/intents/" + made.Body["id"].(string) + "/approve"
