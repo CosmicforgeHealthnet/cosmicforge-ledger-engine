@@ -55,6 +55,8 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 			notify = "select notification::text from cufs.notify_bank($1,$2) where send"
 		case "settlement":
 			notify = "select notification::text from cufs.notify_settlement($1,$2) where send"
+		case "dispute":
+			notify = "select notification::text from cufs.notify_dispute($1,$2) where send"
 		}
 		return sendAll(ctx, tx, w.Queue, notify, ev.TenantID, ev.ID)
 	})

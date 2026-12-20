@@ -343,6 +343,7 @@ func TestMoneyNeedsARecentCode(t *testing.T) {
 	banks, id := "/v1/merchants/"+shop.ID+"/settlement-accounts", "/00000000-0000-4000-8000-000000000000"
 	s.want(s.send("POST", banks, bankBody()), 403, "second_step_required")
 	s.want(s.send("POST", "/v1/merchants/"+shop.ID+"/settlements/simulate-pay", `{"amount_minor":"1"}`), 403, "second_step_required")
+	s.want(s.send("POST", "/v1/merchants/"+shop.ID+"/disputes"+id+"/accept", "{}"), 403, "second_step_required")
 	s.want(s.send("POST", banks+id+"/default", "{}"), 403, "second_step_required")
 	s.want(s.send("POST", banks+"/requests"+id+"/approve", `{"reason":"ok"}`), 403, "second_step_required")
 	s.want(s.send("POST", banks+"/requests"+id+"/reject", `{"reason":"ok"}`), 403, "second_step_required")

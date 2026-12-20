@@ -1392,6 +1392,260 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes:
+    get:
+      operationId: listDisputes
+      description: >-
+        Disputes, open ones first. from and to are about the deadline.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 10000, default: 0}}
+      - {name: q, in: query, schema: {type: string, maxLength: 100}}
+      - {name: stage, in: query, schema: {type: string, enum: [evidence_required, submitted, under_review, won, lost, withdrawn]}}
+      - {name: from, in: query, schema: {type: string, format: date}}
+      - {name: to, in: query, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Dispute'}}, total: {type: integer}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/simulate-open:
+    post:
+      operationId: openDispute
+      description: >-
+        Pretends that a customer's bank disputes a confirmed payment. Owner or sandbox_operator. Errors - payment_not_disputable, already_disputed, dispute_exceeds_payment.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [payment_id, amount_minor, reason], properties: {payment_id: {type: string, format: uuid}, amount_minor: {type: integer, minimum: 1}, reason: {type: string, enum: [not_received, not_as_described, duplicate, not_recognised]}}}
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/{id}:
+    get:
+      operationId: getDispute
+      description: >-
+        One dispute.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/{id}/statement:
+    post:
+      operationId: writeDisputeStatement
+      description: >-
+        Keeps the shop's own words as a draft. Owner or maker. Errors - dispute_moved, deadline_passed.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [statement], properties: {statement: {type: string, minLength: 1, maxLength: 2000}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/{id}/files/{kind}:
+    get:
+      operationId: getEvidence
+      description: >-
+        The file, always as a download.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: kind, in: path, required: true, schema: {type: string, enum: [order, delivery, correspondence]}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/pdf: {schema: {type: string, format: binary}}
+            image/png: {schema: {type: string, format: binary}}
+            image/jpeg: {schema: {type: string, format: binary}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: addEvidence
+      description: >-
+        Keeps a file of up to 1,000,000 bytes instead of an earlier one of this kind. The body is the file itself. Owner or maker. Errors - invalid_file, file_too_large, dispute_moved, deadline_passed.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: kind, in: path, required: true, schema: {type: string, enum: [order, delivery, correspondence]}}
+      - {name: name, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 100}}
+      requestBody:
+        required: true
+        content:
+          application/pdf: {schema: {type: string, format: binary}}
+          image/png: {schema: {type: string, format: binary}}
+          image/jpeg: {schema: {type: string, format: binary}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/{id}/submit:
+    post:
+      operationId: submitDispute
+      description: >-
+        Gives the evidence to the bank; it cannot be changed after that. Owner or maker. Errors - no_evidence, dispute_moved, deadline_passed.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/{id}/accept:
+    post:
+      operationId: acceptDispute
+      description: >-
+        Gives the customer their money back without contest. Owner or checker with a recent second step. Error - dispute_moved.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/{id}/simulate-outcome:
+    post:
+      operationId: decideDispute
+      description: >-
+        Pretends that the bank looks at the dispute or decides it. Owner or sandbox_operator. Error - dispute_moved.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [outcome], properties: {outcome: {type: string, enum: [under_review, won, lost, withdrawn]}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/settlement-accounts:
     get:
       operationId: getSettlementAccounts
@@ -1805,7 +2059,7 @@ components:
             $ref: '#/components/schemas/BankRequest'
     Settlement:
       type: object
-      description: amount = gross - fees - refunds - transfers + earlier
+      description: amount = gross - fees - refunds - transfers - disputes + earlier
       properties:
         id: {type: string, description: UUID of a paid batch, or the due day of an open one}
         reference: {type: string}
@@ -1815,10 +2069,29 @@ components:
         fees_minor: {type: string}
         refunds_minor: {type: string, description: Held for open refunds}
         transfers_minor: {type: string, description: Held for open transfers}
-        earlier_minor: {type: string, description: Left from before}
+        disputes_minor: {type: string, description: Held for open disputes}
+        earlier_minor: {type: string, description: Left from before. Below zero after a lost dispute or a shortfall}
         amount_minor: {type: string}
         payments: {type: integer}
         bank: {type: string, description: Empty without an approved account}
         last4: {type: string}
         paid_at: {type: [string, 'null'], format: date-time}
         matched_at: {type: [string, 'null'], format: date-time}
+    Dispute:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        payment_id: {type: string, format: uuid}
+        payment_reference: {type: string}
+        amount_minor: {type: string}
+        reason: {type: string, enum: [not_received, not_as_described, duplicate, not_recognised]}
+        state: {type: string, enum: [evidence_required, submitted, under_review, won, lost, withdrawn]}
+        respond_by: {type: string, format: date}
+        statement: {type: string}
+        accepted: {type: boolean, description: Lost because the shop did not contest it}
+        opened_at: {type: string, format: date-time}
+        submitted_at: {type: [string, 'null'], format: date-time}
+        closed_at: {type: [string, 'null'], format: date-time}
+        files:
+          type: array
+          items: {type: object, properties: {kind: {type: string}, name: {type: string}, type: {type: string}, size: {type: integer}, uploaded_at: {type: string, format: date-time}}}

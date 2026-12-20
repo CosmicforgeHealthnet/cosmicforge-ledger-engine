@@ -1,7 +1,7 @@
 # Angular frontend integration contract
 The web console has a demo with sample data and a connected app (`src/app/connected`) that shows only what this API returns. Context (actor, role, organisation) is server-derived. A screen whose backend does not exist says "Not connected yet".
 
-Connected screens: Overview, Balances, Settlements, Settlement accounts, Pricing & policy, Transactions, Transaction details, Refunds, Transfers, Customers, Applications (without API keys), Team & access, Security & notifications.
+Connected screens: Overview, Balances, Settlements, Settlement accounts, Disputes, Pricing & policy, Transactions, Transaction details, Refunds, Transfers, Customers, Applications (without API keys), Team & access, Security & notifications.
 
 | Existing screen | Backend foundation | Next gate |
 |---|---|---|
@@ -15,7 +15,7 @@ Connected screens: Overview, Balances, Settlements, Settlement accounts, Pricing
 | Settlements | GET settlements and their payments; simulate-pay and simulate-match | Real payouts and bank statements, smallest payout, automatic payout |
 | Transfers | POST intents kind transfer, checker approval | Beneficiary verification, reserves, dispatch |
 | Settlement accounts | GET/POST settlement-accounts, request a default, approve or reject | Ownership check with the bank, cooling-off period |
-| Disputes | None | Cases, evidence, deadlines |
+| Disputes | GET disputes, files and statement, submit, accept; simulate-open and simulate-outcome | Cases and deadlines from a real bank, deadline reminders, file storage outside the database, virus scan |
 | Reports | None | Async jobs and authorisation |
 | Support | None | Cases and messages |
 | Applications/API keys | GET/POST applications with totals | Scoped credentials, rotate/revoke |

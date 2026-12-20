@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/cosmicforge-fintech/cufs/internal/testdb"
 )
 
@@ -103,6 +104,60 @@ func TestSettlementNotifications(t *testing.T) {
 		}
 	}
 	if strings.Contains(w.log.String(), "job failed") {
+		t.Fatal(w.log)
+	}
+}
+
+func TestDisputeNotifications(t *testing.T) {
+	w := newWorld(t)
+	owner, second, maker, checker := w.member("owner"), w.member("owner"), w.member("maker"), w.member("checker")
+	open := func() store.Dispute {
+		d, e := w.finance.OpenDispute(w.ctx, w.as(owner, "owner"), store.NewDispute{PaymentID: testdb.Fund(t, w.admin, w.shop, 125050), Amount: 125050, Reason: "duplicate"})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return d
+	}
+	first := open()
+	w.run()
+	w.settled()
+	for _, p := range []person{owner, second, maker} { // also the owner who played the bank
+		n := w.topic(p, "disputes")
+		if len(n) != 1 || n[0].Title != "A customer disputes a payment" || n[0].Link != "/disputes?record="+first.ID+"&shop="+w.shop || !strings.HasPrefix(n[0].Body, "A customer wants ₦1,250.50 back from ") {
+			t.Fatalf("%+v", n)
+		}
+		if m := w.mail.to(p.email); len(m) != 1 || m[0].Amount != "₦1,250.50" || m[0].Button != "Answer dispute" || m[0].Tone != "waiting" {
+			t.Fatalf("%+v", m)
+		}
+	}
+	if _, e := w.finance.AcceptDispute(w.ctx, w.as(second, "owner"), first.ID); e != nil {
+		t.Fatal(e)
+	}
+	w.settled()
+	if n := w.topic(owner, "disputes"); n[0].Title != "A dispute was accepted" {
+		t.Fatalf("%+v", n)
+	}
+	if n := w.topic(second, "disputes"); len(n) != 1 {
+		t.Fatalf("%+v", n)
+	}
+	for outcome, title := range map[string]string{"won": "You won a dispute", "lost": "You lost a dispute", "withdrawn": "A dispute was withdrawn"} {
+		d := open()
+		_, e := w.finance.WriteStatement(w.ctx, w.as(maker, "maker"), d.ID, "Delivered")
+		if e == nil {
+			_, e = w.finance.SubmitDispute(w.ctx, w.as(maker, "maker"), d.ID)
+		}
+		if e == nil {
+			_, e = w.finance.DecideDispute(w.ctx, w.as(owner, "owner"), d.ID, outcome)
+		}
+		if e != nil {
+			t.Fatal(e)
+		}
+		w.settled()
+		if n := w.topic(maker, "disputes"); n[0].Title != title {
+			t.Fatalf("%+v", n)
+		}
+	}
+	if len(w.list(checker)) != 0 || strings.Contains(w.log.String(), "job failed") {
 		t.Fatal(w.log)
 	}
 }

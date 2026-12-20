@@ -120,7 +120,7 @@ func run() error {
  GRANT EXECUTE ON FUNCTION cufs.notify_event(uuid,uuid),cufs.account_notice(uuid),cufs.email_password_code(uuid,text),cufs.notify_account(uuid),
  cufs.notification_mail(uuid),cufs.finish_mail(uuid,boolean),cufs.clean_up(),
  cufs.sign_up_notice(uuid),cufs.email_sign_up_code(uuid,text),cufs.challenge_mail(uuid),
- cufs.invitation_notice(uuid),cufs.email_invitation_code(uuid,text),cufs.notify_team(uuid),cufs.notify_bank(uuid,uuid),cufs.notify_settlement(uuid,uuid) TO cufs_worker;
+ cufs.invitation_notice(uuid),cufs.email_invitation_code(uuid,text),cufs.notify_team(uuid),cufs.notify_bank(uuid,uuid),cufs.notify_settlement(uuid,uuid),cufs.notify_dispute(uuid,uuid) TO cufs_worker;
  GRANT SELECT,INSERT ON cufs.intents,cufs.idempotency,cufs.approvals,cufs.ledger_accounts,cufs.journal,cufs.audit_events,cufs.outbox,cufs.applications,cufs.customers TO cufs_api;
  GRANT UPDATE(state,updated_at,fee_minor,tariff) ON cufs.intents TO cufs_api;
  GRANT SELECT ON cufs.tariffs TO cufs_api;
@@ -129,6 +129,9 @@ func run() error {
  GRANT UPDATE(state,checker,by_owner,reason,decided_at) ON cufs.bank_requests TO cufs_api;
  GRANT SELECT,INSERT ON cufs.settlements,cufs.settlement_payments TO cufs_api;
  GRANT UPDATE(state,matched_by,matched_at) ON cufs.settlements TO cufs_api;
+ GRANT SELECT,INSERT ON cufs.disputes,cufs.dispute_files TO cufs_api;
+ GRANT UPDATE(state,statement,submitted_by,submitted_at,accepted_by,closed_at) ON cufs.disputes TO cufs_api;
+ GRANT UPDATE(name,type,content,uploaded_by,uploaded_at) ON cufs.dispute_files TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

@@ -53,6 +53,7 @@ type Intent = financial.Intent
 
 const (
 	ofPayment = "from cufs.intents r where r.tenant_id=intents.tenant_id and r.mode=intents.mode and r.payment_id=intents.id and intents.kind='payment' and r.state="
+	ofDispute = "from cufs.disputes ds where (ds.tenant_id,ds.mode,ds.payment_id)=(intents.tenant_id,intents.mode,intents.id)"
 	columns   = `intents.id::text,intents.kind,intents.amount_minor,intents.currency,intents.reference,intents.state,intents.created_by,intents.created_at,intents.mode,
  coalesce(intents.payment_id::text,''),intents.updated_at,
  coalesce((select p.amount_minor from cufs.intents p where (p.tenant_id,p.mode,p.id)=(intents.tenant_id,intents.mode,intents.payment_id)),0),
@@ -63,14 +64,16 @@ const (
  (select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `'approved'),(select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `'approval_pending'),
  coalesce(intents.fee_minor,0),coalesce(intents.tariff,''),
  coalesce((select s.reference from cufs.settlement_payments sp join cufs.settlements s on (s.tenant_id,s.mode,s.id)=(sp.tenant_id,sp.mode,sp.settlement_id)
-  where (sp.tenant_id,sp.mode,sp.payment_id)=(intents.tenant_id,intents.mode,intents.id)),'')`
+  where (sp.tenant_id,sp.mode,sp.payment_id)=(intents.tenant_id,intents.mode,intents.id)),''),
+ coalesce((select ds.id::text ` + ofDispute + `),''),coalesce((select ds.state ` + ofDispute + `),''),coalesce((select ds.amount_minor ` + ofDispute + ` and ds.state not in ('won','withdrawn')),0)`
 )
 
 func scan(row pgx.Row) (financial.Intent, error) {
 	var i financial.Intent
 	var at, changed time.Time
 	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
-		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FeeMinor, &i.Tariff, &i.Settlement)
+		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FeeMinor, &i.Tariff, &i.Settlement,
+		&i.DisputeID, &i.DisputeState, &i.DisputedMinor)
 	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound
@@ -89,7 +92,7 @@ func get(ctx context.Context, tx pgx.Tx, tenant, id string, lock bool) (financia
 }
 
 // checkRefund requires a confirmed payment with enough left to refund. Pending and approved
-// refunds both count. The row lock makes concurrent refunds of one payment take turns, and the
+// refunds both count, and so does a dispute. The row lock makes concurrent refunds of one payment take turns, and the
 // sum must stay a separate statement so that it sees refunds committed while waiting.
 func checkRefund(ctx context.Context, tx pgx.Tx, tenant string, in financial.CreateIntent) error {
 	pay, e := get(ctx, tx, tenant, in.PaymentID, true)
@@ -102,15 +105,18 @@ func checkRefund(ctx context.Context, tx pgx.Tx, tenant string, in financial.Cre
 	if pay.Kind != "payment" || pay.State != "sandbox_confirmed" || pay.Currency != in.Currency {
 		return ErrPaymentNotRefundable
 	}
-	var reserved int64
-	if e = tx.QueryRow(ctx, `select coalesce(sum(amount_minor),0)::bigint from cufs.intents
-    where tenant_id=$1 and mode='sandbox' and payment_id=$2 and state in ('approval_pending','approved')`, tenant, in.PaymentID).Scan(&reserved); e != nil {
-		return e
+	used, e := reserved(ctx, tx, tenant, in.PaymentID)
+	if e == nil && in.AmountMinor > pay.AmountMinor-used {
+		e = ErrRefundExceedsPayment
 	}
-	if in.AmountMinor > pay.AmountMinor-reserved {
-		return ErrRefundExceedsPayment
-	}
-	return nil
+	return e
+}
+
+// reserved is what refunds and a dispute already take of a payment.
+func reserved(ctx context.Context, tx pgx.Tx, tenant, payment string) (n int64, e error) {
+	e = tx.QueryRow(ctx, `select ((select coalesce(sum(amount_minor),0) from cufs.intents where tenant_id=$1 and mode='sandbox' and payment_id=$2 and state in ('approval_pending','approved'))
+   +(select coalesce(sum(amount_minor),0) from cufs.disputes where tenant_id=$1 and mode='sandbox' and payment_id=$2 and state not in ('won','withdrawn')))::bigint`, tenant, payment).Scan(&n)
+	return
 }
 func (f Financial) event(ctx context.Context, tx pgx.Tx, p identity.Principal, typ, id string) error {
 	if _, e := tx.Exec(ctx, `insert into cufs.audit_events(tenant_id,mode,actor,action,aggregate_id) values($1,'sandbox',$2,$3,$4)`, p.TenantID, Actor(p), typ, id); e != nil {

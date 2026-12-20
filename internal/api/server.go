@@ -58,7 +58,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "public_merchant_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "public_merchant_keys"}})
 	})
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
 	mux.HandleFunc("POST /v1/auth/sign-in", s.signIn)
@@ -102,6 +102,15 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("GET "+base+"/settlements/{id}", s.auth("read", s.settlement))
 	mux.Handle("GET "+base+"/settlements/{id}/payments", s.auth("read", s.settlementPayments))
 	mux.Handle("POST "+base+"/settlements/{id}/simulate-match", s.auth("simulate", s.matchSettlement))
+	mux.Handle("GET "+base+"/disputes", s.auth("read", s.disputes))
+	mux.Handle("POST "+base+"/disputes/simulate-open", s.auth("simulate", s.openDispute))
+	mux.Handle("GET "+base+"/disputes/{id}", s.auth("read", s.dispute))
+	mux.Handle("POST "+base+"/disputes/{id}/statement", s.auth("create", s.disputeStatement))
+	mux.Handle("GET "+base+"/disputes/{id}/files/{kind}", s.auth("read", s.evidenceFile))
+	mux.Handle("POST "+base+"/disputes/{id}/files/{kind}", s.auth("create", s.addEvidence))
+	mux.Handle("POST "+base+"/disputes/{id}/submit", s.auth("create", s.submitDispute))
+	mux.Handle("POST "+base+"/disputes/{id}/accept", s.auth("approve", s.acceptDispute))
+	mux.Handle("POST "+base+"/disputes/{id}/simulate-outcome", s.auth("simulate", s.decideDispute))
 	mux.Handle("GET "+base+"/settlement-accounts", s.auth("read", s.banking))
 	mux.Handle("POST "+base+"/settlement-accounts", s.auth("create", s.addBankAccount))
 	mux.Handle("POST "+base+"/settlement-accounts/{id}/default", s.auth("create", s.requestDefault))
@@ -148,7 +157,11 @@ func (s Service) middleware(next http.Handler) http.Handler {
 		}
 		id := hex.EncodeToString(bytes[:])
 		r = r.WithContext(context.WithValue(r.Context(), ridKey{}, id))
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		largest := int64(64 << 10)
+		if strings.Contains(r.URL.Path, "/disputes/") { // evidence is a file
+			largest = store.MaxFile
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, largest)
 		w.Header().Set("X-Request-ID", id)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")

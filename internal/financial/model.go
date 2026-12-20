@@ -117,4 +117,8 @@ type Intent struct {
 	// SettlesOn is the day on which a confirmed payment is due to be paid out, and Settlement the batch that did.
 	SettlesOn  string `json:"settles_on,omitempty"`
 	Settlement string `json:"settlement,omitempty"`
+	// A payment can be disputed once. DisputedMinor is what an open dispute holds or a lost one took.
+	DisputeID     string `json:"dispute_id,omitempty"`
+	DisputeState  string `json:"dispute_state,omitempty"`
+	DisputedMinor int64  `json:"disputed_minor,omitempty"`
 }

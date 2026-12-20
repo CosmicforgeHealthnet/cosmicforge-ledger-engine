@@ -13,7 +13,8 @@ server {
     ssl_certificate /etc/letsencrypt/live/API_DOMAIN/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/API_DOMAIN/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
-    client_max_body_size 64k;
+    # Evidence for a dispute is a file of up to 1 MB. The API itself limits every other request to 64 KB.
+    client_max_body_size 1m;
     resolver 127.0.0.11 valid=10s;
     location / {
         set $cufs http://cufs-api:8080;
