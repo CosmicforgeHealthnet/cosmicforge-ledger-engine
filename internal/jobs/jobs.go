@@ -12,6 +12,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"log/slog"
+	"strings"
 	"time"
 )
 
@@ -48,7 +49,11 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 			return e
 		}
 		// Notifications and their emails are queued together with the receipt: all of them or none.
-		return sendAll(ctx, tx, w.Queue, "select notification::text from cufs.notify_event($1,$2) where send", ev.TenantID, ev.ID)
+		notify := "select notification::text from cufs.notify_event($1,$2) where send"
+		if strings.HasPrefix(ev.Type, "bank.") {
+			notify = "select notification::text from cufs.notify_bank($1,$2) where send"
+		}
+		return sendAll(ctx, tx, w.Queue, notify, ev.TenantID, ev.ID)
 	})
 }
 

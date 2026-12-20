@@ -1236,6 +1236,155 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlement-accounts:
+    get:
+      operationId: getSettlementAccounts
+      description: >-
+        The bank accounts that may receive settlements, the default first, and the requests to change them.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Banking'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: requestBankAccount
+      description: >-
+        Asks to add a bank account. Owner or maker, with a recent second step. Test details only. Of the number only the last four digits are kept. Errors - bank_account_exists, too_many_bank_accounts (10).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewBankAccount'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankRequest'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlement-accounts/{id}/default:
+    post:
+      operationId: requestDefaultBankAccount
+      description: >-
+        Asks to receive settlements in this approved account. Owner or maker, with a recent second step. One such request at a time (bank_request_open).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankRequest'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlement-accounts/requests/{id}/approve:
+    post:
+      operationId: approveBankRequest
+      description: >-
+        An owner or checker with a recent second step. The first approved account becomes the default. Only an owner may decide on their own request.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Decision'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankRequest'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlement-accounts/requests/{id}/reject:
+    post:
+      operationId: rejectBankRequest
+      description: >-
+        The same people as for approve.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Decision'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankRequest'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/applications:
     get:
       operationId: listApplications
@@ -1447,3 +1596,54 @@ components:
         customer_id: {type: string, format: uuid, description: Payments only}
         channel: {type: string, enum: [card, bank_transfer], description: Payments only}
         reason: {type: string, minLength: 1, maxLength: 200, description: Refunds and transfers only. No personal data.}
+    NewBankAccount:
+      type: object
+      additionalProperties: false
+      required: [bank, account_number, account_name]
+      properties:
+        bank: {type: string, minLength: 2, maxLength: 60}
+        account_number: {type: string, pattern: '^[0-9]{10}$', description: Only the last four digits are kept.}
+        account_name: {type: string, minLength: 2, maxLength: 100}
+    Decision:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
+    BankRequest:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        account_id: {type: string, format: uuid}
+        bank: {type: string}
+        last4: {type: string}
+        kind: {type: string, enum: [add, default]}
+        state: {type: string, enum: [in_review, approved, rejected]}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        decided_at: {type: [string, 'null'], format: date-time}
+        decision_reason: {type: string}
+    Banking:
+      type: object
+      properties:
+        accounts:
+          type: array
+          description: Without rejected ones.
+          items:
+            type: object
+            properties:
+              id: {type: string, format: uuid}
+              bank: {type: string}
+              account_name: {type: string}
+              last4: {type: string}
+              currency: {type: string, enum: [NGN]}
+              state: {type: string, enum: [in_review, approved]}
+              default: {type: boolean}
+              request_id: {type: string, format: uuid, description: The request that added it}
+              created_at: {type: string, format: date-time}
+              decided_at: {type: [string, 'null'], format: date-time}
+        requests:
+          type: array
+          description: Open ones first, then the newest. At most 50.
+          items:
+            $ref: '#/components/schemas/BankRequest'

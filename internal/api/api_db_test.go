@@ -120,6 +120,11 @@ func TestRolePermissions(t *testing.T) {
 		{"POST", on("refund", "/approve"), text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
 		{"POST", on("refund", "/reject"), text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
 		{"POST", on("payment", "/simulate-confirm"), text(""), 200, []string{"owner", "sandbox_operator"}},
+		{"GET", text("/settlement-accounts"), text(""), 200, testdb.Roles},
+		{"POST", text("/settlement-accounts"), bankBody, 201, []string{"owner", "maker"}},
+		{"POST", func() string { return "/settlement-accounts/" + c.approvedBank() + "/default" }, text("{}"), 201, []string{"owner", "maker"}},
+		{"POST", func() string { return "/settlement-accounts/requests/" + c.askBank() + "/approve" }, text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
+		{"POST", func() string { return "/settlement-accounts/requests/" + c.askBank() + "/reject" }, text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
 		{"POST", text("/applications"), value, 201, []string{"owner", "developer"}},
 		{"POST", text("/customers"), value, 201, []string{"owner", "developer"}},
 	} {
