@@ -51,14 +51,15 @@ const (
  coalesce(intents.customer_id::text,''),coalesce((select c.reference from cufs.customers c where (c.tenant_id,c.mode,c.id)=(intents.tenant_id,intents.mode,intents.customer_id)),''),
  coalesce(intents.channel,''),coalesce(intents.reason,''),
  coalesce((select v.reason from cufs.approvals v where (v.tenant_id,v.mode,v.intent_id)=(intents.tenant_id,intents.mode,intents.id)),''),
- (select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `'approved'),(select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `'approval_pending')`
+ (select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `'approved'),(select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `'approval_pending'),
+ coalesce(intents.fee_minor,0),coalesce(intents.tariff,'')`
 )
 
 func scan(row pgx.Row) (financial.Intent, error) {
 	var i financial.Intent
 	var at, changed time.Time
 	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
-		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor)
+		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FeeMinor, &i.Tariff)
 	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound
@@ -225,17 +226,30 @@ func (f Financial) ConfirmSandbox(ctx context.Context, p identity.Principal, id 
 			return ErrConflict
 		}
 		_, e = tx.Exec(ctx, `insert into cufs.ledger_accounts(tenant_id,mode,code,currency,normal_side)
-   values($1,'sandbox','SIM_CLEARING','NGN','debit'),($1,'sandbox','SIM_MERCHANT_PAYABLE','NGN','credit') on conflict do nothing`, p.TenantID)
+   values($1,'sandbox','SIM_CLEARING','NGN','debit'),($1,'sandbox','SIM_MERCHANT_PAYABLE','NGN','credit'),($1,'sandbox','SIM_FEE_INCOME','NGN','credit') on conflict do nothing`, p.TenantID)
 		if e != nil {
 			return e
 		}
-		_, e = tx.Exec(ctx, `insert into cufs.journal(tenant_id,mode,intent_id,debit_account,credit_account,amount_minor,currency,evidence_type)
-   select $1,'sandbox',$2,d.id,c.id,$3,'NGN','sandbox_simulation' from cufs.ledger_accounts d cross join cufs.ledger_accounts c
-   where d.tenant_id=$1 and d.mode='sandbox' and d.code='SIM_CLEARING' and c.tenant_id=$1 and c.mode='sandbox' and c.code='SIM_MERCHANT_PAYABLE'`, p.TenantID, id, i.AmountMinor)
+		prices, e := pricing(ctx, tx)
 		if e != nil {
 			return e
 		}
-		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_confirmed',updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2 returning "+columns, p.TenantID, id))
+		fee := financial.Fee(i.AmountMinor, prices.rate(i.Channel))
+		for _, x := range []struct {
+			entry, debit, credit string
+			amount               int64
+		}{{"payment", "SIM_CLEARING", "SIM_MERCHANT_PAYABLE", i.AmountMinor}, {"fee", "SIM_MERCHANT_PAYABLE", "SIM_FEE_INCOME", fee}} {
+			if x.amount == 0 {
+				continue
+			}
+			_, e = tx.Exec(ctx, `insert into cufs.journal(tenant_id,mode,intent_id,debit_account,credit_account,amount_minor,currency,evidence_type,entry)
+   select $1,'sandbox',$2,d.id,c.id,$3,'NGN','sandbox_simulation',$4 from cufs.ledger_accounts d cross join cufs.ledger_accounts c
+   where d.tenant_id=$1 and d.mode='sandbox' and d.code=$5 and c.tenant_id=$1 and c.mode='sandbox' and c.code=$6`, p.TenantID, id, x.amount, x.entry, x.debit, x.credit)
+			if e != nil {
+				return e
+			}
+		}
+		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_confirmed',updated_at=now(),fee_minor=$3,tariff=$4 where tenant_id=$1 and mode='sandbox' and id=$2 returning "+columns, p.TenantID, id, fee, prices.Version))
 		if e != nil {
 			return e
 		}

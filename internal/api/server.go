@@ -96,6 +96,7 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("POST "+base+"/intents/{id}/simulate-fail", s.auth("simulate", s.failPayment))
 	mux.Handle("GET "+base+"/summary", s.auth("read", s.summary))
 	mux.Handle("GET "+base+"/balances", s.auth("read", s.balance))
+	mux.Handle("GET "+base+"/pricing", s.auth("read", s.pricing))
 	mux.Handle("GET "+base+"/team", s.auth("team", s.team))
 	mux.Handle("POST "+base+"/team/invitations", s.auth("team", s.invite))
 	mux.Handle("POST "+base+"/team/invitations/{id}/cancel", s.auth("team", s.cancelInvitation))
@@ -432,6 +433,14 @@ func (s Service) confirm(w http.ResponseWriter, r *http.Request) {
 }
 func (s Service) balance(w http.ResponseWriter, r *http.Request) {
 	out, e := s.Finance.Balance(r.Context(), principal(r))
+	if e != nil {
+		s.respondErr(w, r, e)
+		return
+	}
+	write(w, 200, out)
+}
+func (s Service) pricing(w http.ResponseWriter, r *http.Request) {
+	out, e := s.Finance.Pricing(r.Context(), principal(r))
 	if e != nil {
 		s.respondErr(w, r, e)
 		return

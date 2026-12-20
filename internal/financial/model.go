@@ -69,6 +69,9 @@ func ValidChannel(v string) bool { return v == "card" || v == "bank_transfer" }
 func validReason(v string) bool {
 	return utf8.ValidString(v) && utf8.RuneCountInString(v) <= 200 && strings.TrimSpace(v) == v && !strings.ContainsFunc(v, unicode.IsControl)
 }
+
+// Fee is the part of an amount that a rate takes, in whole kobo. Half a kobo is rounded up.
+func Fee(amountMinor, basisPoints int64) int64 { return (amountMinor*basisPoints + 5000) / 10000 }
 func InitialState(kind string) string {
 	if kind == "payment" {
 		return "created"
@@ -108,4 +111,7 @@ type Intent struct {
 	// Approved and waiting refunds of a payment. Together they can never exceed it.
 	RefundedMinor      int64 `json:"refunded_minor,omitempty"`
 	RefundPendingMinor int64 `json:"refund_pending_minor,omitempty"`
+	// FeeMinor is what CosmicForge Pay takes, by the price list named in Tariff. No tariff: confirmed before there were fees.
+	FeeMinor int64  `json:"fee_minor,omitempty"`
+	Tariff   string `json:"tariff,omitempty"`
 }

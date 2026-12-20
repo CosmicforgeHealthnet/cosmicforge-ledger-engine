@@ -41,29 +41,29 @@ func TestBalanceAddsUp(t *testing.T) {
 	pay := x.confirmed()
 	x.create("payment") // not paid, so it counts nowhere
 	lagos := time.FixedZone("Lagos", 3600)
-	if b := check(now, "2500", "0", "2500", "0"); b.NextAmount != "2500" || b.NextDay != store.AvailableOn(time.Now().In(lagos)).Format(time.DateOnly) {
+	if b := check(now, "2462", "0", "2462", "0"); b.NextAmount != "2462" || b.NextDay != store.AvailableOn(time.Now().In(lagos)).Format(time.DateOnly) {
 		t.Fatalf("%+v", b)
 	}
 	later := now.AddDate(0, 0, 10)
-	check(later, "2500", "2500", "0", "0")
+	check(later, "2462", "2462", "0", "0")
 
 	refund, e := x.refund(pay.ID, 1000)
 	if e != nil {
 		t.Fatal(e)
 	}
-	check(later, "2500", "1500", "0", "1000")
+	check(later, "2462", "1462", "0", "1000")
 	// Approved is not sent: the money stays held.
 	if _, e = x.f.Decide(ctx, x.As("checker"), refund.ID, "approved", "ok"); e != nil {
 		t.Fatal(e)
 	}
 	transfer := x.create("transfer")
-	if b := check(later, "2500", "-1000", "0", "3500"); b.PendingTransfers != 1 {
+	if b := check(later, "2462", "-1038", "0", "3500"); b.PendingTransfers != 1 {
 		t.Fatalf("%+v", b)
 	}
 	if _, e = x.f.Decide(ctx, x.As("checker"), transfer.ID, "rejected", "no"); e != nil {
 		t.Fatal(e)
 	}
-	if b := check(later, "2500", "1500", "0", "1000"); b.PendingTransfers != 0 {
+	if b := check(later, "2462", "1462", "0", "1000"); b.PendingTransfers != 0 {
 		t.Fatalf("%+v", b)
 	}
 }

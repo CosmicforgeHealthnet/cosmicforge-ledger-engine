@@ -122,7 +122,8 @@ func run() error {
  cufs.sign_up_notice(uuid),cufs.email_sign_up_code(uuid,text),cufs.challenge_mail(uuid),
  cufs.invitation_notice(uuid),cufs.email_invitation_code(uuid,text),cufs.notify_team(uuid) TO cufs_worker;
  GRANT SELECT,INSERT ON cufs.intents,cufs.idempotency,cufs.approvals,cufs.ledger_accounts,cufs.journal,cufs.audit_events,cufs.outbox,cufs.applications,cufs.customers TO cufs_api;
- GRANT UPDATE(state,updated_at) ON cufs.intents TO cufs_api;
+ GRANT UPDATE(state,updated_at,fee_minor,tariff) ON cufs.intents TO cufs_api;
+ GRANT SELECT ON cufs.tariffs TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

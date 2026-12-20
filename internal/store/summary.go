@@ -104,6 +104,7 @@ type DayTotal struct {
 	Day     string `json:"day"`
 	Gross   string `json:"gross_minor"`
 	Refunds string `json:"refunds_minor"`
+	Fees    string `json:"fees_minor"`
 }
 
 // Summary describes the records created in a period. Amounts are text, because sums can pass what browsers count exactly.
@@ -113,6 +114,7 @@ type Summary struct {
 	Failed           int            `json:"failed"`
 	Gross            string         `json:"gross_minor"`
 	Refunds          string         `json:"refunds_minor"`
+	Fees             string         `json:"fees_minor"`
 	RefundCount      int            `json:"refund_count"`
 	PendingRefunds   int            `json:"pending_refunds"`
 	PendingTransfers int            `json:"pending_transfers"`
@@ -131,9 +133,9 @@ func (f Financial) Summary(ctx context.Context, p identity.Principal, filter Int
 	const paid, refunded = "filter (where kind='payment' and state='sandbox_confirmed')", "filter (where kind='refund' and state='approved')"
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
 		if e := tx.QueryRow(ctx, `select count(*) `+paid+`,count(*) filter (where state='created'),count(*) filter (where state='sandbox_failed'),
-   coalesce(sum(amount_minor) `+paid+`,0)::text,coalesce(sum(amount_minor) `+refunded+`,0)::text,count(*) `+refunded+`,
+   coalesce(sum(amount_minor) `+paid+`,0)::text,coalesce(sum(amount_minor) `+refunded+`,0)::text,coalesce(sum(fee_minor) `+paid+`,0)::text,count(*) `+refunded+`,
    count(*) filter (where kind='refund' and state='approval_pending'),count(*) filter (where kind='transfer' and state='approval_pending')
-   from cufs.intents where `+where, args...).Scan(&out.Confirmed, &out.Processing, &out.Failed, &out.Gross, &out.Refunds, &out.RefundCount, &out.PendingRefunds, &out.PendingTransfers); e != nil {
+   from cufs.intents where `+where, args...).Scan(&out.Confirmed, &out.Processing, &out.Failed, &out.Gross, &out.Refunds, &out.Fees, &out.RefundCount, &out.PendingRefunds, &out.PendingTransfers); e != nil {
 			return e
 		}
 		rows, e := tx.Query(ctx, `select coalesce(channel,''),sum(amount_minor)::text from cufs.intents where `+where+` and kind='payment' and state='sandbox_confirmed'
@@ -145,9 +147,9 @@ func (f Financial) Summary(ctx context.Context, p identity.Principal, filter Int
 			return e
 		}
 		// Every day of the period, also those without records.
-		rows, e = tx.Query(ctx, fmt.Sprintf(`select d::date::text,coalesce(x.gross,0)::text,coalesce(x.refunds,0)::text from generate_series($%d::date,$%d::date,interval '1 day') d
-   left join (select %s as day,sum(amount_minor) %s as gross,sum(amount_minor) %s as refunds from cufs.intents where %s group by 1) x on x.day=d::date order by d`,
-			n+1, n+2, lagosDay, paid, refunded, where), append(args, filter.From, filter.To)...)
+		rows, e = tx.Query(ctx, fmt.Sprintf(`select d::date::text,coalesce(x.gross,0)::text,coalesce(x.refunds,0)::text,coalesce(x.fees,0)::text from generate_series($%d::date,$%d::date,interval '1 day') d
+   left join (select %s as day,sum(amount_minor) %s as gross,sum(amount_minor) %s as refunds,sum(fee_minor) %s as fees from cufs.intents where %s group by 1) x on x.day=d::date order by d`,
+			n+1, n+2, lagosDay, paid, refunded, paid, where), append(args, filter.From, filter.To)...)
 		if e != nil {
 			return e
 		}

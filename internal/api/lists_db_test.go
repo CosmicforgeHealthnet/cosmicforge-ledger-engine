@@ -104,7 +104,7 @@ func TestRecordsAreFilteredAndAddedUp(t *testing.T) {
 	}
 
 	sum := c.do("auditor", "GET", "/summary?from="+today+"&to="+tomorrow, "").Body
-	for name, want := range map[string]any{"confirmed": 2.0, "processing": 1.0, "failed": 1.0, "gross_minor": "150000", "refunds_minor": "30000", "refund_count": 1.0, "pending_refunds": 1.0, "pending_transfers": 1.0} {
+	for name, want := range map[string]any{"confirmed": 2.0, "processing": 1.0, "failed": 1.0, "gross_minor": "150000", "refunds_minor": "30000", "fees_minor": "2250", "refund_count": 1.0, "pending_refunds": 1.0, "pending_transfers": 1.0} {
 		if sum[name] != want {
 			t.Errorf("%s: %v, want %v", name, sum[name], want)
 		}
@@ -112,7 +112,7 @@ func TestRecordsAreFilteredAndAddedUp(t *testing.T) {
 	if got := fmt.Sprint(sum["channels"]); got != "[map[amount_minor:100000 channel:card] map[amount_minor:50000 channel:bank_transfer]]" {
 		t.Error(got)
 	}
-	if got := fmt.Sprint(sum["days"]); got != "[map[day:"+today+" gross_minor:150000 refunds_minor:30000] map[day:"+tomorrow+" gross_minor:0 refunds_minor:0]]" {
+	if got := fmt.Sprint(sum["days"]); got != "[map[day:"+today+" fees_minor:2250 gross_minor:150000 refunds_minor:30000] map[day:"+tomorrow+" fees_minor:0 gross_minor:0 refunds_minor:0]]" {
 		t.Error(got)
 	}
 	if one := c.do("owner", "GET", "/summary?from="+today+"&to="+today+"&application="+app, "").Body; one["gross_minor"] != "50000" || one["refunds_minor"] != "0" {

@@ -14,7 +14,7 @@ import (
 type Balance struct {
 	Currency     string `json:"currency"`
 	Mode         string `json:"mode"`
-	PayableMinor string `json:"simulated_payable_minor"` // all confirmed payments
+	PayableMinor string `json:"simulated_payable_minor"` // all confirmed payments, after fees
 	Available    string `json:"available_minor"`
 	Pending      string `json:"pending_minor"` // confirmed, but usable from the next working day
 	Held         string `json:"held_minor"`    // refunds and transfers that wait for approval or are not sent yet
@@ -48,17 +48,19 @@ func (f Financial) BalanceAt(ctx context.Context, p identity.Principal, at time.
 	var total, held, pending, next int64
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
 		// Lagos has no summer time, so its date is enough to compare with. The longest wait is from Friday to Monday.
-		const paid = `from cufs.journal j join cufs.ledger_accounts a on (a.tenant_id,a.mode,a.id)=(j.tenant_id,j.mode,j.credit_account)
+		// A payment adds to what the merchant has, and its fee takes away.
+		const net = "case when a.id=j.credit_account then j.amount_minor else -j.amount_minor end"
+		const paid = `from cufs.journal j join cufs.ledger_accounts a on a.tenant_id=j.tenant_id and a.mode=j.mode and a.id in (j.credit_account,j.debit_account)
    where j.tenant_id=$1 and j.mode='sandbox' and a.code='SIM_MERCHANT_PAYABLE'`
 		var today time.Time
-		if e := tx.QueryRow(ctx, "select coalesce(sum(j.amount_minor),0)::bigint,($2::timestamptz at time zone 'Africa/Lagos')::date "+paid, p.TenantID, at).Scan(&total, &today); e != nil {
+		if e := tx.QueryRow(ctx, "select coalesce(sum("+net+"),0)::bigint,($2::timestamptz at time zone 'Africa/Lagos')::date "+paid, p.TenantID, at).Scan(&total, &today); e != nil {
 			return e
 		}
 		if e := tx.QueryRow(ctx, `select coalesce(sum(amount_minor),0)::bigint,count(*) filter (where kind='transfer' and state='approval_pending') from cufs.intents
    where tenant_id=$1 and mode='sandbox' and kind in ('refund','transfer') and state in ('approval_pending','approved')`, p.TenantID).Scan(&held, &b.PendingTransfers); e != nil {
 			return e
 		}
-		rows, e := tx.Query(ctx, "select (j.created_at at time zone 'Africa/Lagos')::date,sum(j.amount_minor)::bigint "+paid+" and j.created_at>$2::timestamptz-interval '5 days' group by 1 order by 1", p.TenantID, at)
+		rows, e := tx.Query(ctx, "select (j.created_at at time zone 'Africa/Lagos')::date,sum("+net+")::bigint "+paid+" and j.created_at>$2::timestamptz-interval '5 days' group by 1 order by 1", p.TenantID, at)
 		if e != nil {
 			return e
 		}

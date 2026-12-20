@@ -31,8 +31,8 @@ func TestPartialRefundsAreCappedAtThePayment(t *testing.T) {
 	if _, e = x.refund(pay.ID, 1500); e != nil {
 		t.Fatal(e)
 	}
-	x.wantBalance("2500") // approval moves no money
-	x.wantCounts(map[string]int{"journal": 1})
+	x.wantBalance("2462") // the payment less its fee: approval moves no money
+	x.wantCounts(map[string]int{"journal": 2})
 }
 func TestRefundNeedsAConfirmedPaymentOfTheSameMerchant(t *testing.T) {
 	x := setup(t)

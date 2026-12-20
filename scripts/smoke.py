@@ -45,14 +45,15 @@ id=ids.pop()
 if other:
     req("GET",p+"/intents/"+id,"owner",tenant=other["tenant_id"],replace_token=other["owner_token"],status=404)
 req("POST",p+"/intents","maker",dict(in_data,amount_minor=1),key,status=409)
-req("POST",p+"/intents/"+id+"/simulate-confirm","owner",status=403)
+req("POST",p+"/intents/"+id+"/simulate-confirm","maker",status=403)
 def confirm(_):return req("POST",p+"/intents/"+id+"/simulate-confirm","sandbox_operator")
 with ThreadPoolExecutor(max_workers=4) as executor:
     assert all(x["state"]=="sandbox_confirmed" for x in executor.map(confirm,range(4)))
 truth=req("GET",p+"/intents/"+id+"/truth","owner")
 assert truth["financial_finality"] is False and truth["authoritative_for_live_money"] is False
 balance=int(req("GET",p+"/balances","owner")["simulated_payable_minor"])
-assert balance-initial==5000000, "duplicate or missing ledger posting"
+fee=req("GET",p+"/intents/"+id,"owner")["fee_minor"]
+assert 0<fee<5000000 and balance-initial==5000000-fee, "duplicate or missing ledger posting"
 refund=req("POST",p+"/intents","maker",{"kind":"refund","currency":"NGN","amount_minor":100,"reference":"REF-"+uuid.uuid4().hex,"payment_id":id},uuid.uuid4().hex,status=201)
 assert refund["state"]=="approval_pending" and refund["payment_id"]==id
 over=req("POST",p+"/intents","maker",{"kind":"refund","currency":"NGN","amount_minor":5000000,"reference":"REF-"+uuid.uuid4().hex,"payment_id":id},uuid.uuid4().hex,status=409)

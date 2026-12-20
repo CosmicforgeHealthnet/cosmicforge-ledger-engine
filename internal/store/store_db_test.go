@@ -217,8 +217,8 @@ func TestConcurrentConfirmPostsOnce(t *testing.T) {
 	if e := errors.Join(errs...); e != nil {
 		t.Fatal(e)
 	}
-	x.wantBalance("2500")
-	x.wantCounts(map[string]int{"journal": 1, "audit_events": 2, "outbox": 2})
+	x.wantBalance("2462")
+	x.wantCounts(map[string]int{"journal": 2, "audit_events": 2, "outbox": 2})
 }
 
 // Different payments may race to create the tenant's ledger accounts.
@@ -235,8 +235,8 @@ func TestConcurrentFirstConfirmations(t *testing.T) {
 	if e := errors.Join(errs...); e != nil {
 		t.Fatal(e)
 	}
-	x.wantBalance("20000")
-	x.wantCounts(map[string]int{"journal": parallel, "ledger_accounts": 2})
+	x.wantBalance("19696")
+	x.wantCounts(map[string]int{"journal": 2 * parallel, "ledger_accounts": 3})
 }
 func TestOnlyPaymentsCanBeConfirmed(t *testing.T) {
 	x := setup(t)
@@ -253,7 +253,7 @@ func TestOnlyPaymentsCanBeConfirmed(t *testing.T) {
 		_, e = x.f.ConfirmSandbox(ctx, x.As("sandbox_operator"), i.ID)
 		wantErr(t, e, store.ErrConflict)
 	}
-	x.wantCounts(map[string]int{"journal": 1}) // only the payment being refunded
+	x.wantCounts(map[string]int{"journal": 2}) // only the payment being refunded, and its fee
 }
 func TestDecide(t *testing.T) {
 	x := setup(t)

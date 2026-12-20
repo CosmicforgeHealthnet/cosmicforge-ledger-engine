@@ -1,7 +1,7 @@
 # Angular frontend integration contract
 The web console has a demo with sample data and a connected app (`src/app/connected`) that shows only what this API returns. Context (actor, role, organisation) is server-derived. A screen whose backend does not exist says "Not connected yet".
 
-Connected screens: Overview, Balances, Transactions, Transaction details, Refunds, Transfers, Customers, Applications (without API keys), Team & access, Security & notifications.
+Connected screens: Overview, Balances, Pricing & policy, Transactions, Transaction details, Refunds, Transfers, Customers, Applications (without API keys), Team & access, Security & notifications.
 
 | Existing screen | Backend foundation | Next gate |
 |---|---|---|
@@ -25,6 +25,6 @@ Connected screens: Overview, Balances, Transactions, Transaction details, Refund
 | Business verification | Membership boundary only | KYB and consent |
 | Team/access | GET team, invitations, change role, remove | Delegated grants |
 | Security/notifications | Second step, sessions, notifications and email choices | SMS, push |
-| Pricing/policy | No pricing engine | Versioned policies and fees |
+| Pricing/policy | GET pricing; fee_minor and tariff on each confirmed payment | Approved live prices, caps, taxes, agreements |
 
 All UI mutations use genuine authorisation and validated contracts. Only synthetic payment confirmation is available. Refund/transfer approved status MUST NOT present "paid/refunded/settled". No raw PAN, CVV, bank details or real identity evidence. Use application-level scoping, issuer-specific login and server-side membership endpoints before connecting the UI to real merchants.

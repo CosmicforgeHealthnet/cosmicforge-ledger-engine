@@ -1190,10 +1190,34 @@ paths:
     get:
       operationId: listSyntheticBalances
       description: >-
-        Sandbox balance in kobo, as decimal strings. simulated_payable_minor (all confirmed payments) =
+        Sandbox balance in kobo, as decimal strings. simulated_payable_minor (all confirmed payments, after fees) =
         available_minor + pending_minor (usable from the next working day) + held_minor (refunds and
         transfers that wait for approval or are not sent yet). available_minor can be negative.
         next_day and next_amount_minor say when pending money becomes available.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/pricing:
+    get:
+      operationId: getPricing
+      description: >-
+        The test price list in use. basis_points are hundredths of a percent: 150 is 1.50%. A fee is taken
+        when a payment is confirmed (fee_minor and tariff on the payment) and never changes afterwards.
       security: *id002
       parameters:
       - name: tenant

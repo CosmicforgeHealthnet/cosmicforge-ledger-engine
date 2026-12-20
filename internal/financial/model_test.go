@@ -30,6 +30,13 @@ func TestIntentValidation(t *testing.T) {
 		}
 	}
 }
+func TestFee(t *testing.T) {
+	for _, x := range [][3]int64{{7_500_000, 150, 112_500}, {2500, 150, 38}, {1, 150, 0}, {33, 150, 0}, {34, 150, 1}, {100, 0, 0}, {MaxAmountMinor, 1000, MaxAmountMinor / 10}} {
+		if got := Fee(x[0], x[1]); got != x[2] {
+			t.Errorf("%d at %d: %d, want %d", x[0], x[1], got, x[2])
+		}
+	}
+}
 func TestMakerChecker(t *testing.T) {
 	if CanDecide("approval_pending", "same", "same", false) {
 		t.Fatal("self approval accepted")

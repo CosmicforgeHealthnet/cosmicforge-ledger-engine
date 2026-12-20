@@ -156,7 +156,7 @@ func TestPaymentLifecycle(t *testing.T) {
 	c.want(c.do("maker", "POST", "/intents", body("payment"), "Idempotency-Key", key), 409, "conflict")
 	id := first.Body["id"].(string)
 	c.want(c.do("sandbox_operator", "POST", "/intents/"+id+"/simulate-confirm", ""), 200, "")
-	if b := c.do("owner", "GET", "/balances", ""); b.Body["simulated_payable_minor"] != "2500" {
+	if b := c.do("owner", "GET", "/balances", ""); b.Body["simulated_payable_minor"] != "2462" {
 		t.Fatal(b)
 	}
 	truth := c.do("owner", "GET", "/intents/"+id+"/truth", "")
