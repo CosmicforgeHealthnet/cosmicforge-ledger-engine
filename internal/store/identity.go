@@ -25,7 +25,7 @@ func (d Directory) Membership(ctx context.Context, iss, sub, tenant string) (ide
 	return p, nil
 }
 func (d Directory) LocalToken(ctx context.Context, hash, tenant string) (identity.Principal, error) {
-	p := identity.Principal{TenantID: tenant, Issuer: "local"}
+	p := identity.Principal{TenantID: tenant, Issuer: "local", Verified: true}
 	e := d.Pool.QueryRow(ctx, "select subject, role from cufs.authenticate_local($1,$2::uuid)", hash, tenant).Scan(&p.Subject, &p.Role)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return p, identity.ErrUnauthenticated

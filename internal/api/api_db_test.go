@@ -91,6 +91,9 @@ func (c client) create(kind string) string {
 		c.want(c.do("sandbox_operator", "POST", "/intents/"+pay+"/simulate-confirm", ""), 200, "")
 		in = refundBody(pay, "2500")
 	}
+	if kind == "transfer" {
+		testdb.Fund(c.t, testdb.Migrator(c.t), c.ID, 5000)
+	}
 	r := c.do("maker", "POST", "/intents", in)
 	c.want(r, 201, "")
 	return r.Body["id"].(string)
@@ -117,9 +120,14 @@ func TestRolePermissions(t *testing.T) {
 		{"GET", text("/applications"), text(""), 200, testdb.Roles},
 		{"GET", text("/customers"), text(""), 200, testdb.Roles},
 		{"POST", text("/intents"), func() string { return body("payment") }, 201, []string{"owner", "maker"}},
-		{"POST", on("refund", "/approve"), text(`{"reason":"ok"}`), 200, []string{"checker"}},
-		{"POST", on("refund", "/reject"), text(`{"reason":"ok"}`), 200, []string{"checker"}},
-		{"POST", on("payment", "/simulate-confirm"), text(""), 200, []string{"sandbox_operator"}},
+		{"POST", on("refund", "/approve"), text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
+		{"POST", on("refund", "/reject"), text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
+		{"POST", on("payment", "/simulate-confirm"), text(""), 200, []string{"owner", "sandbox_operator"}},
+		{"GET", text("/settlement-accounts"), text(""), 200, testdb.Roles},
+		{"POST", text("/settlement-accounts"), bankBody, 201, []string{"owner", "maker"}},
+		{"POST", func() string { return "/settlement-accounts/" + c.approvedBank() + "/default" }, text("{}"), 201, []string{"owner", "maker"}},
+		{"POST", func() string { return "/settlement-accounts/requests/" + c.askBank() + "/approve" }, text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
+		{"POST", func() string { return "/settlement-accounts/requests/" + c.askBank() + "/reject" }, text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
 		{"POST", text("/applications"), value, 201, []string{"owner", "developer"}},
 		{"POST", text("/customers"), value, 201, []string{"owner", "developer"}},
 	} {
@@ -156,7 +164,7 @@ func TestPaymentLifecycle(t *testing.T) {
 	c.want(c.do("maker", "POST", "/intents", body("payment"), "Idempotency-Key", key), 409, "conflict")
 	id := first.Body["id"].(string)
 	c.want(c.do("sandbox_operator", "POST", "/intents/"+id+"/simulate-confirm", ""), 200, "")
-	if b := c.do("owner", "GET", "/balances", ""); b.Body["simulated_payable_minor"] != "2500" {
+	if b := c.do("owner", "GET", "/balances", ""); b.Body["simulated_payable_minor"] != "2462" {
 		t.Fatal(b)
 	}
 	truth := c.do("owner", "GET", "/intents/"+id+"/truth", "")
@@ -185,7 +193,7 @@ func TestInvalidRequests(t *testing.T) {
 		{"empty value", "owner", "POST", "/customers", `{"value":" "}`, nil, 422, "invalid_value"},
 		{"bad id", "owner", "GET", "/intents/1", "", nil, 404, "not_found"},
 		{"big limit", "owner", "GET", "/intents?limit=101", "", nil, 400, "invalid_pagination"},
-		{"unknown query", "owner", "GET", "/intents?sort=x", "", nil, 400, "invalid_pagination"},
+		{"unknown query", "owner", "GET", "/intents?sort=x", "", nil, 400, "invalid_filter"},
 		{"live mode", "owner", "GET", "/intents", "", []string{"X-Processing-Mode", "live"}, 403, "live_disabled"},
 		{"foreign origin", "owner", "GET", "/intents", "", []string{"Origin", "https://evil.example"}, 403, "origin_not_allowed"},
 	} {
@@ -209,7 +217,7 @@ func TestCORSPreflight(t *testing.T) {
 func TestRateLimitIsPerActor(t *testing.T) {
 	c := setup(t)
 	limited := 0
-	for range 125 {
+	for range 305 {
 		if r := c.do("auditor", "GET", "/balances", ""); r.Code != 200 {
 			c.want(r, 429, "rate_limited")
 			limited++

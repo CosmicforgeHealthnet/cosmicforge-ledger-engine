@@ -2,17 +2,16 @@ package config
 
 import (
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"strconv"
 )
 
 type Config struct {
-	Environment, DatabaseURL, RedisURL, Listen, MetricsListen, Issuer, Audience, IntrospectionURL, ClientID, ClientSecret, Origin string
-	LocalAuth                                                                                                                     bool
-	PoolSize                                                                                                                      int32
-	Workers                                                                                                                       int
+	Environment, DatabaseURL, RedisURL, Listen, MetricsListen, Origin, EmailFrom, EmailKey, LocalMail, StepKey string
+	LocalAuth                                                                                                  bool
+	PoolSize                                                                                                   int32
+	Workers                                                                                                    int
 }
 
 func get(k, fallback string) string {
@@ -26,9 +25,9 @@ func LoadRuntime(role string) (Config, error) {
 	c := Config{
 		Environment: os.Getenv("APP_ENV"), DatabaseURL: os.Getenv("DATABASE_URL"), RedisURL: os.Getenv("REDIS_URL"),
 		Listen: get("HTTP_ADDR", ":8080"), MetricsListen: get("METRICS_ADDR", ":9090"),
-		Issuer: os.Getenv("OIDC_ISSUER"), Audience: os.Getenv("OIDC_AUDIENCE"),
-		IntrospectionURL: os.Getenv("OIDC_INTROSPECTION_URL"), ClientID: os.Getenv("OIDC_CLIENT_ID"),
-		ClientSecret: os.Getenv("OIDC_CLIENT_SECRET"), Origin: os.Getenv("CORS_ORIGIN"),
+		Origin:    os.Getenv("CORS_ORIGIN"),
+		EmailFrom: os.Getenv("EMAIL_FROM"), EmailKey: os.Getenv("RESEND_API_KEY"), LocalMail: os.Getenv("LOCAL_MAIL_URL"),
+		StepKey:   os.Getenv("SECOND_STEP_KEY"),
 		LocalAuth: os.Getenv("LOCAL_AUTH") == "true",
 	}
 	n, e := strconv.Atoi(get("DB_POOL_SIZE", "12"))
@@ -79,15 +78,20 @@ func (c Config) ValidateFor(role string) error {
 			return errors.New("CORS_ORIGIN must be an exact allowed origin")
 		}
 	}
-	if !c.LocalAuth && role == "api" {
-		for name, raw := range map[string]string{"OIDC_ISSUER": c.Issuer, "OIDC_INTROSPECTION_URL": c.IntrospectionURL} {
-			p, e := url.Parse(raw)
-			if e != nil || p.Scheme != "https" || p.Host == "" || p.User != nil || p.Fragment != "" {
-				return fmt.Errorf("%s must be HTTPS", name)
-			}
+	// The API checks codes and the worker emails them, so both need the same key.
+	if (role == "api" || role == "worker") && len(c.StepKey) < 32 {
+		return errors.New("SECOND_STEP_KEY must have at least 32 characters")
+	}
+	if role == "worker" {
+		// Local email always goes to the pretend inbox, so that nobody gets a real one by mistake.
+		if (c.Environment == "local") != (c.LocalMail != "") || (c.Environment == "local" && c.EmailKey != "") {
+			return errors.New("LOCAL_MAIL_URL is required locally, without RESEND_API_KEY, and forbidden elsewhere")
 		}
-		if c.Audience == "" || c.ClientID == "" || len(c.ClientSecret) < 16 {
-			return errors.New("OIDC audience, client and secret are required")
+		if c.Environment != "local" && len(c.EmailKey) < 16 {
+			return errors.New("RESEND_API_KEY is required")
+		}
+		if c.EmailFrom == "" || c.Origin == "" {
+			return errors.New("EMAIL_FROM and CORS_ORIGIN are required: they are the sender and the links in emails")
 		}
 	}
 	return nil

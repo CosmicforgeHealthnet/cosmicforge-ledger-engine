@@ -48,6 +48,9 @@ func (x fixture) create(kind string) financial.Intent {
 		}
 		return out
 	}
+	if kind == "transfer" {
+		testdb.Fund(x.t, x.migrator, x.ID, 5000)
+	}
 	out, _, e := x.f.Create(ctx, x.As("maker"), intent(kind), testdb.Key())
 	if e != nil {
 		x.t.Fatal(e)
@@ -217,8 +220,8 @@ func TestConcurrentConfirmPostsOnce(t *testing.T) {
 	if e := errors.Join(errs...); e != nil {
 		t.Fatal(e)
 	}
-	x.wantBalance("2500")
-	x.wantCounts(map[string]int{"journal": 1, "audit_events": 2, "outbox": 2})
+	x.wantBalance("2462")
+	x.wantCounts(map[string]int{"journal": 2, "audit_events": 2, "outbox": 2})
 }
 
 // Different payments may race to create the tenant's ledger accounts.
@@ -235,8 +238,8 @@ func TestConcurrentFirstConfirmations(t *testing.T) {
 	if e := errors.Join(errs...); e != nil {
 		t.Fatal(e)
 	}
-	x.wantBalance("20000")
-	x.wantCounts(map[string]int{"journal": parallel, "ledger_accounts": 2})
+	x.wantBalance("19696")
+	x.wantCounts(map[string]int{"journal": 2 * parallel, "ledger_accounts": 3})
 }
 func TestOnlyPaymentsCanBeConfirmed(t *testing.T) {
 	x := setup(t)
@@ -253,7 +256,7 @@ func TestOnlyPaymentsCanBeConfirmed(t *testing.T) {
 		_, e = x.f.ConfirmSandbox(ctx, x.As("sandbox_operator"), i.ID)
 		wantErr(t, e, store.ErrConflict)
 	}
-	x.wantCounts(map[string]int{"journal": 1}) // only the payment being refunded
+	x.wantCounts(map[string]int{"journal": 3}) // only the payment being refunded, its fee, and the money for the transfer
 }
 func TestDecide(t *testing.T) {
 	x := setup(t)
@@ -262,6 +265,11 @@ func TestDecide(t *testing.T) {
 	self.Role = "checker" // the same person, later given the checker role
 	_, e := x.f.Decide(ctx, self, i.ID, "approved", "ok")
 	wantErr(t, e, store.ErrForbidden)
+	self.Role = "owner"
+	own := x.create("transfer")
+	if done, e := x.f.Decide(ctx, self, own.ID, "approved", "ok"); e != nil || done.State != "approved" {
+		t.Fatal(done, e)
+	}
 	out, e := x.f.Decide(ctx, x.As("checker"), i.ID, "approved", "ok")
 	if e != nil || out.State != "approved" {
 		t.Fatal(out, e)
@@ -275,7 +283,7 @@ func TestDecide(t *testing.T) {
 	wantErr(t, e, store.ErrConflict)
 	_, e = x.f.Decide(ctx, x.As("checker"), x.create("payment").ID, "approved", "ok")
 	wantErr(t, e, store.ErrConflict)
-	x.wantCounts(map[string]int{"approvals": 1})
+	x.wantCounts(map[string]int{"approvals": 2}) // this one and the owner's own
 }
 func TestConcurrentOpposingDecisions(t *testing.T) {
 	x := setup(t)
@@ -310,8 +318,8 @@ func TestOtherTenantsAreInvisible(t *testing.T) {
 	wantErr(t, e, store.ErrNotFound)
 	_, e = x.f.Decide(ctx, other.As("checker"), refund.ID, "approved", "ok")
 	wantErr(t, e, store.ErrNotFound)
-	list, e := x.f.List(ctx, other.As("owner"), 100, 0)
-	if e != nil || len(list) != 0 {
+	list, total, e := x.f.List(ctx, other.As("owner"), store.IntentFilter{Limit: 100})
+	if e != nil || len(list) != 0 || total != 0 {
 		t.Fatal(list, e)
 	}
 	// References are unique per tenant, so one merchant cannot probe another's.
@@ -365,8 +373,9 @@ func TestEveryTenantTableForcesRowLevelSecurity(t *testing.T) {
 		t.Fatal(e)
 	}
 	open, e := pgx.CollectRows(rows, pgx.RowTo[string])
-	// Runtime roles have no access to the identity directory; see TestRuntimePrivileges.
-	if e != nil || !slices.Equal(open, []string{"local_tokens", "memberships"}) {
+	// Runtime roles have no access to these at all: see TestRuntimePrivileges, TestTheWorkerCannotMakeCodesByItself
+	// and TestTheDatabaseProtectsTheTeam.
+	if e != nil || !slices.Equal(open, []string{"invitations", "local_tokens", "memberships", "notifications", "team_events"}) {
 		t.Fatalf("tables without forced row-level security: %v (%v)", open, e)
 	}
 }
@@ -416,19 +425,23 @@ func TestRolesAreEnforcedByTheStore(t *testing.T) {
 	nobody := x.As("unknown")
 	_, _, e := x.f.Create(ctx, x.As("checker"), intent("payment"), testdb.Key())
 	wantErr(t, e, store.ErrForbidden)
-	_, e = x.f.Decide(ctx, x.As("owner"), refund.ID, "approved", "ok")
+	_, e = x.f.Decide(ctx, x.As("maker"), refund.ID, "approved", "ok")
 	wantErr(t, e, store.ErrForbidden)
-	_, e = x.f.ConfirmSandbox(ctx, x.As("owner"), pay.ID)
+	_, e = x.f.ConfirmSandbox(ctx, x.As("maker"), pay.ID)
 	wantErr(t, e, store.ErrForbidden)
 	_, e = x.f.RegistryCreate(ctx, x.As("maker"), "customers", "x")
 	wantErr(t, e, store.ErrForbidden)
 	_, e = x.f.Get(ctx, nobody, pay.ID)
 	wantErr(t, e, store.ErrForbidden)
-	_, e = x.f.List(ctx, nobody, 1, 0)
+	_, _, e = x.f.List(ctx, nobody, store.IntentFilter{Limit: 1})
+	wantErr(t, e, store.ErrForbidden)
+	_, e = x.f.Summary(ctx, nobody, store.IntentFilter{})
+	wantErr(t, e, store.ErrForbidden)
+	_, e = x.f.FailSandbox(ctx, x.As("maker"), pay.ID)
 	wantErr(t, e, store.ErrForbidden)
 	_, e = x.f.Balance(ctx, nobody)
 	wantErr(t, e, store.ErrForbidden)
-	_, e = x.f.RegistryList(ctx, nobody, "customers", 1, 0)
+	_, _, e = x.f.RegistryList(ctx, nobody, "customers", "", 1, 0)
 	wantErr(t, e, store.ErrForbidden)
 }
 func TestListIsNewestFirstAndPaged(t *testing.T) {
@@ -439,8 +452,8 @@ func TestListIsNewestFirstAndPaged(t *testing.T) {
 	}
 	slices.Reverse(want)
 	for offset := 0; offset < 6; offset += 2 {
-		page, e := x.f.List(ctx, x.As("auditor"), 2, offset)
-		if e != nil {
+		page, total, e := x.f.List(ctx, x.As("auditor"), store.IntentFilter{Limit: 2, Offset: offset})
+		if e != nil || total != 5 {
 			t.Fatal(e)
 		}
 		for _, i := range page {
@@ -460,8 +473,8 @@ func TestRegistry(t *testing.T) {
 		}
 		_, e = x.f.RegistryCreate(ctx, x.As("developer"), kind, "first")
 		wantErr(t, e, store.ErrConflict)
-		list, e := x.f.RegistryList(ctx, x.As("auditor"), kind, 10, 0)
-		if e != nil || len(list) != 1 || list[0] != a {
+		list, total, e := x.f.RegistryList(ctx, x.As("auditor"), kind, "", 10, 0)
+		if e != nil || len(list) != 1 || total != 1 || list[0].ID != a.ID || list[0].Value != a.Value || list[0].LastActivity != nil {
 			t.Fatal(list, e)
 		}
 	}
@@ -476,7 +489,9 @@ func TestDirectory(t *testing.T) {
 	other := testdb.NewTenant(t, x.migrator)
 	hash := testdb.Hash(x.Tokens["maker"])
 	p, e := d.LocalToken(ctx, hash, x.ID)
-	if e != nil || p != x.As("maker") {
+	verified := x.As("maker")
+	verified.Verified = true // a local token has no second step
+	if e != nil || p != verified {
 		t.Fatal(p, e)
 	}
 	_, e = d.LocalToken(ctx, hash, other.ID)

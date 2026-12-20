@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{.Subject}}</title>
+{{notOutlook}}<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">{{endNotOutlook}}
+<style>
+:root{color-scheme:light dark}
+body,table,td,a{-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%}
+@media (max-width:600px){.pad{padding-left:24px !important;padding-right:24px !important}.title{font-size:25px !important}.amount{font-size:34px !important}.button{width:100% !important}.button a{display:block !important;text-align:center !important}}
+@media (prefers-color-scheme:dark){
+.page{background:#0c0d10 !important}.card{background:#181a20 !important}.panel{background:#20232c !important}
+.ink{color:#f4f5f8 !important}.soft{color:#aab0bf !important}.line{border-color:#313541 !important}.quiet{color:#8e95a5 !important}.link{color:#aab4ff !important}
+}
+</style>
+</head>
+<body class="page" style="margin:0;padding:0;background:#eceef6;font-family:Figtree,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">{{.Text}}</div>
+<table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" style="background:#eceef6">
+<tr><td align="center" style="padding:36px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
+
+<tr><td class="pad" bgcolor="#101113" style="background:#101113;border-radius:18px 18px 0 0;padding:26px 40px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td style="font-size:18px;line-height:24px;color:#ffffff">{{notOutlook}}<span style="display:inline-block;width:13px;height:13px;border:4px solid #919eff;border-right-color:transparent;border-radius:50%;vertical-align:-4px;margin-right:9px"></span>{{endNotOutlook}}<b style="font-weight:800;letter-spacing:-.3px">CosmicForge</b> <span style="color:#b9c0ff">Pay</span></td>
+{{if .Label}}<td align="right" style="font-size:12px;line-height:24px;color:#a3a8b6">{{.Label}}</td>{{end}}
+</tr></table>
+</td></tr>
+<tr><td height="4" bgcolor="{{.Colour.Strong}}" style="height:4px;line-height:4px;font-size:4px;background:{{.Colour.Strong}}">&nbsp;</td></tr>
+
+<tr><td class="card pad" bgcolor="#ffffff" style="background:#ffffff;border-radius:0 0 18px 18px;padding:36px 40px 34px">
+{{if .Tag}}<span style="display:inline-block;background:{{.Colour.Pale}};color:{{.Colour.Strong}};border-radius:20px;padding:5px 13px;font-size:13px;line-height:18px;font-weight:700">{{.Tag}}</span>{{end}}
+<h1 class="title ink" style="margin:16px 0 10px;font-size:29px;line-height:1.2;font-weight:800;letter-spacing:-.6px;color:#15171d">{{.Subject}}</h1>
+<p class="soft" style="margin:0 0 26px;font-size:16px;line-height:1.6;color:#565d6d">{{.Text}}</p>
+{{if or .Amount .Facts}}
+<table role="presentation" class="panel" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f5f6fb" style="background:#f5f6fb;border-radius:14px;margin:0 0 28px"><tr><td style="padding:22px 24px 10px">
+{{if .Amount}}<div class="soft" style="font-size:13px;line-height:18px;font-weight:600;color:#6b7283">Amount</div>
+<div class="amount ink" style="font-size:40px;line-height:1.2;font-weight:800;letter-spacing:-1.2px;color:#15171d;padding-bottom:14px">{{.Amount}}</div>{{end}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+{{range $i,$f := .Facts}}<tr>
+<td class="soft{{if or $i $.Amount}} line{{end}}" valign="top" style="{{if or $i $.Amount}}border-top:1px solid #e1e4ee;{{end}}padding:12px 14px 12px 0;font-size:14px;line-height:20px;color:#6b7283">{{index $f 0}}</td>
+<td class="ink{{if or $i $.Amount}} line{{end}}" valign="top" align="right" style="{{if or $i $.Amount}}border-top:1px solid #e1e4ee;{{end}}padding:12px 0;font-size:14px;line-height:20px;font-weight:600;color:#15171d;word-break:break-word">{{index $f 1}}</td>
+</tr>{{end}}
+</table></td></tr></table>
+{{end}}
+{{if .Code}}<table role="presentation" class="panel" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f5f6fb" style="background:#f5f6fb;border-radius:14px"><tr>
+<td class="ink" align="center" style="padding:24px 12px 24px 24px;font-size:44px;line-height:1.1;font-weight:800;letter-spacing:12px;color:#15171d">{{.Code}}</td></tr></table>{{end}}
+{{if .Link}}<table role="presentation" class="button" cellpadding="0" cellspacing="0"><tr><td class="button" bgcolor="#4254b9" style="background:#4254b9;border-radius:12px">
+<a href="{{.Link}}" style="display:inline-block;padding:15px 30px;font-size:16px;line-height:20px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:12px">{{.Button}}</a>
+</td></tr></table>{{end}}
+{{if .Note}}<p class="soft" style="margin:22px 0 0;font-size:14px;line-height:1.6;color:#6b7283">{{.Note}}</p>{{end}}
+</td></tr>
+
+<tr><td class="pad quiet" align="center" style="padding:26px 40px 8px;font-size:13px;line-height:1.7;color:#6b7283">
+We never ask for your password or a code by email or phone.
+{{if .Settings}}<br><a class="link" href="{{.Settings}}" style="color:#4254b9;text-decoration:underline">Choose which emails you get</a>{{end}}
+</td></tr>
+</table>
+</td></tr></table>
+</body></html>

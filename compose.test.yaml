@@ -44,7 +44,7 @@ services:
       - -euc
       - |
         for _ in 1 2; do APP_ENV=local DATABASE_URL="$$TEST_MIGRATOR_URL" go run ./cmd/migrate; done
-        go test -race -count=1 -coverpkg=./internal/... -coverprofile=/tmp/cover.out ./...
+        go test -p 1 -race -count=1 -coverpkg=./internal/... -coverprofile=/tmp/cover.out ./...
         go tool cover -func=/tmp/cover.out | tail -1
     depends_on:
       postgres: {condition: service_healthy}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 const MaxAmountMinor int64 = 100_000_000_000 // Sandbox safety ceiling, not a real risk limit.
@@ -22,6 +24,12 @@ type CreateIntent struct {
 	// PaymentID is the payment a refund returns. Omitted when empty so that request
 	// hashes stored for other kinds before this field existed still match on replay.
 	PaymentID string `json:"payment_id,omitempty"`
+	// What a payment is recognised by later. All optional, and never personal or card data.
+	ApplicationID string `json:"application_id,omitempty"`
+	CustomerID    string `json:"customer_id,omitempty"`
+	Channel       string `json:"channel,omitempty"`
+	// Reason says why a refund or transfer is asked for.
+	Reason string `json:"reason,omitempty"`
 }
 
 func (i CreateIntent) Validate() error {
@@ -43,16 +51,37 @@ func (i CreateIntent) Validate() error {
 	if i.Kind != "refund" && i.PaymentID != "" {
 		return errors.New("payment_id is only valid for a refund")
 	}
+	if i.Kind != "payment" && (i.ApplicationID != "" || i.CustomerID != "" || i.Channel != "") {
+		return errors.New("payment details are only valid for a payment")
+	}
+	if (i.ApplicationID != "" && !ValidID(i.ApplicationID)) || (i.CustomerID != "" && !ValidID(i.CustomerID)) {
+		return errors.New("invalid application_id or customer_id")
+	}
+	if i.Channel != "" && !ValidChannel(i.Channel) {
+		return errors.New("invalid channel")
+	}
+	if i.Reason != "" && (i.Kind == "payment" || !validReason(i.Reason)) {
+		return errors.New("invalid reason")
+	}
 	return nil
 }
+func ValidChannel(v string) bool { return v == "card" || v == "bank_transfer" }
+func validReason(v string) bool {
+	return utf8.ValidString(v) && utf8.RuneCountInString(v) <= 200 && strings.TrimSpace(v) == v && !strings.ContainsFunc(v, unicode.IsControl)
+}
+
+// Fee is the part of an amount that a rate takes, in whole kobo. Half a kobo is rounded up.
+func Fee(amountMinor, basisPoints int64) int64 { return (amountMinor*basisPoints + 5000) / 10000 }
 func InitialState(kind string) string {
 	if kind == "payment" {
 		return "created"
 	}
 	return "approval_pending"
 }
-func CanDecide(state, maker, checker string) bool {
-	return state == "approval_pending" && maker != "" && checker != "" && maker != checker
+
+// CanDecide keeps people from approving what they asked for themselves. Only an owner may do that.
+func CanDecide(state, maker, checker string, owner bool) bool {
+	return state == "approval_pending" && maker != "" && checker != "" && (maker != checker || owner)
 }
 func ActionKey(s string) bool {
 	return strings.EqualFold(s, "approve") || strings.EqualFold(s, "reject")
@@ -69,4 +98,27 @@ type Intent struct {
 	CreatedAt   string `json:"created_at"`
 	Mode        string `json:"mode"`
 	PaymentID   string `json:"payment_id,omitempty"`
+	UpdatedAt   string `json:"updated_at"`
+	// PaymentAmountMinor is the size of the payment that a refund returns.
+	PaymentAmountMinor int64  `json:"payment_amount_minor,omitempty"`
+	ApplicationID      string `json:"application_id,omitempty"`
+	Application        string `json:"application,omitempty"`
+	CustomerID         string `json:"customer_id,omitempty"`
+	Customer           string `json:"customer,omitempty"`
+	Channel            string `json:"channel,omitempty"`
+	Reason             string `json:"reason,omitempty"`
+	DecisionReason     string `json:"decision_reason,omitempty"`
+	// Approved and waiting refunds of a payment. Together they can never exceed it.
+	RefundedMinor      int64 `json:"refunded_minor,omitempty"`
+	RefundPendingMinor int64 `json:"refund_pending_minor,omitempty"`
+	// FeeMinor is what CosmicForge Pay takes, by the price list named in Tariff. No tariff: confirmed before there were fees.
+	FeeMinor int64  `json:"fee_minor,omitempty"`
+	Tariff   string `json:"tariff,omitempty"`
+	// SettlesOn is the day on which a confirmed payment is due to be paid out, and Settlement the batch that did.
+	SettlesOn  string `json:"settles_on,omitempty"`
+	Settlement string `json:"settlement,omitempty"`
+	// A payment can be disputed once. DisputedMinor is what an open dispute holds or a lost one took.
+	DisputeID     string `json:"dispute_id,omitempty"`
+	DisputeState  string `json:"dispute_state,omitempty"`
+	DisputedMinor int64  `json:"disputed_minor,omitempty"`
 }

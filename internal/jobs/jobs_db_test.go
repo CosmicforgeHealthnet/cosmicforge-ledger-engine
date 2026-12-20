@@ -30,7 +30,12 @@ func TestWorkerRecordsOneReceiptPerGenuineEvent(t *testing.T) {
 	if ev.TenantID != tenant.ID || ev.Type != "intent.created" {
 		t.Fatal(ev)
 	}
-	w := &jobs.Worker{Pool: testdb.Worker(t)}
+	pool := testdb.Worker(t)
+	queue, e := jobs.Inserter(pool)
+	if e != nil {
+		t.Fatal(e)
+	}
+	w := &jobs.Worker{Pool: pool, Queue: queue}
 	work := func(ev events.Event) error {
 		return w.Work(ctx, &river.Job[jobs.Deliver]{Args: jobs.Deliver{Event: ev}})
 	}

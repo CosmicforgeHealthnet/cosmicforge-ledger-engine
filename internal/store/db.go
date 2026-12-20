@@ -64,6 +64,10 @@ func CheckRuntime(ctx context.Context, p *pgxpool.Pool, expected, environment st
 	if e != nil {
 		return fmt.Errorf("runtime database role check failed (%s)", telemetry.Describe(e))
 	}
+	// On a developer's computer the migration account is also the database administrator.
+	if environment == "local" && expected == "cufs_migrator" {
+		elevated = false
+	}
 	if user != expected || elevated {
 		return errors.New("runtime database role must be restricted and role-specific")
 	}

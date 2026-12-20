@@ -1,28 +1,30 @@
 # Angular frontend integration contract
-Existing Angular PORTAL_REPOSITORY mock port must be replaced by a typed HTTP adapter; context (actor, role, organisation) is server-derived, never trusted from UI persona. The frontend ZIP purposely ships sandbox data; do not silently replace fixtures with financial facts. These are proposed initial mappings, not completed frontend integration.
+The web console has a demo with sample data and a connected app (`src/app/connected`) that shows only what this API returns. Context (actor, role, organisation) is server-derived. A screen whose backend does not exist says "Not connected yet".
+
+Connected screens: Overview, Balances, Settlements, Settlement accounts, Disputes, Pricing & policy, Transactions, Transaction details, Refunds, Transfers, Customers, Applications (without API keys), Team & access, Security & notifications.
 
 | Existing screen | Backend foundation | Next gate |
 |---|---|---|
 | Sign in, merchant switcher | GET /v1/me/merchants: the signed-in person's merchants and role in each | Invitations |
-| Overview | GET balances and intents | Real aggregation, paged filters |
-| Transactions | GET intents | Payment intent/leg DTOs |
+| Overview | GET summary, balances and intents | Fees, available and pending funds |
+| Transactions | GET intents with search, filters and pages; simulate-confirm and simulate-fail | Payment legs |
 | Transaction details | GET intents/{id}, truth | Evidence timeline |
 | Refunds | POST intents kind refund with payment_id, capped at the payment, checker approval | Refund execution and ledger posting |
-| Customers | GET/POST customers | Privacy-safe verified customer identity |
-| Balances | GET balances | Full ledger projection, currency and availability |
-| Settlements | None | Settlement obligations, reconciliation |
+| Customers | GET/POST customers with search and totals | Privacy-safe verified customer identity |
+| Balances | GET balances: available, pending until the next working day, held; GET intents for the activity | Public holidays |
+| Settlements | GET settlements and their payments; simulate-pay and simulate-match | Real payouts and bank statements, smallest payout, automatic payout |
 | Transfers | POST intents kind transfer, checker approval | Beneficiary verification, reserves, dispatch |
-| Settlement accounts | None | Verified partner accounts, approval |
-| Disputes | None | Cases, evidence, deadlines |
+| Settlement accounts | GET/POST settlement-accounts, request a default, approve or reject | Ownership check with the bank, cooling-off period |
+| Disputes | GET disputes, files and statement, submit, accept; simulate-open and simulate-outcome | Cases and deadlines from a real bank, deadline reminders, file storage outside the database, virus scan |
 | Reports | None | Async jobs and authorisation |
 | Support | None | Cases and messages |
-| Applications/API keys | GET/POST applications | Scoped credentials, rotate/revoke |
+| Applications/API keys | GET/POST applications with totals | Scoped credentials, rotate/revoke |
 | Webhooks | None | Signatures, destination policy, deliveries |
 | Delivery logs | Internal River observation only | Merchant-scoped delivery log |
 | Sandbox/API docs | GET capabilities, OpenAPI | Client SDK and test scenarios |
 | Business verification | Membership boundary only | KYB and consent |
-| Team/access | Scoped roles | Onboarding, invitations, delegated grants |
-| Security/notifications | Identity port, queue | Preferences, step-up, delivery |
-| Pricing/policy | No pricing engine | Versioned policies and fees |
+| Team/access | GET team, invitations, change role, remove | Delegated grants |
+| Security/notifications | Second step, sessions, notifications and email choices | SMS, push |
+| Pricing/policy | GET pricing; fee_minor and tariff on each confirmed payment | Approved live prices, caps, taxes, agreements |
 
-All UI mutations use genuine authorisation and validated contracts. Only synthetic payment confirmation is available. Refund/transfer approved status MUST NOT present "paid/refunded/settled". No raw PAN, CVV, bank details or real identity evidence. Use application-level scoping, issuer-specific login and server-side membership endpoints before connecting the UI to real merchants.
+All UI mutations use genuine authorisation and validated contracts. Only synthetic payment confirmation is available. Refund/transfer approved status MUST NOT present "paid/refunded/settled". No raw PAN, CVV or real identity evidence. Bank accounts are test details: only the bank, the account name and the last four digits are kept. Use application-level scoping, issuer-specific login and server-side membership endpoints before connecting the UI to real merchants.

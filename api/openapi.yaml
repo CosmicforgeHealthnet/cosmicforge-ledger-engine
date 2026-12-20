@@ -52,12 +52,640 @@ paths:
               schema: *id001
         '503':
           description: Unavailable
+  /v1/auth/sign-in:
+    post:
+      operationId: signIn
+      description: >-
+        First half of signing in. Returns method (app or email) and challenge, to finish at /v1/auth/second-step. On a trusted device it returns email and actor instead, and sets the session cookie.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: {type: string}
+                password: {type: string}
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: wrong_login. The same for an unknown email
+        '429':
+          description: too_many_attempts. Five per email and fifty per address in 15 minutes
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/sign-up:
+    post:
+      operationId: signUp
+      description: >-
+        Ask for an account and a shop. An email with a link follows. The answer is the same when the email already has an account.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [business_name, email, password]
+              properties:
+                business_name: {type: string}
+                email: {type: string}
+                password: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: invalid_email, invalid_business_name or weak_password
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/confirm:
+    post:
+      operationId: confirmSignUp
+      description: >-
+        Create the account and its shop with the emailed code and the password chosen at sign-up, and sign in. Returns email and actor, and sets the session cookie.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, password]
+              properties:
+                code: {type: string}
+                password: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: code_invalid or wrong_password
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/second-step:
+    post:
+      operationId: finishSignIn
+      description: >-
+        Finish signing in with the code from the authenticator app, a backup code or the emailed code. Returns email and actor, and sets the session cookie. With trust, this browser needs no code for 30 days.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challenge, code]
+              properties:
+                challenge: {type: string}
+                code: {type: string}
+                trust: {type: boolean}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: code_wrong, or code_ended when it is too old, used or had five wrong codes
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/second-step/again:
+    post:
+      operationId: sendCodeAgain
+      description: >-
+        Email the code of an open challenge again, up to three times.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challenge]
+              properties:
+                challenge: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: code_ended
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/second-step/begin:
+    post:
+      operationId: beginConfirm
+      description: >-
+        Ask for a code again before something important. Returns method (app or email) and challenge.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/second-step:
+    post:
+      operationId: finishConfirm
+      description: >-
+        Confirm with a code. For five minutes, this session may then create and decide refunds and transfers and change its authenticator app.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challenge, code]
+              properties:
+                challenge: {type: string}
+                code: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: code_wrong, or code_ended when it is too old, used or had five wrong codes
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/security:
+    get:
+      operationId: security
+      description: >-
+        How this person gets codes, since when, and how many backup codes are left.
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/sessions:
+    get:
+      operationId: sessions
+      description: Where this person is or was signed in, up to 8 places. The one that asks comes first.
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/sessions/close-others:
+    post:
+      operationId: closeOtherSessions
+      description: Sign this person out everywhere else. Needs no code.
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/authenticator/start:
+    post:
+      operationId: startAuthenticator
+      description: >-
+        Begin connecting an authenticator app. Returns the secret, and a QR code as an SVG path with its size. An app that is already connected works until the new one is confirmed.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required. Confirm with /v1/me/second-step first
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/authenticator:
+    post:
+      operationId: confirmAuthenticator
+      description: >-
+        Connect the app with a code it shows, within 30 minutes. Returns ten backup codes, only this once.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: code_wrong or code_ended
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/authenticator/remove:
+    post:
+      operationId: removeAuthenticator
+      description: >-
+        Disconnect the app. Codes then come by email.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required. Confirm with /v1/me/second-step first
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/backup-codes:
+    post:
+      operationId: newBackupCodes
+      description: >-
+        Replace all backup codes. Returns the new ones, only this once.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required. Confirm with /v1/me/second-step first
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/invitation:
+    post:
+      operationId: openInvitation
+      description: >-
+        What an invitation is for: shop, role, email, and whether that person has an account already.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: invitation_ended
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/join:
+    post:
+      operationId: acceptInvitation
+      description: >-
+        Join the shop. Somebody without a password chooses one here and is signed in; anyone else signs in as usual, so the link alone opens no account.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: {type: string}
+                password: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: invitation_ended or weak_password
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/sign-out:
+    post:
+      operationId: signOut
+      description: >-
+        End this session. Needs the Origin header of the web app.
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: origin_required
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/session:
+    get:
+      operationId: currentSession
+      description: >-
+        Who is signed in. A session ends after 30 minutes without a request and after 12 hours in any case.
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Not signed in
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/password:
+    post:
+      operationId: setPassword
+      description: >-
+        Choose a password with a single-use code. Signs the account out everywhere.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, password]
+              properties:
+                code: {type: string}
+                password: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: code_invalid or weak_password
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/auth/forgot-password:
+    post:
+      operationId: forgotPassword
+      description: >-
+        Email a link for choosing a new password. The answer is the same whether or not the account exists. Three per address in 15 minutes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: {type: string}
+      responses:
+        '200':
+          description: Success
+        '422':
+          description: invalid_email
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/notifications:
+    get:
+      operationId: myNotifications
+      description: >-
+        The signed-in person's notifications, newest first, with unread counted up to 100. Does not keep the session open.
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000}
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Not signed in
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/notifications/read:
+    post:
+      operationId: markNotificationRead
+      description: >-
+        Mark one notification as read, or with all also every older one.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id]
+              properties:
+                id: {type: string, format: uuid}
+                all: {type: boolean}
+      responses:
+        '200':
+          description: Success
+        '404':
+          description: not_found
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/notification-settings:
+    get:
+      operationId: notificationSettings
+      description: >-
+        Which topics also come by email. Security messages are not listed, because they are always sent.
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: changeNotificationSetting
+      description: >-
+        Switch email on or off for one topic. Returns all settings.
+      security:
+      - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [topic, email]
+              properties:
+                topic: {type: string, enum: [approvals, decisions, payments]}
+                email: {type: boolean}
+      responses:
+        '200':
+          description: Success
+        '404':
+          description: not_found
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/merchants:
+    get:
+      operationId: myMerchants
+      description: >-
+        The merchants the signed-in person belongs to, with their role.
+      security:
+      - bearerAuth: []
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Not signed in
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/intents:
     get:
       operationId: listIntents
-      description: List tenant sandbox Economic Intents.
+      description: List sandbox records, newest first. The answer also gives the total that matches. A wrong filter is invalid_filter (400).
       security: &id002
       - bearerAuth: []
+      - sessionCookie: []
       parameters:
       - name: tenant
         in: path
@@ -79,6 +707,45 @@ paths:
           minimum: 0
           maximum: 10000
           default: 0
+      - name: q
+        in: query
+        description: Part of a reference or customer code, or the start of a record number
+        schema: {type: string, maxLength: 100}
+      - name: kind
+        in: query
+        schema: {type: string, enum: [payment, refund, transfer]}
+      - name: state
+        in: query
+        schema: {type: string, enum: [created, approval_pending, approved, rejected, sandbox_confirmed, sandbox_failed]}
+      - name: channel
+        in: query
+        schema: {type: string, enum: [card, bank_transfer]}
+      - name: application
+        in: query
+        schema: {type: string, format: uuid}
+      - name: customer
+        in: query
+        schema: {type: string, format: uuid}
+      - name: size
+        in: query
+        description: Whether a refund returns the whole payment
+        schema: {type: string, enum: [full, partial]}
+      - name: from
+        in: query
+        description: First day, Lagos time
+        schema: {type: string, format: date}
+      - name: to
+        in: query
+        description: Last day, Lagos time
+        schema: {type: string, format: date}
+      - name: min
+        in: query
+        description: Kobo
+        schema: {type: integer, minimum: 1}
+      - name: max
+        in: query
+        description: Kobo
+        schema: {type: integer, minimum: 1}
       responses:
         '200':
           description: Success
@@ -159,6 +826,186 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/team:
+    get:
+      operationId: team
+      description: >-
+        The members of the shop and its open invitations. For owners.
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: forbidden
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/team/invitations:
+    post:
+      operationId: inviteMember
+      description: >-
+        Email somebody a link to join the shop, for 7 days. Inviting the same person again replaces the first link.
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, role]
+              properties:
+                email: {type: string}
+                role: {type: string}
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required, or forbidden for anyone but an owner
+        '409':
+          description: already_member
+        '422':
+          description: invalid_email or invalid_role
+        '429':
+          description: too_many_attempts
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/team/invitations/{id}/cancel:
+    post:
+      operationId: cancelInvitation
+      description: >-
+        Stop an invitation.
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required, or forbidden for anyone but an owner
+        '404':
+          description: not_found
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/team/members/{id}/role:
+    post:
+      operationId: changeRole
+      description: >-
+        Give a member another role, at once.
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                role: {type: string}
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required, or forbidden for anyone but an owner
+        '404':
+          description: not_found
+        '409':
+          description: last_owner
+        '422':
+          description: invalid_role
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/team/members/{id}/remove:
+    post:
+      operationId: removeMember
+      description: >-
+        End a member's access, at once. The records keep what the person did.
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: second_step_required, or forbidden for anyone but an owner
+        '404':
+          description: not_found
+        '409':
+          description: last_owner
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/intents/{id}/truth:
     get:
       operationId: getTruth
@@ -185,10 +1032,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/intents/{id}/simulate-fail:
+    post:
+      operationId: simulateFail
+      description: Sandbox operator only. Pretends that a payment did not go through. Records no money.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/summary:
+    get:
+      operationId: getSummary
+      description: Figures of the records created in a period of at most 366 days. Both days are required. Sums are text, in kobo.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: from
+        in: query
+        schema: {type: string, format: date}
+      - name: to
+        in: query
+        schema: {type: string, format: date}
+      - name: application
+        in: query
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/intents/{id}/approve:
     post:
       operationId: approveIntent
-      description: Independent checker only; approval is not execution.
+      description: Owner, or a checker who did not create it; approval is not execution.
       security: *id002
       parameters:
       - name: tenant
@@ -228,7 +1132,7 @@ paths:
   /v1/merchants/{tenant}/intents/{id}/reject:
     post:
       operationId: rejectIntent
-      description: Independent checker only.
+      description: Owner, or a checker who did not create it.
       security: *id002
       parameters:
       - name: tenant
@@ -285,7 +1189,11 @@ paths:
   /v1/merchants/{tenant}/balances:
     get:
       operationId: listSyntheticBalances
-      description: NGN synthetic payable minor units; decimal string.
+      description: >-
+        Sandbox balance in kobo, as decimal strings. simulated_payable_minor (all confirmed payments, after fees) =
+        available_minor + pending_minor (usable from the next working day) + held_minor (refunds and
+        transfers that wait for approval or are not sent yet). available_minor can be negative.
+        next_day and next_amount_minor say when pending money becomes available.
       security: *id002
       parameters:
       - name: tenant
@@ -298,6 +1206,589 @@ paths:
           content:
             application/json:
               schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/pricing:
+    get:
+      operationId: getPricing
+      description: >-
+        The test price list in use. basis_points are hundredths of a percent: 150 is 1.50%. A fee is taken
+        when a payment is confirmed (fee_minor and tariff on the payment) and never changes afterwards.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlements:
+    get:
+      operationId: listSettlements
+      description: >-
+        Settlement batches. Open ones (draft, ready) are worked out on every request and come first; their id is the day they are due.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      - name: q
+        in: query
+        schema: {type: string, maxLength: 100}
+      - name: status
+        in: query
+        schema: {type: string, enum: [draft, ready, paid, reconciled]}
+      - name: from
+        in: query
+        schema: {type: string, format: date}
+      - name: to
+        in: query
+        schema: {type: string, format: date}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Settlement'}}, total: {type: integer}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlements/simulate-pay:
+    post:
+      operationId: paySettlement
+      description: >-
+        Pretends that the ready batch was paid to the default bank account. Owner or sandbox_operator with a recent second step. amount_minor is what the person saw. Errors - nothing_to_settle, no_bank_account, settlement_changed.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [amount_minor], properties: {amount_minor: {type: string}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Settlement'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlements/{id}:
+    get:
+      operationId: getSettlement
+      description: >-
+        One paid batch.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Settlement'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlements/{id}/payments:
+    get:
+      operationId: listSettlementPayments
+      description: >-
+        The payments of a batch, as in the list of intents. Also accepts the due day of an open batch.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlements/{id}/simulate-match:
+    post:
+      operationId: matchSettlement
+      description: >-
+        Pretends that the payout was found on the bank statement. Owner or sandbox_operator.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Settlement'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes:
+    get:
+      operationId: listDisputes
+      description: >-
+        Disputes, open ones first. from and to are about the deadline.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 10000, default: 0}}
+      - {name: q, in: query, schema: {type: string, maxLength: 100}}
+      - {name: stage, in: query, schema: {type: string, enum: [evidence_required, submitted, under_review, won, lost, withdrawn]}}
+      - {name: from, in: query, schema: {type: string, format: date}}
+      - {name: to, in: query, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Dispute'}}, total: {type: integer}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/simulate-open:
+    post:
+      operationId: openDispute
+      description: >-
+        Pretends that a customer's bank disputes a confirmed payment. Owner or sandbox_operator. Errors - payment_not_disputable, already_disputed, dispute_exceeds_payment.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [payment_id, amount_minor, reason], properties: {payment_id: {type: string, format: uuid}, amount_minor: {type: integer, minimum: 1}, reason: {type: string, enum: [not_received, not_as_described, duplicate, not_recognised]}}}
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/{id}:
+    get:
+      operationId: getDispute
+      description: >-
+        One dispute.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/{id}/statement:
+    post:
+      operationId: writeDisputeStatement
+      description: >-
+        Keeps the shop's own words as a draft. Owner or maker. Errors - dispute_moved, deadline_passed.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [statement], properties: {statement: {type: string, minLength: 1, maxLength: 2000}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/{id}/files/{kind}:
+    get:
+      operationId: getEvidence
+      description: >-
+        The file, always as a download.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: kind, in: path, required: true, schema: {type: string, enum: [order, delivery, correspondence]}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/pdf: {schema: {type: string, format: binary}}
+            image/png: {schema: {type: string, format: binary}}
+            image/jpeg: {schema: {type: string, format: binary}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: addEvidence
+      description: >-
+        Keeps a file of up to 1,000,000 bytes instead of an earlier one of this kind. The body is the file itself. Owner or maker. Errors - invalid_file, file_too_large, dispute_moved, deadline_passed.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: kind, in: path, required: true, schema: {type: string, enum: [order, delivery, correspondence]}}
+      - {name: name, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 100}}
+      requestBody:
+        required: true
+        content:
+          application/pdf: {schema: {type: string, format: binary}}
+          image/png: {schema: {type: string, format: binary}}
+          image/jpeg: {schema: {type: string, format: binary}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/{id}/submit:
+    post:
+      operationId: submitDispute
+      description: >-
+        Gives the evidence to the bank; it cannot be changed after that. Owner or maker. Errors - no_evidence, dispute_moved, deadline_passed.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/{id}/accept:
+    post:
+      operationId: acceptDispute
+      description: >-
+        Gives the customer their money back without contest. Owner or checker with a recent second step. Error - dispute_moved.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/disputes/{id}/simulate-outcome:
+    post:
+      operationId: decideDispute
+      description: >-
+        Pretends that the bank looks at the dispute or decides it. Owner or sandbox_operator. Error - dispute_moved.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [outcome], properties: {outcome: {type: string, enum: [under_review, won, lost, withdrawn]}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dispute'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlement-accounts:
+    get:
+      operationId: getSettlementAccounts
+      description: >-
+        The bank accounts that may receive settlements, the default first, and the requests to change them.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Banking'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: requestBankAccount
+      description: >-
+        Asks to add a bank account. Owner or maker, with a recent second step. Test details only. Of the number only the last four digits are kept. Errors - bank_account_exists, too_many_bank_accounts (10).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewBankAccount'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankRequest'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlement-accounts/{id}/default:
+    post:
+      operationId: requestDefaultBankAccount
+      description: >-
+        Asks to receive settlements in this approved account. Owner or maker, with a recent second step. One such request at a time (bank_request_open).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankRequest'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlement-accounts/requests/{id}/approve:
+    post:
+      operationId: approveBankRequest
+      description: >-
+        An owner or checker with a recent second step. The first approved account becomes the default. Only an owner may decide on their own request.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Decision'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankRequest'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/settlement-accounts/requests/{id}/reject:
+    post:
+      operationId: rejectBankRequest
+      description: >-
+        The same people as for approve.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Decision'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankRequest'
         default:
           description: Error
           content:
@@ -328,6 +1819,9 @@ paths:
           minimum: 0
           maximum: 10000
           default: 0
+      - name: q
+        in: query
+        schema: {type: string, maxLength: 100}
       responses:
         '200':
           description: Success
@@ -399,6 +1893,9 @@ paths:
           minimum: 0
           maximum: 10000
           default: 0
+      - name: q
+        in: query
+        schema: {type: string, maxLength: 100}
       responses:
         '200':
           description: Success
@@ -439,10 +1936,15 @@ paths:
             schema: *id005
 components:
   securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-cf_session
+      description: Set by signIn. Named cf_session on a developer's computer. Requests that change something also need Origin.
     bearerAuth:
       type: http
       scheme: bearer
-      description: OIDC access token; local short-lived seeded token only in local.
+      description: Short-lived seeded token. Works only on a developer's computer.
   schemas:
     Problem:
       type: object
@@ -500,3 +2002,96 @@ components:
           type: string
           format: uuid
           description: The confirmed payment being refunded. Required for a refund, not accepted otherwise.
+        application_id: {type: string, format: uuid, description: Payments only}
+        customer_id: {type: string, format: uuid, description: Payments only}
+        channel: {type: string, enum: [card, bank_transfer], description: Payments only}
+        reason: {type: string, minLength: 1, maxLength: 200, description: Refunds and transfers only. No personal data.}
+    NewBankAccount:
+      type: object
+      additionalProperties: false
+      required: [bank, account_number, account_name]
+      properties:
+        bank: {type: string, minLength: 2, maxLength: 60}
+        account_number: {type: string, pattern: '^[0-9]{10}$', description: Only the last four digits are kept.}
+        account_name: {type: string, minLength: 2, maxLength: 100}
+    Decision:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
+    BankRequest:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        account_id: {type: string, format: uuid}
+        bank: {type: string}
+        last4: {type: string}
+        kind: {type: string, enum: [add, default]}
+        state: {type: string, enum: [in_review, approved, rejected]}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        decided_at: {type: [string, 'null'], format: date-time}
+        decision_reason: {type: string}
+    Banking:
+      type: object
+      properties:
+        accounts:
+          type: array
+          description: Without rejected ones.
+          items:
+            type: object
+            properties:
+              id: {type: string, format: uuid}
+              bank: {type: string}
+              account_name: {type: string}
+              last4: {type: string}
+              currency: {type: string, enum: [NGN]}
+              state: {type: string, enum: [in_review, approved]}
+              default: {type: boolean}
+              request_id: {type: string, format: uuid, description: The request that added it}
+              created_at: {type: string, format: date-time}
+              decided_at: {type: [string, 'null'], format: date-time}
+        requests:
+          type: array
+          description: Open ones first, then the newest. At most 50.
+          items:
+            $ref: '#/components/schemas/BankRequest'
+    Settlement:
+      type: object
+      description: amount = gross - fees - refunds - transfers - disputes + earlier
+      properties:
+        id: {type: string, description: UUID of a paid batch, or the due day of an open one}
+        reference: {type: string}
+        state: {type: string, enum: [draft, ready, paid, reconciled]}
+        due: {type: string, format: date}
+        gross_minor: {type: string}
+        fees_minor: {type: string}
+        refunds_minor: {type: string, description: Held for open refunds}
+        transfers_minor: {type: string, description: Held for open transfers}
+        disputes_minor: {type: string, description: Held for open disputes}
+        earlier_minor: {type: string, description: Left from before. Below zero after a lost dispute or a shortfall}
+        amount_minor: {type: string}
+        payments: {type: integer}
+        bank: {type: string, description: Empty without an approved account}
+        last4: {type: string}
+        paid_at: {type: [string, 'null'], format: date-time}
+        matched_at: {type: [string, 'null'], format: date-time}
+    Dispute:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        payment_id: {type: string, format: uuid}
+        payment_reference: {type: string}
+        amount_minor: {type: string}
+        reason: {type: string, enum: [not_received, not_as_described, duplicate, not_recognised]}
+        state: {type: string, enum: [evidence_required, submitted, under_review, won, lost, withdrawn]}
+        respond_by: {type: string, format: date}
+        statement: {type: string}
+        accepted: {type: boolean, description: Lost because the shop did not contest it}
+        opened_at: {type: string, format: date-time}
+        submitted_at: {type: [string, 'null'], format: date-time}
+        closed_at: {type: [string, 'null'], format: date-time}
+        files:
+          type: array
+          items: {type: object, properties: {kind: {type: string}, name: {type: string}, type: {type: string}, size: {type: integer}, uploaded_at: {type: string, format: date-time}}}

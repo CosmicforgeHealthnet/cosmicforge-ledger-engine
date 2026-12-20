@@ -21,12 +21,8 @@ services:
     environment:
       <<: *common
       DATABASE_URL: ${API_DATABASE_URL:?separate production API database identity}
+      SECOND_STEP_KEY: ${SECOND_STEP_KEY:?inject from production vault}
       REDIS_URL: ${REDIS_URL:?production authenticated TLS Redis}
-      OIDC_ISSUER: ${OIDC_ISSUER:?production OIDC issuer}
-      OIDC_AUDIENCE: ${OIDC_AUDIENCE:?production OIDC audience}
-      OIDC_INTROSPECTION_URL: ${OIDC_INTROSPECTION_URL:?HTTPS introspection endpoint}
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?production client}
-      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?inject from production vault}
       CORS_ORIGIN: ${CORS_ORIGIN:?exact HTTPS origin}
   worker:
     <<: *runtime
@@ -34,6 +30,10 @@ services:
     environment:
       <<: *common
       DATABASE_URL: ${WORKER_DATABASE_URL:?separate production worker identity}
+      CORS_ORIGIN: ${CORS_ORIGIN:?exact HTTPS origin, used for links in emails}
+      EMAIL_FROM: ${EMAIL_FROM:?sender, such as CosmicForge Pay <pay@example.com>}
+      RESEND_API_KEY: ${RESEND_API_KEY:?inject from production vault}
+      SECOND_STEP_KEY: ${SECOND_STEP_KEY:?inject from production vault}
   migrate:
     <<: *runtime
     restart: "no"

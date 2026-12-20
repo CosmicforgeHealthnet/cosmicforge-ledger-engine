@@ -1,0 +1,113 @@
+package store
+
+import (
+	"context"
+	"time"
+
+	"github.com/cosmicforge-fintech/cufs/internal/identity"
+	"github.com/jackc/pgx/v5"
+)
+
+// Balance says where the money of a merchant is. Total = available + pending + held. Amounts are text,
+// because sums can pass what browsers count exactly. Available is below zero when refunds ask for more than there is.
+type Balance struct {
+	Currency     string `json:"currency"`
+	Mode         string `json:"mode"`
+	PayableMinor string `json:"simulated_payable_minor"` // all confirmed payments, after fees, less what was settled
+	Available    string `json:"available_minor"`
+	Pending      string `json:"pending_minor"` // confirmed, but usable from the next working day
+	Held         string `json:"held_minor"`    // refunds and transfers that wait for approval or are not sent yet, and open disputes
+	// The next day on which pending money becomes available, and how much. Empty when nothing is pending.
+	NextDay          string    `json:"next_day"`
+	NextAmount       string    `json:"next_amount_minor"`
+	PendingTransfers int       `json:"pending_transfers"`
+	AsOf             time.Time `json:"as_of"`
+}
+
+// AvailableOn gives the day on which a payment of the given day can be used: the next working day.
+// It does not know public holidays.
+func AvailableOn(day time.Time) time.Time {
+	day = day.AddDate(0, 0, 1)
+	for day.Weekday() == time.Saturday || day.Weekday() == time.Sunday {
+		day = day.AddDate(0, 0, 1)
+	}
+	return day
+}
+
+// payable is the ledger of what the merchant has: a payment adds to it; its fee, a settlement and a lost dispute take away.
+const (
+	net     = "case when a.id=j.credit_account then j.amount_minor else -j.amount_minor end"
+	payable = `from cufs.journal j join cufs.ledger_accounts a on a.tenant_id=j.tenant_id and a.mode=j.mode and a.id in (j.credit_account,j.debit_account)
+   where j.tenant_id=$1 and j.mode='sandbox' and a.code='SIM_MERCHANT_PAYABLE'`
+)
+
+// held money belongs to the merchant but waits for refunds, transfers and disputes.
+type funds struct {
+	total, refunds, transfers, disputes int64
+	waiting                             int // transfers that wait for approval
+}
+
+func money(ctx context.Context, tx pgx.Tx, tenant string) (m funds, e error) {
+	if e = tx.QueryRow(ctx, "select coalesce(sum("+net+"),0)::bigint "+payable, tenant).Scan(&m.total); e != nil {
+		return m, e
+	}
+	e = tx.QueryRow(ctx, `select coalesce(sum(amount_minor) filter (where kind='refund'),0)::bigint,coalesce(sum(amount_minor) filter (where kind='transfer'),0)::bigint,
+   count(*) filter (where kind='transfer' and state='approval_pending'),
+   (select coalesce(sum(amount_minor),0)::bigint from cufs.disputes where tenant_id=$1 and mode='sandbox' and `+openDispute+`) from cufs.intents
+   where tenant_id=$1 and mode='sandbox' and kind in ('refund','transfer') and state in ('approval_pending','approved')`, tenant).Scan(&m.refunds, &m.transfers, &m.waiting, &m.disputes)
+	return m, e
+}
+
+func (f Financial) Balance(ctx context.Context, p identity.Principal) (Balance, error) {
+	return f.BalanceAt(ctx, p, f.now())
+}
+
+// BalanceAt is Balance as it will be at a moment, if nothing else happens.
+func (f Financial) BalanceAt(ctx context.Context, p identity.Principal, at time.Time) (b Balance, e error) {
+	if !p.Allows("read") {
+		return b, ErrForbidden
+	}
+	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
+		var e error
+		b, _, e = balance(ctx, tx, p.TenantID, at)
+		return e
+	})
+	return
+}
+
+// balance also gives the available money as a number.
+func balance(ctx context.Context, tx pgx.Tx, tenant string, at time.Time) (b Balance, available int64, e error) {
+	b = Balance{Currency: "NGN", Mode: "sandbox", AsOf: at.UTC()}
+	m, e := money(ctx, tx, tenant)
+	if e != nil {
+		return b, 0, e
+	}
+	// The longest wait is from Friday to Monday.
+	rows, e := tx.Query(ctx, "select "+confirmedOn+",sum("+net+")::bigint "+payable+" and j.entry in ('payment','fee') and j.created_at>$2::timestamptz-interval '5 days' group by 1 order by 1", tenant, at)
+	if e != nil {
+		return b, 0, e
+	}
+	defer rows.Close()
+	today := lagosDate(at)
+	var pending, next int64
+	for rows.Next() {
+		var day time.Time
+		var amount int64
+		if e = rows.Scan(&day, &amount); e != nil {
+			return b, 0, e
+		}
+		free := AvailableOn(day)
+		if !free.After(today) {
+			continue
+		}
+		pending += amount
+		if name := free.Format(time.DateOnly); b.NextDay == "" || b.NextDay == name {
+			b.NextDay = name
+			next += amount
+		}
+	}
+	held := m.refunds + m.transfers + m.disputes
+	available = m.total - pending - held
+	b.PayableMinor, b.Available, b.Pending, b.Held, b.NextAmount, b.PendingTransfers = kobo(m.total), kobo(available), kobo(pending), kobo(held), kobo(next), m.waiting
+	return b, available, rows.Err()
+}

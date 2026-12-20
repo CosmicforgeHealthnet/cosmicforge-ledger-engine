@@ -28,6 +28,15 @@ type Publisher interface {
 type Financial struct {
 	Pool      *pgxpool.Pool
 	Publisher Publisher
+	// Now is the clock. Tests change it, because money becomes available only on a later day.
+	Now func() time.Time
+}
+
+func (f Financial) now() time.Time {
+	if f.Now != nil {
+		return f.Now()
+	}
+	return time.Now()
 }
 
 func Actor(p identity.Principal) string {
@@ -35,16 +44,42 @@ func Actor(p identity.Principal) string {
 	return hex.EncodeToString(v[:])
 }
 func isUnique(e error) bool { var pg *pgconn.PgError; return errors.As(e, &pg) && pg.Code == "23505" }
+func isMissing(e error) bool {
+	var pg *pgconn.PgError
+	return errors.As(e, &pg) && pg.Code == "23503"
+}
 
-const columns = "id::text,kind,amount_minor,currency,reference,state,created_by,created_at,mode,coalesce(payment_id::text,'')"
+type Intent = financial.Intent
+
+const (
+	ofPayment = "from cufs.intents r where r.tenant_id=intents.tenant_id and r.mode=intents.mode and r.payment_id=intents.id and intents.kind='payment' and r.state="
+	ofDispute = "from cufs.disputes ds where (ds.tenant_id,ds.mode,ds.payment_id)=(intents.tenant_id,intents.mode,intents.id)"
+	columns   = `intents.id::text,intents.kind,intents.amount_minor,intents.currency,intents.reference,intents.state,intents.created_by,intents.created_at,intents.mode,
+ coalesce(intents.payment_id::text,''),intents.updated_at,
+ coalesce((select p.amount_minor from cufs.intents p where (p.tenant_id,p.mode,p.id)=(intents.tenant_id,intents.mode,intents.payment_id)),0),
+ coalesce(intents.application_id::text,''),coalesce((select a.name from cufs.applications a where (a.tenant_id,a.mode,a.id)=(intents.tenant_id,intents.mode,intents.application_id)),''),
+ coalesce(intents.customer_id::text,''),coalesce((select c.reference from cufs.customers c where (c.tenant_id,c.mode,c.id)=(intents.tenant_id,intents.mode,intents.customer_id)),''),
+ coalesce(intents.channel,''),coalesce(intents.reason,''),
+ coalesce((select v.reason from cufs.approvals v where (v.tenant_id,v.mode,v.intent_id)=(intents.tenant_id,intents.mode,intents.id)),''),
+ (select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `'approved'),(select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `'approval_pending'),
+ coalesce(intents.fee_minor,0),coalesce(intents.tariff,''),
+ coalesce((select s.reference from cufs.settlement_payments sp join cufs.settlements s on (s.tenant_id,s.mode,s.id)=(sp.tenant_id,sp.mode,sp.settlement_id)
+  where (sp.tenant_id,sp.mode,sp.payment_id)=(intents.tenant_id,intents.mode,intents.id)),''),
+ coalesce((select ds.id::text ` + ofDispute + `),''),coalesce((select ds.state ` + ofDispute + `),''),coalesce((select ds.amount_minor ` + ofDispute + ` and ds.state not in ('won','withdrawn')),0)`
+)
 
 func scan(row pgx.Row) (financial.Intent, error) {
 	var i financial.Intent
-	var at time.Time
-	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID)
-	i.CreatedAt = at.UTC().Format(time.RFC3339Nano)
+	var at, changed time.Time
+	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
+		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FeeMinor, &i.Tariff, &i.Settlement,
+		&i.DisputeID, &i.DisputeState, &i.DisputedMinor)
+	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound
+	}
+	if i.State == "sandbox_confirmed" { // its last change
+		i.SettlesOn = AvailableOn(lagosDate(changed)).Format(time.DateOnly)
 	}
 	return i, e
 }
@@ -57,7 +92,7 @@ func get(ctx context.Context, tx pgx.Tx, tenant, id string, lock bool) (financia
 }
 
 // checkRefund requires a confirmed payment with enough left to refund. Pending and approved
-// refunds both count. The row lock makes concurrent refunds of one payment take turns, and the
+// refunds both count, and so does a dispute. The row lock makes concurrent refunds of one payment take turns, and the
 // sum must stay a separate statement so that it sees refunds committed while waiting.
 func checkRefund(ctx context.Context, tx pgx.Tx, tenant string, in financial.CreateIntent) error {
 	pay, e := get(ctx, tx, tenant, in.PaymentID, true)
@@ -70,15 +105,18 @@ func checkRefund(ctx context.Context, tx pgx.Tx, tenant string, in financial.Cre
 	if pay.Kind != "payment" || pay.State != "sandbox_confirmed" || pay.Currency != in.Currency {
 		return ErrPaymentNotRefundable
 	}
-	var reserved int64
-	if e = tx.QueryRow(ctx, `select coalesce(sum(amount_minor),0)::bigint from cufs.intents
-    where tenant_id=$1 and mode='sandbox' and payment_id=$2 and state in ('approval_pending','approved')`, tenant, in.PaymentID).Scan(&reserved); e != nil {
-		return e
+	used, e := reserved(ctx, tx, tenant, in.PaymentID)
+	if e == nil && in.AmountMinor > pay.AmountMinor-used {
+		e = ErrRefundExceedsPayment
 	}
-	if in.AmountMinor > pay.AmountMinor-reserved {
-		return ErrRefundExceedsPayment
-	}
-	return nil
+	return e
+}
+
+// reserved is what refunds and a dispute already take of a payment.
+func reserved(ctx context.Context, tx pgx.Tx, tenant, payment string) (n int64, e error) {
+	e = tx.QueryRow(ctx, `select ((select coalesce(sum(amount_minor),0) from cufs.intents where tenant_id=$1 and mode='sandbox' and payment_id=$2 and state in ('approval_pending','approved'))
+   +(select coalesce(sum(amount_minor),0) from cufs.disputes where tenant_id=$1 and mode='sandbox' and payment_id=$2 and state not in ('won','withdrawn')))::bigint`, tenant, payment).Scan(&n)
+	return
 }
 func (f Financial) event(ctx context.Context, tx pgx.Tx, p identity.Principal, typ, id string) error {
 	if _, e := tx.Exec(ctx, `insert into cufs.audit_events(tenant_id,mode,actor,action,aggregate_id) values($1,'sandbox',$2,$3,$4)`, p.TenantID, Actor(p), typ, id); e != nil {
@@ -120,8 +158,22 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 				return e
 			}
 		}
-		out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id)
-    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid) returning `+columns, p.TenantID, id, in.Kind, in.AmountMinor, in.Currency, in.Reference, financial.InitialState(in.Kind), Actor(p), in.PaymentID))
+		if in.Kind == "transfer" {
+			if e = payoutLock(ctx, tx, p.TenantID); e != nil {
+				return e
+			}
+			if _, available, e := balance(ctx, tx, p.TenantID, f.now()); e != nil {
+				return e
+			} else if in.AmountMinor > available {
+				return ErrNotEnoughFunds
+			}
+		}
+		out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason)
+    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,'')) returning `+columns,
+			p.TenantID, id, in.Kind, in.AmountMinor, in.Currency, in.Reference, financial.InitialState(in.Kind), Actor(p), in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason))
+		if isMissing(e) { // an application or customer that this merchant does not have
+			return ErrNotFound
+		}
 		if isUnique(e) {
 			return ErrConflict
 		}
@@ -139,28 +191,6 @@ func (f Financial) Get(ctx context.Context, p identity.Principal, id string) (ou
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error { var x error; out, x = get(ctx, tx, p.TenantID, id, false); return x })
 	return
 }
-func (f Financial) List(ctx context.Context, p identity.Principal, limit, offset int) (out []financial.Intent, e error) {
-	out = []financial.Intent{}
-	if !p.Allows("read") {
-		return out, ErrForbidden
-	}
-	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
-		rows, e := tx.Query(ctx, "select "+columns+" from cufs.intents where tenant_id=$1 and mode='sandbox' order by created_at desc,id desc limit $2 offset $3", p.TenantID, limit, offset)
-		if e != nil {
-			return e
-		}
-		defer rows.Close()
-		for rows.Next() {
-			i, e := scan(rows)
-			if e != nil {
-				return e
-			}
-			out = append(out, i)
-		}
-		return rows.Err()
-	})
-	return
-}
 func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decision, reason string) (out financial.Intent, e error) {
 	if !p.Allows("approve") {
 		return out, ErrForbidden
@@ -173,7 +203,8 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 		if e != nil {
 			return e
 		}
-		if i.CreatedBy == Actor(p) {
+		owner := p.Role == "owner"
+		if i.CreatedBy == Actor(p) && !owner {
 			return ErrForbidden
 		}
 		if i.State == decision {
@@ -191,10 +222,10 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 		if decision == "approved" && i.Kind == "refund" && i.PaymentID == "" {
 			return ErrPaymentNotRefundable
 		}
-		if !financial.CanDecide(i.State, i.CreatedBy, Actor(p)) {
+		if !financial.CanDecide(i.State, i.CreatedBy, Actor(p), owner) {
 			return ErrConflict
 		}
-		_, e = tx.Exec(ctx, `insert into cufs.approvals(tenant_id,mode,intent_id,maker,checker,decision,reason) values($1,'sandbox',$2,$3,$4,$5,$6)`, p.TenantID, id, i.CreatedBy, Actor(p), decision, reason)
+		_, e = tx.Exec(ctx, `insert into cufs.approvals(tenant_id,mode,intent_id,maker,checker,decision,reason,by_owner) values($1,'sandbox',$2,$3,$4,$5,$6,$7)`, p.TenantID, id, i.CreatedBy, Actor(p), decision, reason, owner)
 		if e != nil {
 			return e
 		}
@@ -225,17 +256,30 @@ func (f Financial) ConfirmSandbox(ctx context.Context, p identity.Principal, id 
 			return ErrConflict
 		}
 		_, e = tx.Exec(ctx, `insert into cufs.ledger_accounts(tenant_id,mode,code,currency,normal_side)
-   values($1,'sandbox','SIM_CLEARING','NGN','debit'),($1,'sandbox','SIM_MERCHANT_PAYABLE','NGN','credit') on conflict do nothing`, p.TenantID)
+   values($1,'sandbox','SIM_CLEARING','NGN','debit'),($1,'sandbox','SIM_MERCHANT_PAYABLE','NGN','credit'),($1,'sandbox','SIM_FEE_INCOME','NGN','credit') on conflict do nothing`, p.TenantID)
 		if e != nil {
 			return e
 		}
-		_, e = tx.Exec(ctx, `insert into cufs.journal(tenant_id,mode,intent_id,debit_account,credit_account,amount_minor,currency,evidence_type)
-   select $1,'sandbox',$2,d.id,c.id,$3,'NGN','sandbox_simulation' from cufs.ledger_accounts d cross join cufs.ledger_accounts c
-   where d.tenant_id=$1 and d.mode='sandbox' and d.code='SIM_CLEARING' and c.tenant_id=$1 and c.mode='sandbox' and c.code='SIM_MERCHANT_PAYABLE'`, p.TenantID, id, i.AmountMinor)
+		prices, e := pricing(ctx, tx)
 		if e != nil {
 			return e
 		}
-		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_confirmed',updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2 returning "+columns, p.TenantID, id))
+		fee := financial.Fee(i.AmountMinor, prices.rate(i.Channel))
+		for _, x := range []struct {
+			entry, debit, credit string
+			amount               int64
+		}{{"payment", "SIM_CLEARING", "SIM_MERCHANT_PAYABLE", i.AmountMinor}, {"fee", "SIM_MERCHANT_PAYABLE", "SIM_FEE_INCOME", fee}} {
+			if x.amount == 0 {
+				continue
+			}
+			_, e = tx.Exec(ctx, `insert into cufs.journal(tenant_id,mode,intent_id,debit_account,credit_account,amount_minor,currency,evidence_type,entry)
+   select $1,'sandbox',$2,d.id,c.id,$3,'NGN','sandbox_simulation',$4 from cufs.ledger_accounts d cross join cufs.ledger_accounts c
+   where d.tenant_id=$1 and d.mode='sandbox' and d.code=$5 and c.tenant_id=$1 and c.mode='sandbox' and c.code=$6`, p.TenantID, id, x.amount, x.entry, x.debit, x.credit)
+			if e != nil {
+				return e
+			}
+		}
+		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_confirmed',updated_at=now(),fee_minor=$3,tariff=$4 where tenant_id=$1 and mode='sandbox' and id=$2 returning "+columns, p.TenantID, id, fee, prices.Version))
 		if e != nil {
 			return e
 		}
@@ -244,20 +288,28 @@ func (f Financial) ConfirmSandbox(ctx context.Context, p identity.Principal, id 
 	return
 }
 
-type Balance struct {
-	Currency     string `json:"currency"`
-	Mode         string `json:"mode"`
-	PayableMinor string `json:"simulated_payable_minor"`
-}
-
-func (f Financial) Balance(ctx context.Context, p identity.Principal) (b Balance, e error) {
-	b = Balance{Currency: "NGN", Mode: "sandbox"}
-	if !p.Allows("read") {
-		return b, ErrForbidden
+// FailSandbox pretends that the customer's payment did not go through. No money was or will be recorded.
+func (f Financial) FailSandbox(ctx context.Context, p identity.Principal, id string) (out financial.Intent, e error) {
+	if !p.Allows("simulate") {
+		return out, ErrForbidden
 	}
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select coalesce(sum(j.amount_minor),0)::text from cufs.journal j join cufs.ledger_accounts a on (a.tenant_id,a.mode,a.id)=(j.tenant_id,j.mode,j.credit_account)
-  where j.tenant_id=$1 and j.mode='sandbox' and a.code='SIM_MERCHANT_PAYABLE'`, p.TenantID).Scan(&b.PayableMinor)
+		i, e := get(ctx, tx, p.TenantID, id, true)
+		if e != nil {
+			return e
+		}
+		if i.State == "sandbox_failed" {
+			out = i
+			return nil
+		}
+		if i.Kind != "payment" || i.State != "created" {
+			return ErrConflict
+		}
+		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_failed',updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2 returning "+columns, p.TenantID, id))
+		if e != nil {
+			return e
+		}
+		return f.event(ctx, tx, p, "intent.sandbox_failed", id)
 	})
 	return
 }

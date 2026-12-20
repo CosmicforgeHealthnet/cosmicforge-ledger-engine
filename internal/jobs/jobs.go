@@ -5,11 +5,15 @@ import (
 	"errors"
 	"github.com/cosmicforge-fintech/cufs/internal/events"
 	"github.com/cosmicforge-fintech/cufs/internal/financial"
+	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"log/slog"
+	"strings"
+	"time"
 )
 
 type Deliver struct {
@@ -20,7 +24,8 @@ func (Deliver) Kind() string { return "cufs_event_observe_v1" }
 
 type Worker struct {
 	river.WorkerDefaults[Deliver]
-	Pool *pgxpool.Pool
+	Pool  *pgxpool.Pool
+	Queue *river.Client[pgx.Tx]
 }
 
 func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
@@ -40,21 +45,108 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 		_, e := tx.Exec(ctx, `INSERT INTO cufs.event_receipts(tenant_id,mode,event_id,consumer)
     SELECT tenant_id,mode,id,'sandbox_observer_v1' FROM cufs.outbox WHERE tenant_id=$1 AND mode='sandbox' AND id=$2
     ON CONFLICT DO NOTHING`, ev.TenantID, ev.ID)
-		return e
+		if e != nil {
+			return e
+		}
+		// Notifications and their emails are queued together with the receipt: all of them or none.
+		notify := "select notification::text from cufs.notify_event($1,$2) where send"
+		switch about, _, _ := strings.Cut(ev.Type, "."); about {
+		case "bank":
+			notify = "select notification::text from cufs.notify_bank($1,$2) where send"
+		case "settlement":
+			notify = "select notification::text from cufs.notify_settlement($1,$2) where send"
+		case "dispute":
+			notify = "select notification::text from cufs.notify_dispute($1,$2) where send"
+		}
+		return sendAll(ctx, tx, w.Queue, notify, ev.TenantID, ev.ID)
 	})
 }
-func Client(pool *pgxpool.Pool, workers int) (*river.Client[pgx.Tx], error) {
-	reg := river.NewWorkers()
-	river.AddWorker(reg, &Worker{Pool: pool})
-	cfg := &river.Config{Workers: reg}
-	if workers > 0 {
-		cfg.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: workers}}
+
+// sendAll queues an email for every notification that the query made.
+func sendAll(ctx context.Context, tx pgx.Tx, queue *river.Client[pgx.Tx], query string, args ...any) error {
+	rows, e := tx.Query(ctx, query, args...)
+	if e != nil {
+		return e
 	}
-	return river.NewClient(riverpgxv5.New(pool), cfg)
+	ids, e := pgx.CollectRows(rows, pgx.RowTo[string])
+	if e != nil || len(ids) == 0 {
+		return e
+	}
+	batch := make([]river.InsertManyParams, len(ids))
+	for i, id := range ids {
+		batch[i] = river.InsertManyParams{Args: Email{NotificationID: id}}
+	}
+	_, e = queue.InsertManyTx(ctx, tx, batch)
+	return e
+}
+
+// Inserter queues jobs but never runs them. The API uses it.
+func Inserter(pool *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
+	return river.NewClient(riverpgxv5.New(pool), &river.Config{})
+}
+
+// Options are what the worker needs to tell people about events.
+type Options struct {
+	Workers int
+	Mail    Mailer
+	WebURL  string
+	Log     *slog.Logger
+	Steps   secondstep.Key
+}
+
+// Runner runs jobs: events in one queue, email in another.
+func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
+	queue, e := Inserter(pool)
+	if e != nil {
+		return nil, e
+	}
+	reg := river.NewWorkers()
+	river.AddWorker(reg, &Worker{Pool: pool, Queue: queue})
+	river.AddWorker(reg, &AccountWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL, Queue: queue})
+	river.AddWorker(reg, &SignUpWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
+	river.AddWorker(reg, &StepCodeWorker{Pool: pool, Mail: o.Mail, Steps: o.Steps})
+	river.AddWorker(reg, &InvitationWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
+	river.AddWorker(reg, &TeamWorker{Pool: pool, Queue: queue})
+	river.AddWorker(reg, &EmailWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
+	river.AddWorker(reg, &CleanUpWorker{Pool: pool})
+	return river.NewClient(riverpgxv5.New(pool), &river.Config{
+		Workers: reg, Logger: slog.New(slog.DiscardHandler), ErrorHandler: failures{o.Log},
+		Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: o.Workers}, emailQueue: {MaxWorkers: 2}},
+		PeriodicJobs: []*river.PeriodicJob{river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour), func() (river.JobArgs, *river.InsertOpts) { return CleanUp{}, nil }, &river.PeriodicJobOpts{RunOnStart: true})},
+	})
 }
 
 type Publisher struct{ Client *river.Client[pgx.Tx] }
 
+// Announce queues an account event. It carries only the event's ID.
+func (p Publisher) Announce(ctx context.Context, tx pgx.Tx, event string) error {
+	_, e := p.Client.InsertTx(ctx, tx, AccountEvent{ID: event}, nil)
+	return e
+}
+
+// AnnounceSignUp queues the answer to a sign-up. It carries only the sign-up's ID.
+func (p Publisher) AnnounceSignUp(ctx context.Context, tx pgx.Tx, id string) error {
+	_, e := p.Client.InsertTx(ctx, tx, SignUp{ID: id}, nil)
+	return e
+}
+
+// AnnounceCode queues the email with a challenge's code. It carries only the challenge's ID.
+func (p Publisher) AnnounceCode(ctx context.Context, tx pgx.Tx, id string) error {
+	_, e := p.Client.InsertTx(ctx, tx, StepCode{ID: id}, nil)
+	return e
+}
+
+// AnnounceInvitation queues the email of an invitation. It carries only the invitation's ID.
+func (p Publisher) AnnounceInvitation(ctx context.Context, tx pgx.Tx, id string) error {
+	_, e := p.Client.InsertTx(ctx, tx, Invitation{ID: id}, nil)
+	return e
+}
+
+// AnnounceTeam queues a change of a shop's team. It carries only the event's ID.
+func (p Publisher) AnnounceTeam(ctx context.Context, tx pgx.Tx, id string) error {
+	_, e := p.Client.InsertTx(ctx, tx, TeamEvent{ID: id}, nil)
+	return e
+}
 func (p Publisher) Publish(ctx context.Context, tx pgx.Tx, ev events.Event) error {
 	if e := tx.QueryRow(ctx, `INSERT INTO cufs.outbox(tenant_id,mode,event_type,aggregate_id,version)
  VALUES($1,'sandbox',$2,$3,$4) RETURNING id::text`, ev.TenantID, ev.Type, ev.AggregateID, ev.Version).Scan(&ev.ID); e != nil {

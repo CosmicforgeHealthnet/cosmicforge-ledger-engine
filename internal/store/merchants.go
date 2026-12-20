@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cosmicforge-fintech/cufs/internal/identity"
 	"github.com/cosmicforge-fintech/cufs/internal/telemetry"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,16 +24,11 @@ var (
 	ErrLastOwner        = errors.New("refused: this is the merchant's only owner; add another owner first")
 )
 
-var subject = regexp.MustCompile(`^[A-Za-z0-9._|:-]{1,255}$`)
 var uuid = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
 // Merchants administers merchants and their members. It needs the migration role:
 // the API's own database account deliberately cannot change who has access.
-type Merchants struct {
-	Pool *pgxpool.Pool
-	// Issuer is the login provider the members sign in with.
-	Issuer string
-}
+type Merchants struct{ Pool *pgxpool.Pool }
 
 type Member struct {
 	User string `json:"user"`
@@ -45,14 +41,21 @@ type Merchant struct {
 	Members   []Member  `json:"members"`
 }
 
-func checkUser(user string) error {
-	if strings.Contains(user, "@") {
-		return errors.New("give the login provider's user ID, not an email address")
+// member finds the account behind an email.
+func (m Merchants) member(ctx context.Context, user string) (identity.Principal, error) {
+	email, ok := Email(user)
+	if !ok {
+		return identity.Principal{}, errors.New("give the email of the member's account")
 	}
-	if !subject.MatchString(user) {
-		return errors.New("invalid user ID")
+	p := identity.Principal{Issuer: AccountIssuer}
+	e := m.Pool.QueryRow(ctx, "select id::text from cufs.accounts where email=$1 and active", email).Scan(&p.Subject)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return p, ErrAccountNotFound
 	}
-	return nil
+	if e != nil {
+		return p, failed("find the account", e)
+	}
+	return p, nil
 }
 
 // Create adds a merchant with its first owner.
@@ -61,18 +64,19 @@ func (m Merchants) Create(ctx context.Context, name, owner string) (Merchant, er
 	if name == "" || len([]rune(name)) > 120 {
 		return Merchant{}, errors.New("the merchant name must be 1 to 120 characters")
 	}
-	if e := checkUser(owner); e != nil {
+	who, e := m.member(ctx, owner)
+	if e != nil {
 		return Merchant{}, e
 	}
 	out := Merchant{Name: name, Members: []Member{{owner, "owner"}}}
-	e := pgx.BeginFunc(ctx, m.Pool, func(tx pgx.Tx) error {
+	e = pgx.BeginFunc(ctx, m.Pool, func(tx pgx.Tx) error {
 		if e := tx.QueryRow(ctx, "insert into cufs.tenants(name) values($1) returning id::text,created_at", name).Scan(&out.ID, &out.CreatedAt); e != nil {
 			return e
 		}
-		if e := m.put(ctx, tx, out.ID, owner, "owner"); e != nil {
+		if e := put(ctx, tx, out.ID, who, "owner"); e != nil {
 			return e
 		}
-		return audit(ctx, tx, out.ID, "merchant.created owner="+owner)
+		return audit(ctx, tx, out.ID, "merchant.created owner="+who.Subject)
 	})
 	if e != nil {
 		return Merchant{}, failed("create merchant", e)
@@ -82,7 +86,8 @@ func (m Merchants) Create(ctx context.Context, name, owner string) (Merchant, er
 
 // SetMember adds a member, or changes the role of an existing or removed one.
 func (m Merchants) SetMember(ctx context.Context, merchant, user, role string) error {
-	if e := checkUser(user); e != nil {
+	who, e := m.member(ctx, user)
+	if e != nil {
 		return e
 	}
 	if !slices.Contains(Roles, role) {
@@ -90,41 +95,44 @@ func (m Merchants) SetMember(ctx context.Context, merchant, user, role string) e
 	}
 	return m.change(ctx, merchant, func(tx pgx.Tx) error {
 		if role != "owner" {
-			if e := m.keepOwner(ctx, tx, merchant, user); e != nil {
+			if e := keepOwner(ctx, tx, merchant, who); e != nil {
 				return e
 			}
 		}
-		if e := m.put(ctx, tx, merchant, user, role); e != nil {
+		if e := put(ctx, tx, merchant, who, role); e != nil {
 			return e
 		}
-		return audit(ctx, tx, merchant, "member.set user="+user+" role="+role)
+		return audit(ctx, tx, merchant, "member.set user="+who.Subject+" role="+role)
 	})
 }
 
 // RemoveMember ends a member's access. The record is kept, because past actions refer to it.
 func (m Merchants) RemoveMember(ctx context.Context, merchant, user string) error {
-	if e := checkUser(user); e != nil {
+	who, e := m.member(ctx, user)
+	if e != nil {
 		return e
 	}
 	return m.change(ctx, merchant, func(tx pgx.Tx) error {
-		if e := m.keepOwner(ctx, tx, merchant, user); e != nil {
+		if e := keepOwner(ctx, tx, merchant, who); e != nil {
 			return e
 		}
-		r, e := tx.Exec(ctx, "update cufs.memberships set active=false where tenant_id=$1 and issuer=$2 and subject=$3 and active", merchant, m.Issuer, user)
+		r, e := tx.Exec(ctx, "update cufs.memberships set active=false where tenant_id=$1 and issuer=$2 and subject=$3 and active", merchant, who.Issuer, who.Subject)
 		if e != nil {
 			return e
 		}
 		if r.RowsAffected() == 0 {
 			return ErrMemberNotFound
 		}
-		return audit(ctx, tx, merchant, "member.removed user="+user)
+		return audit(ctx, tx, merchant, "member.removed user="+who.Subject)
 	})
 }
 
 // List returns active merchants with their active members.
 func (m Merchants) List(ctx context.Context) ([]Merchant, error) {
-	rows, e := m.Pool.Query(ctx, `select t.id::text,t.name,t.created_at,m.subject,m.role from cufs.tenants t
- left join cufs.memberships m on m.tenant_id=t.id and m.active and m.issuer=$1 where t.active order by t.created_at,t.id,m.role,m.subject`, m.Issuer)
+	rows, e := m.Pool.Query(ctx, `select t.id::text,t.name,t.created_at,coalesce(a.email,m.subject),m.role from cufs.tenants t
+ left join cufs.memberships m on m.tenant_id=t.id and m.active and m.issuer=$1
+ left join cufs.accounts a on a.id::text=m.subject
+ where t.active order by t.created_at,t.id,m.role,coalesce(a.email,m.subject)`, AccountIssuer)
 	if e != nil {
 		return nil, failed("list merchants", e)
 	}
@@ -172,10 +180,10 @@ func (m Merchants) change(ctx context.Context, merchant string, fn func(pgx.Tx) 
 	return failed("change members", e)
 }
 
-func (m Merchants) keepOwner(ctx context.Context, tx pgx.Tx, merchant, user string) error {
+func keepOwner(ctx context.Context, tx pgx.Tx, merchant string, who identity.Principal) error {
 	var owner, others bool
-	if e := tx.QueryRow(ctx, `select coalesce(bool_or(issuer=$2 and subject=$3),false),coalesce(bool_or(issuer<>$2 or subject<>$3),false)
- from cufs.memberships where tenant_id=$1 and role='owner' and active`, merchant, m.Issuer, user).Scan(&owner, &others); e != nil {
+	if e := tx.QueryRow(ctx, `select coalesce(bool_or(subject=$3),false),coalesce(bool_or(subject<>$3),false)
+ from cufs.memberships where tenant_id=$1 and issuer=$2 and role='owner' and active`, merchant, who.Issuer, who.Subject).Scan(&owner, &others); e != nil {
 		return e
 	}
 	if owner && !others {
@@ -184,9 +192,9 @@ func (m Merchants) keepOwner(ctx context.Context, tx pgx.Tx, merchant, user stri
 	return nil
 }
 
-func (m Merchants) put(ctx context.Context, tx pgx.Tx, merchant, user, role string) error {
+func put(ctx context.Context, tx pgx.Tx, merchant string, who identity.Principal, role string) error {
 	_, e := tx.Exec(ctx, `insert into cufs.memberships(tenant_id,issuer,subject,role) values($1,$2,$3,$4)
- on conflict(tenant_id,issuer,subject) do update set role=excluded.role,active=true`, merchant, m.Issuer, user, role)
+ on conflict(tenant_id,issuer,subject) do update set role=excluded.role,active=true`, merchant, who.Issuer, who.Subject, role)
 	return e
 }
 

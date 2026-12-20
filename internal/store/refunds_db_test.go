@@ -31,8 +31,8 @@ func TestPartialRefundsAreCappedAtThePayment(t *testing.T) {
 	if _, e = x.refund(pay.ID, 1500); e != nil {
 		t.Fatal(e)
 	}
-	x.wantBalance("2500") // approval moves no money
-	x.wantCounts(map[string]int{"journal": 1})
+	x.wantBalance("2462") // the payment less its fee: approval moves no money
+	x.wantCounts(map[string]int{"journal": 2})
 }
 func TestRefundNeedsAConfirmedPaymentOfTheSameMerchant(t *testing.T) {
 	x := setup(t)
@@ -113,7 +113,7 @@ func TestUnlinkedRefundCanOnlyBeRejected(t *testing.T) {
 	if e := x.exec(x.api, rawIntent, x.ID, "refund", 100, testdb.Key(), nil); e != nil {
 		t.Fatal(e)
 	}
-	list, e := x.f.List(ctx, x.As("owner"), 1, 0)
+	list, _, e := x.f.List(ctx, x.As("owner"), store.IntentFilter{Limit: 1})
 	if e != nil || len(list) != 1 || list[0].PaymentID != "" {
 		t.Fatal(list, e)
 	}

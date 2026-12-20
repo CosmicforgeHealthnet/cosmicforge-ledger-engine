@@ -106,9 +106,32 @@ func run() error {
 	// Role creation/bootstrap is infrastructure-owned. No runtime role can grant itself access.
 	_, e = lock.Exec(ctx, `GRANT USAGE ON SCHEMA cufs TO cufs_api,cufs_worker;
  GRANT SELECT ON cufs.schema_migrations,cufs.database_environment TO cufs_api,cufs_worker;
- GRANT EXECUTE ON FUNCTION cufs.membership_role(text,text,uuid),cufs.merchants_of(text,text) TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.membership_role(text,text,uuid),cufs.merchants_of(text,text),cufs.account_password(text),cufs.sign_in_failed(text),
+ cufs.open_session(uuid,text,text,text,text),cufs.session_account(text),cufs.close_session(text),cufs.password_code_email(text),cufs.set_password(text,text),
+ cufs.session_peek(text),cufs.request_password(text),cufs.my_notifications(uuid,integer,integer),cufs.my_unread(uuid),cufs.mark_read(uuid,uuid,boolean),
+ cufs.my_settings(uuid),cufs.set_setting(uuid,text,boolean),
+ cufs.sign_up(text,text,text),cufs.open_sign_up(text),cufs.confirm_sign_up(text),
+ cufs.begin_sign_in(text,uuid,text,text),cufs.begin_confirm(text,text),cufs.try_challenge(text),cufs.finish_challenge(text,bigint,text,text,text,text,boolean),
+ cufs.fail_challenge(text,text),cufs.challenge_again(text),cufs.session_fresh(text),cufs.second_step_state(uuid),cufs.start_authenticator(text,bytea),
+ cufs.pending_authenticator(text),cufs.confirm_authenticator(text,uuid,bigint,text[]),cufs.remove_authenticator(text),cufs.new_backup_codes(text,text[]),
+ cufs.team_members(text,uuid),cufs.team_invitations(text,uuid),cufs.invite_member(text,uuid,text,text),cufs.cancel_invitation(text,uuid,uuid),
+ cufs.change_member(text,uuid,uuid,text),cufs.open_invitation(text),cufs.accept_invitation(text,text),
+ cufs.name_session(text,text),cufs.my_sessions(text),cufs.close_other_sessions(text) TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.notify_event(uuid,uuid),cufs.account_notice(uuid),cufs.email_password_code(uuid,text),cufs.notify_account(uuid),
+ cufs.notification_mail(uuid),cufs.finish_mail(uuid,boolean),cufs.clean_up(),
+ cufs.sign_up_notice(uuid),cufs.email_sign_up_code(uuid,text),cufs.challenge_mail(uuid),
+ cufs.invitation_notice(uuid),cufs.email_invitation_code(uuid,text),cufs.notify_team(uuid),cufs.notify_bank(uuid,uuid),cufs.notify_settlement(uuid,uuid),cufs.notify_dispute(uuid,uuid) TO cufs_worker;
  GRANT SELECT,INSERT ON cufs.intents,cufs.idempotency,cufs.approvals,cufs.ledger_accounts,cufs.journal,cufs.audit_events,cufs.outbox,cufs.applications,cufs.customers TO cufs_api;
- GRANT UPDATE(state,updated_at) ON cufs.intents TO cufs_api;
+ GRANT UPDATE(state,updated_at,fee_minor,tariff) ON cufs.intents TO cufs_api;
+ GRANT SELECT ON cufs.tariffs TO cufs_api;
+ GRANT SELECT,INSERT ON cufs.bank_accounts,cufs.bank_requests TO cufs_api;
+ GRANT UPDATE(state,is_default) ON cufs.bank_accounts TO cufs_api;
+ GRANT UPDATE(state,checker,by_owner,reason,decided_at) ON cufs.bank_requests TO cufs_api;
+ GRANT SELECT,INSERT ON cufs.settlements,cufs.settlement_payments TO cufs_api;
+ GRANT UPDATE(state,matched_by,matched_at) ON cufs.settlements TO cufs_api;
+ GRANT SELECT,INSERT ON cufs.disputes,cufs.dispute_files TO cufs_api;
+ GRANT UPDATE(state,statement,submitted_by,submitted_at,accepted_by,closed_at) ON cufs.disputes TO cufs_api;
+ GRANT UPDATE(name,type,content,uploaded_by,uploaded_at) ON cufs.dispute_files TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;
