@@ -51,13 +51,23 @@ func TestMakerChecker(t *testing.T) {
 		t.Fatal("invalid transition")
 	}
 }
+func TestEmptyReferenceIsMadeBySystem(t *testing.T) {
+	if (CreateIntent{Kind: "payment", AmountMinor: 1, Currency: "NGN"}).Validate() != nil {
+		t.Fatal("an empty reference must be allowed")
+	}
+	id := "0f8fad5b-d9cb-469f-a165-70867728950e"
+	got := SystemReference("refund", id)
+	if got != "RFD-0F8FAD5BD9CB469FA16570867728950E" || !refPattern.MatchString(got) {
+		t.Fatalf("system reference %q", got)
+	}
+}
 func FuzzReference(f *testing.F) {
 	f.Add("ORDER-001")
 	f.Add("")
 	f.Add("hello <script>")
 	f.Fuzz(func(t *testing.T, s string) {
 		i := CreateIntent{Kind: "payment", AmountMinor: 100, Currency: "NGN", Reference: s}
-		if i.Validate() == nil && (len(s) == 0 || len(s) > 100) {
+		if i.Validate() == nil && len(s) > 100 {
 			t.Fatal("invalid reference accepted")
 		}
 	})

@@ -172,6 +172,26 @@ func TestPaymentLifecycle(t *testing.T) {
 		t.Fatal(truth)
 	}
 }
+func TestEmptyReferenceIsMadeBySystem(t *testing.T) {
+	c := setup(t)
+	key := testdb.Key()
+	for _, in := range []string{`{"kind":"payment","amount_minor":2500,"currency":"NGN"}`, `{"kind":"payment","amount_minor":2500,"currency":"NGN","reference":""}`} {
+		first := c.do("maker", "POST", "/intents", in, "Idempotency-Key", testdb.Key())
+		c.want(first, 201, "")
+		want := "PAY-" + strings.ToUpper(strings.ReplaceAll(first.Body["id"].(string), "-", ""))
+		if first.Body["reference"] != want {
+			t.Fatalf("reference %v, want %s", first.Body["reference"], want)
+		}
+	}
+	in := `{"kind":"payment","amount_minor":2500,"currency":"NGN"}`
+	first := c.do("maker", "POST", "/intents", in, "Idempotency-Key", key)
+	replay := c.do("maker", "POST", "/intents", in, "Idempotency-Key", key)
+	c.want(replay, 200, "")
+	if replay.Body["id"] != first.Body["id"] || replay.Body["reference"] != first.Body["reference"] {
+		t.Fatal(replay)
+	}
+	c.want(c.do("maker", "POST", "/intents", `{"kind":"payment","amount_minor":2500,"currency":"NGN","reference":"has space"}`, "Idempotency-Key", testdb.Key()), 422, "invalid_intent")
+}
 func TestInvalidRequests(t *testing.T) {
 	c := setup(t)
 	approve := "/intents/" + c.create("refund") + "/approve"

@@ -1979,7 +1979,6 @@ components:
       - kind
       - amount_minor
       - currency
-      - reference
       properties:
         kind:
           type: string
@@ -1997,7 +1996,9 @@ components:
           - NGN
         reference:
           type: string
-          pattern: ^[A-Za-z0-9._:-]{1,100}$
+          pattern: ^[A-Za-z0-9._:-]{0,100}$
+          description: Your own reference, such as an order number, unique per merchant. Optional; leave it out
+            or empty and the system makes one from the record number (PAY-, RFD- or TRF- and the id).
         payment_id:
           type: string
           format: uuid

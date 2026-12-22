@@ -168,9 +168,14 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 				return ErrNotEnoughFunds
 			}
 		}
+		// The hash above keeps the empty reference, so a replay of the same request still matches.
+		reference := in.Reference
+		if reference == "" {
+			reference = financial.SystemReference(in.Kind, id)
+		}
 		out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason)
     values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,'')) returning `+columns,
-			p.TenantID, id, in.Kind, in.AmountMinor, in.Currency, in.Reference, financial.InitialState(in.Kind), Actor(p), in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason))
+			p.TenantID, id, in.Kind, in.AmountMinor, in.Currency, reference, financial.InitialState(in.Kind), Actor(p), in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason))
 		if isMissing(e) { // an application or customer that this merchant does not have
 			return ErrNotFound
 		}
