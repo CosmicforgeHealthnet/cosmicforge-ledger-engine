@@ -16,11 +16,19 @@ var refPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,100}$`)
 func ValidID(v string) bool  { return uuidPattern.MatchString(v) }
 func ValidKey(v string) bool { return refPattern.MatchString(v) && len(v) >= 12 }
 
+// SystemReference is the reference a record gets when the merchant leaves it empty: the short
+// number people see (PAY-, RFD-, TRF-) followed by the rest of the record's id, so it is unique.
+func SystemReference(kind, id string) string {
+	prefix := map[string]string{"payment": "PAY-", "refund": "RFD-", "transfer": "TRF-"}[kind]
+	return prefix + strings.ToUpper(strings.ReplaceAll(id, "-", ""))
+}
+
 type CreateIntent struct {
 	Kind        string `json:"kind"`
 	AmountMinor int64  `json:"amount_minor"`
 	Currency    string `json:"currency"`
-	Reference   string `json:"reference"`
+	// Reference is the merchant's own, such as an order number. Optional: empty means the system makes one.
+	Reference string `json:"reference"`
 	// PaymentID is the payment a refund returns. Omitted when empty so that request
 	// hashes stored for other kinds before this field existed still match on replay.
 	PaymentID string `json:"payment_id,omitempty"`
@@ -42,7 +50,8 @@ func (i CreateIntent) Validate() error {
 	if i.Currency != "NGN" {
 		return errors.New("only NGN is enabled in the sandbox")
 	}
-	if !refPattern.MatchString(i.Reference) {
+	// Empty means the system makes one (see SystemReference); anything else must follow the pattern.
+	if i.Reference != "" && !refPattern.MatchString(i.Reference) {
 		return errors.New("invalid reference")
 	}
 	if i.Kind == "refund" && !ValidID(i.PaymentID) {
