@@ -17,13 +17,17 @@ type Principal struct {
 	Verified bool
 }
 
+// KeyRole is the role of a shop's server using a secret API key. It reads, and asks for payments and refunds;
+// a refund still waits for a person to approve it. It never decides, manages keys or changes the team.
+const KeyRole = "api_key"
+
 // Allows says what each role may do. An owner may do everything.
 func (p Principal) Allows(action string) bool {
 	switch action {
 	case "read":
-		return p.Role == "owner" || p.Role == "maker" || p.Role == "checker" || p.Role == "developer" || p.Role == "auditor" || p.Role == "sandbox_operator"
+		return p.Role == "owner" || p.Role == "maker" || p.Role == "checker" || p.Role == "developer" || p.Role == "auditor" || p.Role == "sandbox_operator" || p.Role == KeyRole
 	case "create":
-		return p.Role == "owner" || p.Role == "maker"
+		return p.Role == "owner" || p.Role == "maker" || p.Role == KeyRole
 	case "approve":
 		return p.Role == "owner" || p.Role == "checker"
 	case "simulate":

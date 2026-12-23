@@ -18,7 +18,7 @@ Connected screens: Overview, Balances, Settlements, Settlement accounts, Dispute
 | Disputes | GET disputes, files and statement, submit, accept; simulate-open and simulate-outcome | Cases and deadlines from a real bank, deadline reminders, file storage outside the database, virus scan |
 | Reports | None | Async jobs and authorisation |
 | Support | None | Cases and messages |
-| Applications/API keys | GET/POST applications with totals | Scoped credentials, rotate/revoke |
+| Applications/API keys | GET/POST applications with totals; GET/POST applications/{app}/keys, rotate, revoke. A secret value is in the create/rotate reply only, so show it once with a copy button | Live keys, per-key scopes chosen by the shop |
 | Webhooks | None | Signatures, destination policy, deliveries |
 | Delivery logs | Internal River observation only | Merchant-scoped delivery log |
 | Sandbox/API docs | GET capabilities, OpenAPI | Client SDK and test scenarios |

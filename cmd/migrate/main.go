@@ -116,7 +116,7 @@ func run() error {
  cufs.pending_authenticator(text),cufs.confirm_authenticator(text,uuid,bigint,text[]),cufs.remove_authenticator(text),cufs.new_backup_codes(text,text[]),
  cufs.team_members(text,uuid),cufs.team_invitations(text,uuid),cufs.invite_member(text,uuid,text,text),cufs.cancel_invitation(text,uuid,uuid),
  cufs.change_member(text,uuid,uuid,text),cufs.open_invitation(text),cufs.accept_invitation(text,text),
- cufs.name_session(text,text),cufs.my_sessions(text),cufs.close_other_sessions(text) TO cufs_api;
+ cufs.name_session(text,text),cufs.my_sessions(text),cufs.close_other_sessions(text),cufs.api_key_principal(text,uuid) TO cufs_api;
  GRANT EXECUTE ON FUNCTION cufs.notify_event(uuid,uuid),cufs.account_notice(uuid),cufs.email_password_code(uuid,text),cufs.notify_account(uuid),
  cufs.notification_mail(uuid),cufs.finish_mail(uuid,boolean),cufs.clean_up(),
  cufs.sign_up_notice(uuid),cufs.email_sign_up_code(uuid,text),cufs.challenge_mail(uuid),
@@ -132,6 +132,8 @@ func run() error {
  GRANT SELECT,INSERT ON cufs.disputes,cufs.dispute_files TO cufs_api;
  GRANT UPDATE(state,statement,submitted_by,submitted_at,accepted_by,closed_at) ON cufs.disputes TO cufs_api;
  GRANT UPDATE(name,type,content,uploaded_by,uploaded_at) ON cufs.dispute_files TO cufs_api;
+ GRANT SELECT,INSERT ON cufs.api_keys TO cufs_api;
+ GRANT UPDATE(revoked_by,revoked_at) ON cufs.api_keys TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

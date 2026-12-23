@@ -130,6 +130,10 @@ func TestRolePermissions(t *testing.T) {
 		{"POST", func() string { return "/settlement-accounts/requests/" + c.askBank() + "/reject" }, text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
 		{"POST", text("/applications"), value, 201, []string{"owner", "developer"}},
 		{"POST", text("/customers"), value, 201, []string{"owner", "developer"}},
+		{"GET", func() string { return "/applications/" + c.app(testdb.Key()) + "/keys" }, text(""), 200, []string{"owner", "developer"}},
+		{"POST", func() string { return "/applications/" + c.app(testdb.Key()) + "/keys" }, text(`{"kind":"secret","label":"Server"}`), 201, []string{"owner", "developer"}},
+		{"POST", func() string { return c.keyPath() + "/rotate" }, text("{}"), 201, []string{"owner", "developer"}},
+		{"POST", func() string { return c.keyPath() + "/revoke" }, text("{}"), 200, []string{"owner", "developer"}},
 	} {
 		for _, role := range testdb.Roles {
 			path, want := x.path(), 403
