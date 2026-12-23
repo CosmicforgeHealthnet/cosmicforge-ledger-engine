@@ -39,7 +39,7 @@ func (s Service) keyHolder(w http.ResponseWriter, r *http.Request, token, tenant
 		fail(w, r, 403, "address_not_allowed")
 		return identity.Principal{}, false
 	}
-	return identity.Principal{Issuer: identity.KeyRole, Subject: k.ID, Role: identity.KeyRole, TenantID: tenant}, true
+	return identity.Principal{Issuer: identity.KeyRole, Subject: k.ID, Role: identity.KeyRole, TenantID: tenant, ApplicationID: k.ApplicationID}, true
 }
 
 // clientAddr is the caller's exact address, found the same way as client.
@@ -150,4 +150,12 @@ func (s Service) rotateKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	created(w, k, token)
+}
+
+// keysApp records a payment that a key asks for under the key's application. A key cannot name another one.
+func keysApp(p identity.Principal, app *string) bool {
+	if *app == "" {
+		*app = p.ApplicationID
+	}
+	return *app == p.ApplicationID
 }

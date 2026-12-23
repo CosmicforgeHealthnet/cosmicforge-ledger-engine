@@ -374,8 +374,8 @@ func TestEveryTenantTableForcesRowLevelSecurity(t *testing.T) {
 	}
 	open, e := pgx.CollectRows(rows, pgx.RowTo[string])
 	// Runtime roles have no access to these at all: see TestRuntimePrivileges, TestTheWorkerCannotMakeCodesByItself
-	// and TestTheDatabaseProtectsTheTeam.
-	if e != nil || !slices.Equal(open, []string{"invitations", "local_tokens", "memberships", "notifications", "team_events"}) {
+	// and TestTheDatabaseProtectsTheTeam. Checkout links are found before the shop is known, through two functions.
+	if e != nil || !slices.Equal(open, []string{"checkout_links", "invitations", "local_tokens", "memberships", "notifications", "team_events"}) {
 		t.Fatalf("tables without forced row-level security: %v (%v)", open, e)
 	}
 }
@@ -383,7 +383,8 @@ func TestRuntimePrivileges(t *testing.T) {
 	x := setup(t)
 	pay, refund := x.create("payment"), x.create("refund")
 	for _, sql := range []string{
-		"select 1 from cufs.tenants", "select 1 from cufs.memberships", "select 1 from cufs.local_tokens",
+		"select 1 from cufs.tenants", "select 1 from cufs.memberships", "select 1 from cufs.local_tokens", "select 1 from cufs.checkout_links",
+		"insert into cufs.checkout_links values(repeat('a',64),gen_random_uuid(),'sandbox',gen_random_uuid())", "delete from cufs.checkout_sessions",
 		"delete from cufs.intents", "delete from cufs.journal", "update cufs.journal set amount_minor=1",
 		"update cufs.intents set amount_minor=1", "update cufs.audit_events set action='x'", "truncate cufs.journal",
 		"create table cufs.x(i int)", "create table public.x(i int)",

@@ -9,9 +9,11 @@ import (
 
 type Config struct {
 	Environment, DatabaseURL, RedisURL, Listen, MetricsListen, Origin, EmailFrom, EmailKey, LocalMail, StepKey string
-	LocalAuth                                                                                                  bool
-	PoolSize                                                                                                   int32
-	Workers                                                                                                    int
+	// CheckoutOrigin is where the hosted checkout page runs. Optional: without it, links use Origin.
+	CheckoutOrigin string
+	LocalAuth      bool
+	PoolSize       int32
+	Workers        int
 }
 
 func get(k, fallback string) string {
@@ -25,7 +27,7 @@ func LoadRuntime(role string) (Config, error) {
 	c := Config{
 		Environment: os.Getenv("APP_ENV"), DatabaseURL: os.Getenv("DATABASE_URL"), RedisURL: os.Getenv("REDIS_URL"),
 		Listen: get("HTTP_ADDR", ":8080"), MetricsListen: get("METRICS_ADDR", ":9090"),
-		Origin:    os.Getenv("CORS_ORIGIN"),
+		Origin: os.Getenv("CORS_ORIGIN"), CheckoutOrigin: os.Getenv("CHECKOUT_ORIGIN"),
 		EmailFrom: os.Getenv("EMAIL_FROM"), EmailKey: os.Getenv("RESEND_API_KEY"), LocalMail: os.Getenv("LOCAL_MAIL_URL"),
 		StepKey:   os.Getenv("SECOND_STEP_KEY"),
 		LocalAuth: os.Getenv("LOCAL_AUTH") == "true",
@@ -72,11 +74,17 @@ func (c Config) ValidateFor(role string) error {
 	} else if c.Environment != "local" && role == "api" {
 		return errors.New("REDIS_URL required outside local")
 	}
-	if c.Origin != "" {
-		o, e := url.Parse(c.Origin)
-		if e != nil || o.Host == "" || o.User != nil || o.Path != "" || o.RawQuery != "" || o.Fragment != "" || (o.Scheme != "https" && !(c.Environment == "local" && o.Scheme == "http")) {
-			return errors.New("CORS_ORIGIN must be an exact allowed origin")
+	for name, v := range map[string]string{"CORS_ORIGIN": c.Origin, "CHECKOUT_ORIGIN": c.CheckoutOrigin} {
+		if v == "" {
+			continue
 		}
+		o, e := url.Parse(v)
+		if e != nil || o.Host == "" || o.User != nil || o.Path != "" || o.RawQuery != "" || o.Fragment != "" || (o.Scheme != "https" && !(c.Environment == "local" && o.Scheme == "http")) {
+			return errors.New(name + " must be an exact allowed origin")
+		}
+	}
+	if c.CheckoutOrigin != "" && c.CheckoutOrigin == c.Origin {
+		return errors.New("CHECKOUT_ORIGIN must differ from CORS_ORIGIN: the checkout runs apart from the console")
 	}
 	// The API checks codes and the worker emails them, so both need the same key.
 	if (role == "api" || role == "worker") && len(c.StepKey) < 32 {

@@ -2017,6 +2017,405 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/checkout-sessions:
+    get:
+      operationId: listCheckoutSessions
+      description: Any role, or a secret key. Newest first. A session past its time shows as expired.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CheckoutSession'
+                  total: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createCheckoutSession
+      description: >-
+        Owner, maker or a secret key (from the shop's server only). Makes the session and its payment, and gives the url to send the customer to.
+        A key's session belongs to the key's application. Needs Idempotency-Key; a repeat gives the same session and url (200, Idempotent-Replay).
+        Errors: invalid_request, conflict (reference used, or key reused with another body), not_found (application).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewCheckoutSession'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutSession'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/checkout-sessions/{id}:
+    get:
+      operationId: getCheckoutSession
+      description: Any role, or a secret key. Check the state here before giving goods; never trust the return address alone. url is given while the session is open.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutSession'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/checkout-sessions/{id}/cancel:
+    post:
+      operationId: cancelCheckoutSession
+      description: Owner, maker or a secret key. Stops an unpaid session; money already sent goes back. already_paid, checkout_closed.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties: {}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutSession'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/checkout-sessions/{id}/simulate-transfer:
+    post:
+      operationId: simulateCheckoutTransfer
+      description: >-
+        Owner or sandbox operator. Pretends the customer's bank sent money to the session's transfer account (wrong_step before the customer chose a transfer).
+        Exact or more pays it (more is returned); less waits for the rest and is returned if the session ends; money for a closed session is returned.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [amount_minor]
+              properties:
+                amount_minor: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutSession'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/checkout/{token}:
+    get:
+      operationId: viewCheckout
+      description: >-
+        The hosted checkout page. The link's token is the only credential; no cookies. Limited per network and per session (rate_limited).
+        Opening a paid session again shows it paid. not_found for an unknown link.
+      security: []
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema: {type: string, pattern: '^cs_test_[A-Z2-7]{52}$'}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutView'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/checkout/{token}/email:
+    post:
+      operationId: setCheckoutEmail
+      description: >-
+        Where the receipt goes, when the shop did not send an address (wrong_step if it did).
+      security: []
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema: {type: string, pattern: '^cs_test_[A-Z2-7]{52}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: {type: string, maxLength: 254}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutView'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/checkout/{token}/card:
+    post:
+      operationId: payCheckoutByCard
+      description: >-
+        Only sandbox test cards (test_card_required, counted as a failure). Errors never say which detail was wrong: invalid_card (form), card_declined (402), temporarily_blocked (423, after 3 failures on the session, or too many tries from a network or with a card), email_required, already_paid, checkout_closed. state authorising means the bank asks for a code. The number is never stored.
+      security: []
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema: {type: string, pattern: '^cs_test_[A-Z2-7]{52}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [number, expiry_month, expiry_year, cvc]
+              properties:
+                number: {type: string, maxLength: 23}
+                expiry_month: {type: integer, minimum: 1, maximum: 12}
+                expiry_year: {type: integer}
+                cvc: {type: string, pattern: '^[0-9]{3}$'}
+                name: {type: string, maxLength: 100}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutView'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/checkout/{token}/authorise:
+    post:
+      operationId: authoriseCheckout
+      description: >-
+        The code the customer's bank asked for (sandbox: 123456). bank_code_wrong, card_declined, temporarily_blocked.
+      security: []
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema: {type: string, pattern: '^cs_test_[A-Z2-7]{52}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: {type: string, maxLength: 12}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutView'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/checkout/{token}/transfer:
+    post:
+      operationId: payCheckoutByTransfer
+      description: >-
+        Gives an account for this session only, open for 30 minutes. Asking again gives the same account.
+      security: []
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema: {type: string, pattern: '^cs_test_[A-Z2-7]{52}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties: {}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutView'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/checkout/{token}/back:
+    post:
+      operationId: chooseCheckoutMethodAgain
+      description: >-
+        From the bank's code, or a transfer with no money yet (wrong_step once money arrived), back to choosing.
+      security: []
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema: {type: string, pattern: '^cs_test_[A-Z2-7]{52}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties: {}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutView'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/checkout/{token}/cancel:
+    post:
+      operationId: cancelCheckout
+      description: >-
+        The customer leaves without paying. Money already sent goes back.
+      security: []
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema: {type: string, pattern: '^cs_test_[A-Z2-7]{52}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties: {}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutView'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/customers:
     get:
       operationId: listCustomers
@@ -2189,6 +2588,106 @@ components:
         key:
           $ref: '#/components/schemas/APIKey'
         value: {type: string, description: The full key. Shown once; only its hash is kept.}
+    NewCheckoutSession:
+      type: object
+      additionalProperties: false
+      required: [amount_minor, return_url]
+      properties:
+        amount_minor: {type: integer, minimum: 1}
+        currency: {type: string, enum: [NGN], default: NGN}
+        reference: {type: string, pattern: '^[A-Za-z0-9._:-]{1,100}$', description: The shop's own; made by the system when empty.}
+        description: {type: string, maxLength: 200}
+        items:
+          type: array
+          maxItems: 20
+          description: When given, the lines add up to amount_minor.
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, quantity, amount_minor]
+            properties:
+              name: {type: string, maxLength: 100}
+              quantity: {type: integer, minimum: 1, maximum: 1000}
+              amount_minor: {type: integer, minimum: 1, description: The line's total.}
+        customer:
+          type: object
+          additionalProperties: false
+          properties:
+            email: {type: string, maxLength: 254, description: Shown masked and cannot be changed by the customer.}
+            phone: {type: string, pattern: '^\+?[0-9]{7,15}$'}
+        methods:
+          type: array
+          items: {type: string, enum: [card, bank_transfer]}
+          default: [card, bank_transfer]
+        return_url: {type: string, maxLength: 2000, description: 'https (http only for localhost). checkout_session and status are added.'}
+        expires_in_minutes: {type: integer, minimum: 5, maximum: 1440, default: 60}
+        application_id: {type: string, format: uuid}
+    CheckoutSession:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        payment_id: {type: string, format: uuid}
+        application_id: {type: string, format: uuid}
+        state: {type: string, enum: [open, authorising, awaiting_transfer, paid, cancelled, expired]}
+        amount_minor: {type: integer}
+        currency: {type: string}
+        reference: {type: string}
+        description: {type: string}
+        items: {type: array, items: {type: object}}
+        customer_email: {type: string}
+        customer_phone: {type: string}
+        methods: {type: array, items: {type: string}}
+        return_url: {type: string}
+        expires_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        method: {type: string, enum: [card, bank_transfer]}
+        card_brand: {type: string, enum: [visa, mastercard, verve]}
+        card_last4: {type: string}
+        failed_attempts: {type: integer}
+        blocked_until: {type: string, format: date-time, nullable: true}
+        received_minor: {type: integer, description: Sent by bank transfer.}
+        returned_minor: {type: integer, description: Goes back to the customer.}
+        paid_at: {type: string, format: date-time, nullable: true}
+        closed_at: {type: string, format: date-time, nullable: true}
+        receipt_state: {type: string, enum: [none, queued, sent, failed]}
+        url: {type: string, description: The customer's link, while the session is open.}
+    CheckoutView:
+      type: object
+      description: What the hosted checkout page shows. Nothing the shop keeps to itself.
+      properties:
+        state: {type: string, enum: [open, authorising, awaiting_transfer, paid, cancelled, expired]}
+        environment: {type: string, enum: [sandbox]}
+        merchant: {type: object, properties: {name: {type: string}, verified: {type: boolean}}}
+        amount_minor: {type: integer}
+        currency: {type: string}
+        reference: {type: string}
+        description: {type: string}
+        items: {type: array, items: {type: object}}
+        methods: {type: array, items: {type: string}}
+        expires_at: {type: string, format: date-time}
+        blocked_until: {type: string, format: date-time}
+        customer: {type: object, properties: {email: {type: string}, email_locked: {type: boolean}}}
+        card: {type: object, properties: {brand: {type: string}, last4: {type: string}}}
+        transfer:
+          type: object
+          properties:
+            bank: {type: string}
+            account_number: {type: string}
+            account_name: {type: string}
+            due_minor: {type: integer}
+            received_minor: {type: integer}
+            expires_at: {type: string, format: date-time}
+        paid_at: {type: string, format: date-time}
+        paid_with: {type: string, enum: [card, bank_transfer]}
+        returned_minor: {type: integer}
+        return_to: {type: string}
+        test:
+          type: object
+          description: Sandbox only. The card or code used decides the result.
+          properties:
+            cards: {type: array, items: {type: object, properties: {number: {type: string}, brand: {type: string}, result: {type: string}}}}
+            bank_code: {type: string}
     Decision:
       type: object
       additionalProperties: false

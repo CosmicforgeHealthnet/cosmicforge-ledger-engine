@@ -24,6 +24,7 @@ services:
       SECOND_STEP_KEY: ${SECOND_STEP_KEY:?inject from staging vault}
       REDIS_URL: ${REDIS_URL:?staging authenticated TLS Redis}
       CORS_ORIGIN: ${CORS_ORIGIN:?exact HTTPS origin}
+      CHECKOUT_ORIGIN: ${CHECKOUT_ORIGIN:-}
   worker:
     <<: *runtime
     entrypoint: ["/app/worker"]

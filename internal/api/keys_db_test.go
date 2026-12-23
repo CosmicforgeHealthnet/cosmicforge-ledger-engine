@@ -77,7 +77,8 @@ func TestSecretKeyIsShownOnceAndOpensOnlyItsShop(t *testing.T) {
 	}
 	other := setup(t)
 	other.want(other.with(secret, "GET", "/intents", ""), 401, "unauthenticated")
-	c.want(c.with(secret[:59]+"A", "GET", "/intents", ""), 401, "unauthenticated")
+	wrong := map[bool]string{true: "B", false: "A"}[secret[59] == 'A'] // a different last letter
+	c.want(c.with(secret[:59]+wrong, "GET", "/intents", ""), 401, "unauthenticated")
 	c.want(c.with("sk_test_short", "GET", "/intents", ""), 401, "unauthenticated")
 
 	keys := c.do("developer", "GET", "/applications/"+app+"/keys", "").Body["items"].([]any)

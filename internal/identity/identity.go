@@ -15,6 +15,8 @@ type Principal struct {
 	Issuer, Subject, Role, TenantID string
 	// Verified means that the person did a second step within the last five minutes.
 	Verified bool
+	// ApplicationID is the application of an API key: what it asks for is recorded under it.
+	ApplicationID string
 }
 
 // KeyRole is the role of a shop's server using a secret API key. It reads, and asks for payments and refunds;
