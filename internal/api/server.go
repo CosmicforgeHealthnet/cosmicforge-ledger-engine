@@ -121,6 +121,11 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("POST "+base+"/team/invitations/{id}/cancel", s.auth("team", s.cancelInvitation))
 	mux.Handle("POST "+base+"/team/members/{id}/role", s.auth("team", s.changeRole))
 	mux.Handle("POST "+base+"/team/members/{id}/remove", s.auth("team", s.removeMember))
+	keys := base + "/applications/{app}/keys"
+	mux.Handle("GET "+keys, s.auth("manage", s.listKeys))
+	mux.Handle("POST "+keys, s.auth("manage", s.createKey))
+	mux.Handle("POST "+keys+"/{id}/revoke", s.auth("manage", s.revokeKey))
+	mux.Handle("POST "+keys+"/{id}/rotate", s.auth("manage", s.rotateKey))
 	for _, kind := range []string{"applications", "customers"} {
 		k := kind
 		mux.Handle("GET "+base+"/"+k, s.auth("read", s.registryList(k)))
@@ -228,14 +233,21 @@ func (s Service) auth(action string, h http.HandlerFunc) http.Handler {
 			fail(w, r, 404, "not_found")
 			return
 		}
-		login, token, ok := s.credentials(w, r)
-		if !ok {
-			return
-		}
-		p, e := login.Verify(r.Context(), token, tenant)
-		if e != nil {
-			s.identityErr(w, r, e)
-			return
+		var p identity.Principal
+		if key, ok := apiKey(r); ok {
+			if p, ok = s.keyHolder(w, r, key, tenant); !ok {
+				return
+			}
+		} else {
+			login, token, ok := s.credentials(w, r)
+			if !ok {
+				return
+			}
+			var e error
+			if p, e = login.Verify(r.Context(), token, tenant); e != nil {
+				s.identityErr(w, r, e)
+				return
+			}
 		}
 		if p.TenantID != tenant || !p.Allows(action) {
 			fail(w, r, 403, "forbidden")
@@ -350,6 +362,10 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 409, "not_enough_available")
 	case errors.Is(e, store.ErrForbidden):
 		fail(w, r, 403, "forbidden")
+	case errors.Is(e, store.ErrInvalid):
+		fail(w, r, 422, "invalid_request")
+	case errors.Is(e, store.ErrTooManyKeys):
+		fail(w, r, 409, "too_many_keys")
 	default:
 		s.logFailure(r, "internal_error", e)
 		fail(w, r, 500, "internal_error")
@@ -377,7 +393,13 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 422, "invalid_intent")
 		return
 	}
-	if in.Kind != "payment" && !verified(w, r) {
+	// A shop's server may ask for refunds, which a person still approves, but never for transfers.
+	if p := principal(r); p.Role == identity.KeyRole {
+		if in.Kind == "transfer" {
+			fail(w, r, 403, "forbidden")
+			return
+		}
+	} else if in.Kind != "payment" && !verified(w, r) {
 		return
 	}
 	out, replay, e := s.Finance.Create(r.Context(), principal(r), in, k[0])

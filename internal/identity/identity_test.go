@@ -17,6 +17,15 @@ func TestRoles(t *testing.T) {
 	if (Principal{Role: "auditor"}).Allows("create") {
 		t.Fatal("auditor can create")
 	}
+	key := Principal{Role: KeyRole}
+	if !key.Allows("read") || !key.Allows("create") {
+		t.Fatal("a secret key cannot read or create")
+	}
+	for _, action := range []string{"approve", "simulate", "team", "manage"} {
+		if key.Allows(action) {
+			t.Fatal("a secret key can " + action)
+		}
+	}
 	if (Principal{Role: "unknown"}).Allows("read") {
 		t.Fatal("unknown role allowed")
 	}
