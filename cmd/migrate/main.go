@@ -122,7 +122,8 @@ func run() error {
  cufs.notification_mail(uuid),cufs.finish_mail(uuid,boolean),cufs.clean_up(),
  cufs.sign_up_notice(uuid),cufs.email_sign_up_code(uuid,text),cufs.challenge_mail(uuid),
  cufs.invitation_notice(uuid),cufs.email_invitation_code(uuid,text),cufs.notify_team(uuid),cufs.notify_bank(uuid,uuid),cufs.notify_settlement(uuid,uuid),cufs.notify_dispute(uuid,uuid),
- cufs.receipt_mail(uuid,uuid),cufs.finish_receipt(uuid,uuid,boolean) TO cufs_worker;
+ cufs.receipt_mail(uuid,uuid),cufs.finish_receipt(uuid,uuid,boolean),
+ cufs.queue_webhooks(uuid,uuid),cufs.webhook_to_send(uuid,uuid),cufs.webhook_attempted(uuid,uuid,integer,text,integer,text,timestamptz) TO cufs_worker;
  GRANT SELECT,INSERT ON cufs.intents,cufs.idempotency,cufs.approvals,cufs.ledger_accounts,cufs.journal,cufs.audit_events,cufs.outbox,cufs.applications,cufs.customers TO cufs_api;
  GRANT UPDATE(state,updated_at,fee_minor,tariff,channel) ON cufs.intents TO cufs_api;
  GRANT SELECT ON cufs.tariffs TO cufs_api;
@@ -139,6 +140,9 @@ func run() error {
  GRANT SELECT,INSERT ON cufs.checkout_sessions TO cufs_api;
  GRANT UPDATE(customer_email,state,expires_at,updated_at,method,card_brand,card_last4,failures,blocked_until,transfer_bank,transfer_account,
   received_minor,returned_minor,paid_at,closed_at,receipt_state) ON cufs.checkout_sessions TO cufs_api;
+ GRANT SELECT,INSERT ON cufs.webhook_endpoints,cufs.webhook_deliveries TO cufs_api;
+ GRANT UPDATE(url,description,events,enabled,secret_nonce,previous_nonce,previous_until,updated_at) ON cufs.webhook_endpoints TO cufs_api;
+ GRANT SELECT ON cufs.webhook_attempts TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

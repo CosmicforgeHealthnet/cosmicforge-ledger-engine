@@ -115,6 +115,16 @@ func TestRolePermissions(t *testing.T) {
 	on := func(kind, action string) func() string {
 		return func() string { return "/intents/" + c.create(kind) + action }
 	}
+	// One endpoint for all the tries: a shop may have only ten.
+	var hookID string
+	oneHook := func(rest string) func() string {
+		return func() string {
+			if hookID == "" {
+				hookID = c.endpoint()
+			}
+			return "/webhooks/" + hookID + rest
+		}
+	}
 	for _, x := range []struct {
 		method     string
 		path, body func() string
@@ -142,6 +152,13 @@ func TestRolePermissions(t *testing.T) {
 		{"POST", func() string { return "/applications/" + c.app(testdb.Key()) + "/keys" }, text(`{"kind":"secret","label":"Server"}`), 201, []string{"owner", "developer"}},
 		{"POST", func() string { return c.keyPath() + "/rotate" }, text("{}"), 201, []string{"owner", "developer"}},
 		{"POST", func() string { return c.keyPath() + "/revoke" }, text("{}"), 200, []string{"owner", "developer"}},
+		{"GET", text("/webhooks"), text(""), 200, testdb.Roles},
+		{"GET", text("/webhook-events"), text(""), 200, testdb.Roles},
+		{"POST", text("/webhooks"), text(hook), 201, []string{"owner", "developer"}},
+		{"GET", oneHook(""), text(""), 200, testdb.Roles},
+		{"POST", oneHook(""), text(`{"description":"Orders"}`), 200, []string{"owner", "developer"}},
+		{"POST", oneHook("/rotate-secret"), text("{}"), 200, []string{"owner", "developer"}},
+		{"POST", oneHook("/test"), text("{}"), 202, []string{"owner", "developer"}},
 		{"GET", text("/checkout-sessions"), text(""), 200, testdb.Roles},
 		{"POST", text("/checkout-sessions"), withEmail, 201, []string{"owner", "maker"}},
 		{"GET", func() string { return "/checkout-sessions/" + c.checkoutID(false) }, text(""), 200, testdb.Roles},

@@ -2481,6 +2481,235 @@ paths:
         content:
           application/json:
             schema: *id005
+  /v1/merchants/{tenant}/webhook-events:
+    get:
+      operationId: listWebhookEvents
+      description: Any role. The events an endpoint can choose, and how deliveries are signed.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, signature_header, tolerance_seconds]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [type, description]
+                      properties:
+                        type: {type: string, example: payment.succeeded}
+                        description: {type: string}
+                  signature_header: {type: string, example: CosmicForge-Signature}
+                  tolerance_seconds: {type: integer, example: 300}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/webhooks:
+    get:
+      operationId: listWebhookEndpoints
+      description: Any role. Newest first. A signing secret is never listed.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, max_endpoints]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WebhookEndpoint'
+                  max_endpoints: {type: integer, example: 10}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createWebhookEndpoint
+      description: >-
+        Owner or developer, with a recent second step. The address must be public https: no user name, fragment, internal name or private,
+        loopback or metadata address (webhook_url_not_allowed); it is checked again whenever a delivery connects. At most 10 (too_many_endpoints).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookEndpointInput'
+      responses:
+        '201':
+          description: The endpoint and, this once, its signing secret.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewWebhookSecret'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/webhooks/{id}:
+    get:
+      operationId: getWebhookEndpoint
+      description: Any role.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpoint'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: updateWebhookEndpoint
+      description: >-
+        Owner or developer. Changes only what is sent. A new url needs a recent second step. An endpoint turned off gets no new events
+        and what waits for it stops being tried.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookEndpointInput'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpoint'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/webhooks/{id}/rotate-secret:
+    post:
+      operationId: rotateWebhookSecret
+      description: >-
+        Owner or developer, with a recent second step. A new secret; the old one keeps signing too for 24 hours (rotating_until),
+        unless expire_now is true.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                expire_now: {type: boolean, default: false}
+      responses:
+        '200':
+          description: The endpoint and, this once, its new signing secret.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewWebhookSecret'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/webhooks/{id}/test:
+    post:
+      operationId: sendWebhookTestEvent
+      description: Owner or developer. Sends a webhook.test event to an enabled endpoint (conflict when off). 10 an hour per shop. No money moves.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '202':
+          description: Queued.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [delivery_id]
+                properties:
+                  delivery_id: {type: string, format: uuid}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   securitySchemes:
     sessionCookie:
@@ -2581,6 +2810,37 @@ components:
         last_used_at: {type: string, format: date-time, nullable: true}
         revoked_at: {type: string, format: date-time, nullable: true}
         replaces: {type: string, format: uuid, nullable: true}
+    WebhookEndpoint:
+      type: object
+      required: [id, url, events, enabled, created_by, created_at, updated_at, failing]
+      properties:
+        id: {type: string, format: uuid}
+        url: {type: string, example: "https://shop.example/webhooks/cosmicforge"}
+        description: {type: string, nullable: true}
+        events: {type: array, items: {type: string, enum: [payment.succeeded, payment.failed, refund.succeeded, refund.failed, settlement.paid, settlement.reconciled, dispute.updated, checkout.completed, checkout.expired]}}
+        enabled: {type: boolean}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        rotating_until: {type: string, format: date-time, nullable: true, description: Until then the previous secret signs as well.}
+        last_delivered_at: {type: string, format: date-time, nullable: true}
+        failing: {type: integer, description: Deliveries of the last day being tried again or given up.}
+    WebhookEndpointInput:
+      type: object
+      additionalProperties: false
+      description: To make an endpoint, url and events are needed; a change sends only what changes. An empty description removes it.
+      properties:
+        url: {type: string, maxLength: 2000}
+        description: {type: string, maxLength: 100}
+        events: {type: array, minItems: 1, uniqueItems: true, items: {type: string}}
+        enabled: {type: boolean}
+    NewWebhookSecret:
+      type: object
+      required: [endpoint, secret]
+      properties:
+        endpoint:
+          $ref: '#/components/schemas/WebhookEndpoint'
+        secret: {type: string, example: whsec_…, description: Shown this once. Signs every delivery; see docs/WEBHOOKS.md.}
     NewAPIKey:
       type: object
       required: [key, value]

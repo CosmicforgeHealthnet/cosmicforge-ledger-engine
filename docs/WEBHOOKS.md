@@ -1,0 +1,91 @@
+# Webhooks
+
+Webhooks tell your server what happened, as soon as it happens, so you don't have to keep asking the API.
+
+## Setting up
+
+1. In the console, go to **Developers → Webhooks → Add endpoint**, or call `POST /v1/merchants/{tenant}/webhooks`.
+2. Give a public **https** address and choose the events you want.
+3. Copy the **signing secret** (`whsec_…`). It is shown only once. Keep it with your other server secrets.
+4. Click **Send test event** to check that your server receives it.
+
+Only an owner or a developer can add or change endpoints. Adding one, changing its address or rotating its secret
+needs a recent security code. A shop can have up to 10 endpoints.
+
+## Events
+
+| Event | When |
+|---|---|
+| `payment.succeeded` | A payment went through |
+| `payment.failed` | A payment failed and will not go through |
+| `refund.succeeded` | A refund was approved |
+| `refund.failed` | A refund was rejected |
+| `settlement.paid` | Money was paid out to your bank account |
+| `settlement.reconciled` | A payout was matched with the bank statement |
+| `dispute.updated` | A dispute was opened or changed |
+| `checkout.completed` | A checkout session was paid |
+| `checkout.expired` | A checkout session closed without payment |
+| `webhook.test` | Sent only by "Send test event" |
+
+Each delivery is a `POST` with a JSON body:
+
+```json
+{
+  "id": "evt_0b6f…",
+  "type": "payment.succeeded",
+  "created_at": "2026-12-23T10:24:07Z",
+  "livemode": false,
+  "data": { "object": "payment", "id": "…", "reference": "ORDER-1042", "amount_minor": 2500000, "currency": "NGN", "status": "succeeded" }
+}
+```
+
+Its body is fixed when the event happens. To act on money, read the record again from the API by its `id`.
+
+## Checking the signature
+
+Every delivery has a header like this:
+
+```
+CosmicForge-Signature: t=1798020247,v1=5f2b…
+```
+
+`v1` is the hex HMAC-SHA256, made with your signing secret, of the time, a full stop, and the **raw** body: `t + "." + body`.
+Refuse a delivery when no `v1` matches, or when `t` is more than 5 minutes from your clock, so an old delivery can't be replayed.
+Compare the signatures in constant time.
+
+```js
+// Node.js, with the raw body as a Buffer (not parsed JSON)
+const crypto = require('crypto');
+function verify(rawBody, header, secret) {
+  const parts = Object.groupBy(header.split(','), (p) => p.split('=')[0]);
+  const t = parts.t?.[0]?.slice(2);
+  if (!t || Math.abs(Date.now() / 1000 - Number(t)) > 300) return false;
+  const want = crypto.createHmac('sha256', secret).update(`${t}.`).update(rawBody).digest();
+  return (parts.v1 ?? []).some((p) => {
+    const got = Buffer.from(p.slice(3), 'hex');
+    return got.length === want.length && crypto.timingSafeEqual(got, want);
+  });
+}
+```
+
+Each delivery also has a `CosmicForge-Delivery` header holding the delivery's ID. You may receive an event more than once,
+so use the event `id` to skip repeats.
+
+## Answering, and tries
+
+- Answer with any **2xx** within **10 seconds**. Do the slow work after answering.
+- Any other answer, a redirect, a timeout or a failed connection counts as not received. The delivery is tried again
+  after 1 minute, 5 minutes, 30 minutes, 1 hour, 3 hours, 6 hours, 12 hours, 24 hours and 24 hours (10 tries over about 3 days), then given up.
+- An endpoint that is turned off gets no new events, and deliveries waiting for it stop.
+
+## Rotating the secret
+
+**Rotate signing secret** gives a new secret. For 24 hours both the old and the new secret sign every delivery, so you can
+switch over without missing anything. If the old secret may have leaked, choose to stop it at once (`expire_now`).
+
+## Safety
+
+- Only public https addresses are accepted. The address is checked again each time we connect, so a name that is
+  changed later to point at a private or internal address is still refused.
+- Secrets are never stored. They are calculated on our servers from a server key and a random value, so a copy of the
+  database alone can't sign a delivery.
