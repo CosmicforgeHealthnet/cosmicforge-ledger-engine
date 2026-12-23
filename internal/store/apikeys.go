@@ -270,8 +270,9 @@ func (f Financial) RotateKey(ctx context.Context, p identity.Principal, app, id 
 
 // KeyHolder is what a secret key may do: it belongs to one shop and, if it says so, to some addresses.
 type KeyHolder struct {
-	ID         string
-	AllowedIPs []netip.Prefix
+	ID            string
+	AllowedIPs    []netip.Prefix
+	ApplicationID string
 }
 
 // SecretKey finds the active secret key with this value in this shop.
@@ -280,7 +281,7 @@ func (d Directory) SecretKey(ctx context.Context, token, tenant string) (KeyHold
 	if !strings.HasPrefix(token, SecretPrefix) || len(token) != len(SecretPrefix)+52 {
 		return k, identity.ErrUnauthenticated
 	}
-	e := d.Pool.QueryRow(ctx, "select id::text,allowed_ips from cufs.api_key_principal($1,$2::uuid)", Digest(token), tenant).Scan(&k.ID, &k.AllowedIPs)
+	e := d.Pool.QueryRow(ctx, "select id::text,allowed_ips,application_id::text from cufs.api_key_principal($1,$2::uuid)", Digest(token), tenant).Scan(&k.ID, &k.AllowedIPs, &k.ApplicationID)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return k, identity.ErrUnauthenticated
 	}

@@ -31,7 +31,9 @@ type Service struct {
 	Log                 *slog.Logger
 	Metrics             *telemetry.Metrics
 	Origin, Environment string
-	Checks              []Check
+	// CheckoutOrigin is where the hosted checkout page runs. Its requests carry no cookies. Empty: the console's origin.
+	CheckoutOrigin string
+	Checks         []Check
 }
 type principalKey struct{}
 type ridKey struct{}
@@ -58,7 +60,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "public_merchant_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
 	})
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
 	mux.HandleFunc("POST /v1/auth/sign-in", s.signIn)
@@ -126,6 +128,21 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("POST "+keys, s.auth("manage", s.createKey))
 	mux.Handle("POST "+keys+"/{id}/revoke", s.auth("manage", s.revokeKey))
 	mux.Handle("POST "+keys+"/{id}/rotate", s.auth("manage", s.rotateKey))
+	sessions := base + "/checkout-sessions"
+	mux.Handle("GET "+sessions, s.auth("read", s.checkoutSessions))
+	mux.Handle("POST "+sessions, s.auth("create", s.createCheckout))
+	mux.Handle("GET "+sessions+"/{id}", s.auth("read", s.checkoutSession))
+	mux.Handle("POST "+sessions+"/{id}/cancel", s.auth("create", s.cancelCheckout))
+	mux.Handle("POST "+sessions+"/{id}/simulate-transfer", s.auth("simulate", s.simulateTransfer))
+	// The customer's side: the link's token is the only credential, and it opens one session.
+	pay := "/v1/checkout/{token}"
+	mux.HandleFunc("GET "+pay, s.viewCheckout)
+	mux.HandleFunc("POST "+pay+"/email", s.checkoutEmail)
+	mux.HandleFunc("POST "+pay+"/card", s.checkoutCard)
+	mux.HandleFunc("POST "+pay+"/authorise", s.checkoutAuthorise)
+	mux.HandleFunc("POST "+pay+"/transfer", s.checkoutTransfer)
+	mux.HandleFunc("POST "+pay+"/back", s.checkoutBack)
+	mux.HandleFunc("POST "+pay+"/cancel", s.checkoutCancel)
 	for _, kind := range []string{"applications", "customers"} {
 		k := kind
 		mux.Handle("GET "+base+"/"+k, s.auth("read", s.registryList(k)))
@@ -202,12 +219,17 @@ func (s Service) middleware(next http.Handler) http.Handler {
 		}()
 		origin := r.Header.Get("Origin")
 		if origin != "" {
-			if origin != s.Origin || s.Origin == "" {
+			console := origin == s.Origin && s.Origin != ""
+			// The checkout page may only reach the customer's side, and never with cookies.
+			page := origin == s.CheckoutOrigin && s.CheckoutOrigin != "" && strings.HasPrefix(r.URL.Path, "/v1/checkout/")
+			if !console && !page {
 				fail(sw, r, 403, "origin_not_allowed")
 				return
 			}
 			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			if console {
+				w.Header().Set("Access-Control-Allow-Credentials", "true")
+			}
 			w.Header().Add("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key")
@@ -366,6 +388,18 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 422, "invalid_request")
 	case errors.Is(e, store.ErrTooManyKeys):
 		fail(w, r, 409, "too_many_keys")
+	case errors.Is(e, store.ErrAlreadyPaid):
+		fail(w, r, 409, "already_paid")
+	case errors.Is(e, store.ErrClosed):
+		fail(w, r, 410, "checkout_closed")
+	case errors.Is(e, store.ErrBlocked):
+		fail(w, r, 423, "temporarily_blocked")
+	case errors.Is(e, store.ErrEmailRequired):
+		fail(w, r, 422, "email_required")
+	case errors.Is(e, store.ErrMethod):
+		fail(w, r, 422, "method_not_offered")
+	case errors.Is(e, store.ErrWrongStep):
+		fail(w, r, 409, "wrong_step")
 	default:
 		s.logFailure(r, "internal_error", e)
 		fail(w, r, 500, "internal_error")
@@ -395,7 +429,7 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 	}
 	// A shop's server may ask for refunds, which a person still approves, but never for transfers.
 	if p := principal(r); p.Role == identity.KeyRole {
-		if in.Kind == "transfer" {
+		if in.Kind == "transfer" || (in.Kind == "payment" && !keysApp(p, &in.ApplicationID)) {
 			fail(w, r, 403, "forbidden")
 			return
 		}

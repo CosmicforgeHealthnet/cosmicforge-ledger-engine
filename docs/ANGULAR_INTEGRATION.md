@@ -19,6 +19,7 @@ Connected screens: Overview, Balances, Settlements, Settlement accounts, Dispute
 | Reports | None | Async jobs and authorisation |
 | Support | None | Cases and messages |
 | Applications/API keys | GET/POST applications with totals; GET/POST applications/{app}/keys, rotate, revoke. A secret value is in the create/rotate reply only, so show it once with a copy button | Live keys, per-key scopes chosen by the shop |
+| Checkout sessions | GET/POST checkout-sessions, GET one, cancel, simulate-transfer. Customer side: GET /v1/checkout/{token} and POST email, card, authorise, transfer, back, cancel, with no cookies, from CHECKOUT_ORIGIN | Hosted checkout page, live card provider, payment links in the console |
 | Webhooks | None | Signatures, destination policy, deliveries |
 | Delivery logs | Internal River observation only | Merchant-scoped delivery log |
 | Sandbox/API docs | GET capabilities, OpenAPI | Client SDK and test scenarios |

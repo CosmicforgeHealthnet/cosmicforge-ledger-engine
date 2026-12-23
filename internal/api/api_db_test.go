@@ -13,12 +13,14 @@ import (
 	"github.com/cosmicforge-fintech/cufs/internal/api"
 	"github.com/cosmicforge-fintech/cufs/internal/identity"
 	"github.com/cosmicforge-fintech/cufs/internal/ratelimit"
+	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/cosmicforge-fintech/cufs/internal/telemetry"
 	"github.com/cosmicforge-fintech/cufs/internal/testdb"
 )
 
 const origin = "http://localhost:4200"
+const checkoutOrigin = "http://localhost:4300"
 
 type client struct {
 	t *testing.T
@@ -39,8 +41,14 @@ func setup(t *testing.T) client {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { _ = limit.Client.Close() })
+	// Each test has its own key, so card fingerprints and links of one test never meet another's.
+	steps, e := secondstep.New(testdb.Key() + testdb.Key())
+	if e != nil {
+		t.Fatal(e)
+	}
 	s := api.Service{
 		Finance: testdb.Financial(t, pool), Auth: identity.Local{Directory: store.Directory{Pool: pool}}, Limit: limit,
+		Accounts: store.Accounts{Steps: steps}, CheckoutOrigin: checkoutOrigin,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Metrics: &telemetry.Metrics{}, Origin: origin, Environment: "local",
 	}
 	return client{t, s.Handler(), testdb.NewTenant(t, testdb.Migrator(t))}
@@ -134,6 +142,11 @@ func TestRolePermissions(t *testing.T) {
 		{"POST", func() string { return "/applications/" + c.app(testdb.Key()) + "/keys" }, text(`{"kind":"secret","label":"Server"}`), 201, []string{"owner", "developer"}},
 		{"POST", func() string { return c.keyPath() + "/rotate" }, text("{}"), 201, []string{"owner", "developer"}},
 		{"POST", func() string { return c.keyPath() + "/revoke" }, text("{}"), 200, []string{"owner", "developer"}},
+		{"GET", text("/checkout-sessions"), text(""), 200, testdb.Roles},
+		{"POST", text("/checkout-sessions"), withEmail, 201, []string{"owner", "maker"}},
+		{"GET", func() string { return "/checkout-sessions/" + c.checkoutID(false) }, text(""), 200, testdb.Roles},
+		{"POST", func() string { return "/checkout-sessions/" + c.checkoutID(false) + "/cancel" }, text("{}"), 200, []string{"owner", "maker"}},
+		{"POST", func() string { return "/checkout-sessions/" + c.checkoutID(true) + "/simulate-transfer" }, text(`{"amount_minor":1000}`), 200, []string{"owner", "sandbox_operator"}},
 	} {
 		for _, role := range testdb.Roles {
 			path, want := x.path(), 403

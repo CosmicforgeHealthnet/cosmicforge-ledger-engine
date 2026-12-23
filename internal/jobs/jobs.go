@@ -57,6 +57,12 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 			notify = "select notification::text from cufs.notify_settlement($1,$2) where send"
 		case "dispute":
 			notify = "select notification::text from cufs.notify_dispute($1,$2) where send"
+		case "checkout": // the shop hears of the payment itself; the customer gets a receipt
+			if ev.Type != "checkout.paid" {
+				return nil
+			}
+			_, e = w.Queue.InsertTx(ctx, tx, Receipt{TenantID: ev.TenantID, SessionID: ev.AggregateID}, nil)
+			return e
 		}
 		return sendAll(ctx, tx, w.Queue, notify, ev.TenantID, ev.ID)
 	})
@@ -109,6 +115,7 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	river.AddWorker(reg, &TeamWorker{Pool: pool, Queue: queue})
 	river.AddWorker(reg, &EmailWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
 	river.AddWorker(reg, &CleanUpWorker{Pool: pool})
+	river.AddWorker(reg, &ReceiptWorker{Pool: pool, Mail: o.Mail})
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Workers: reg, Logger: slog.New(slog.DiscardHandler), ErrorHandler: failures{o.Log},
 		Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: o.Workers}, emailQueue: {MaxWorkers: 2}},

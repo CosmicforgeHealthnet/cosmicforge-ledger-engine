@@ -148,3 +148,14 @@ func Match(secret []byte, code string, now time.Time, last int64) (int64, bool) 
 	}
 	return found, ok
 }
+
+// CheckoutToken is the secret part of a checkout session's link. It is calculated, so the shop can be given
+// the link again, and only its digest is stored: the database alone cannot open a session.
+func (k Key) CheckoutToken(session string) string {
+	return "cs_test_" + base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(k.derive("checkout", session))
+}
+
+// CardFingerprint recognises one card across sessions, for limits on failed tries, without keeping its number.
+func (k Key) CardFingerprint(number string) string {
+	return hex.EncodeToString(k.derive("card", number))
+}

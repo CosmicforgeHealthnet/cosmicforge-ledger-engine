@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -260,16 +261,39 @@ func (f Financial) ConfirmSandbox(ctx context.Context, p identity.Principal, id 
 		if i.Kind != "payment" || i.State != "created" {
 			return ErrConflict
 		}
+		// A checkout's payment is confirmed only by the customer paying it.
+		if mine, e := isCheckoutPayment(ctx, tx, p.TenantID, id); e != nil || mine {
+			return cmp.Or(e, ErrConflict)
+		}
+		out, e = f.confirm(ctx, tx, p, id, "")
+		return e
+	})
+	return
+}
+
+// confirm books a created payment in the sandbox ledger with its fee. A checkout gives the channel the customer chose.
+func (f Financial) confirm(ctx context.Context, tx pgx.Tx, p identity.Principal, id, channel string) (out financial.Intent, e error) {
+	i, e := get(ctx, tx, p.TenantID, id, true)
+	if e != nil {
+		return out, e
+	}
+	if i.Kind != "payment" || i.State != "created" {
+		return out, ErrConflict
+	}
+	if channel == "" {
+		channel = i.Channel
+	}
+	{
 		_, e = tx.Exec(ctx, `insert into cufs.ledger_accounts(tenant_id,mode,code,currency,normal_side)
    values($1,'sandbox','SIM_CLEARING','NGN','debit'),($1,'sandbox','SIM_MERCHANT_PAYABLE','NGN','credit'),($1,'sandbox','SIM_FEE_INCOME','NGN','credit') on conflict do nothing`, p.TenantID)
 		if e != nil {
-			return e
+			return out, e
 		}
 		prices, e := pricing(ctx, tx)
 		if e != nil {
-			return e
+			return out, e
 		}
-		fee := financial.Fee(i.AmountMinor, prices.rate(i.Channel))
+		fee := financial.Fee(i.AmountMinor, prices.rate(channel))
 		for _, x := range []struct {
 			entry, debit, credit string
 			amount               int64
@@ -281,16 +305,15 @@ func (f Financial) ConfirmSandbox(ctx context.Context, p identity.Principal, id 
    select $1,'sandbox',$2,d.id,c.id,$3,'NGN','sandbox_simulation',$4 from cufs.ledger_accounts d cross join cufs.ledger_accounts c
    where d.tenant_id=$1 and d.mode='sandbox' and d.code=$5 and c.tenant_id=$1 and c.mode='sandbox' and c.code=$6`, p.TenantID, id, x.amount, x.entry, x.debit, x.credit)
 			if e != nil {
-				return e
+				return out, e
 			}
 		}
-		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_confirmed',updated_at=now(),fee_minor=$3,tariff=$4 where tenant_id=$1 and mode='sandbox' and id=$2 returning "+columns, p.TenantID, id, fee, prices.Version))
+		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_confirmed',updated_at=now(),fee_minor=$3,tariff=$4,channel=nullif($5,'') where tenant_id=$1 and mode='sandbox' and id=$2 returning "+columns, p.TenantID, id, fee, prices.Version, channel))
 		if e != nil {
-			return e
+			return out, e
 		}
-		return f.event(ctx, tx, p, "intent.sandbox_confirmed", id)
-	})
-	return
+	}
+	return out, f.event(ctx, tx, p, "intent.sandbox_confirmed", id)
 }
 
 // FailSandbox pretends that the customer's payment did not go through. No money was or will be recorded.
@@ -309,6 +332,9 @@ func (f Financial) FailSandbox(ctx context.Context, p identity.Principal, id str
 		}
 		if i.Kind != "payment" || i.State != "created" {
 			return ErrConflict
+		}
+		if mine, e := isCheckoutPayment(ctx, tx, p.TenantID, id); e != nil || mine {
+			return cmp.Or(e, ErrConflict)
 		}
 		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_failed',updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2 returning "+columns, p.TenantID, id))
 		if e != nil {

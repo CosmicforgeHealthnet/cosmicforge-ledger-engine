@@ -48,3 +48,20 @@ func TestWorkerEmail(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckoutOrigin(t *testing.T) {
+	t.Setenv("ENABLE_LIVE_PAYMENTS", "false")
+	c := Config{Environment: "staging", DatabaseURL: "postgres://a:b@db:5432/x?sslmode=verify-full", RedisURL: "rediss://u:p@redis:6379/0", Origin: "https://pay.example", StepKey: stepKey}
+	for _, ok := range []string{"", "https://checkout.pay.example"} {
+		c.CheckoutOrigin = ok
+		if e := c.ValidateFor("api"); e != nil {
+			t.Fatal(ok, e)
+		}
+	}
+	for _, bad := range []string{"http://checkout.example", "https://checkout.example/pay", "https://pay.example", "checkout.example"} {
+		c.CheckoutOrigin = bad
+		if c.ValidateFor("api") == nil {
+			t.Error(bad)
+		}
+	}
+}

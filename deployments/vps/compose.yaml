@@ -108,6 +108,7 @@ services:
       REDIS_URL: rediss://default:${REDIS_PASSWORD}@cufs-redis:6379/0
       SECOND_STEP_KEY: ${SECOND_STEP_KEY:?}
       CORS_ORIGIN: ${CORS_ORIGIN:?}
+      CHECKOUT_ORIGIN: ${CHECKOUT_ORIGIN:-}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
