@@ -12,6 +12,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 )
@@ -48,7 +49,10 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 		if e != nil {
 			return e
 		}
-		// Notifications and their emails are queued together with the receipt: all of them or none.
+		// The shop's webhooks, notifications and their emails are queued together with the receipt: all or none.
+		if e = queueWebhooks(ctx, tx, w.Queue, ev.TenantID, ev.ID); e != nil {
+			return e
+		}
 		notify := "select notification::text from cufs.notify_event($1,$2) where send"
 		switch about, _, _ := strings.Cut(ev.Type, "."); about {
 		case "bank":
@@ -98,6 +102,8 @@ type Options struct {
 	WebURL  string
 	Log     *slog.Logger
 	Steps   secondstep.Key
+	// Webhooks sends deliveries; nil means WebhookClient, the public internet only.
+	Webhooks *http.Client
 }
 
 // Runner runs jobs: events in one queue, email in another.
@@ -116,9 +122,13 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	river.AddWorker(reg, &EmailWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
 	river.AddWorker(reg, &CleanUpWorker{Pool: pool})
 	river.AddWorker(reg, &ReceiptWorker{Pool: pool, Mail: o.Mail})
+	if o.Webhooks == nil {
+		o.Webhooks = WebhookClient()
+	}
+	river.AddWorker(reg, &WebhookWorker{Pool: pool, Steps: o.Steps, Client: o.Webhooks})
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Workers: reg, Logger: slog.New(slog.DiscardHandler), ErrorHandler: failures{o.Log},
-		Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: o.Workers}, emailQueue: {MaxWorkers: 2}},
+		Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: o.Workers}, emailQueue: {MaxWorkers: 2}, webhookQueue: {MaxWorkers: 10}},
 		PeriodicJobs: []*river.PeriodicJob{river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour), func() (river.JobArgs, *river.InsertOpts) { return CleanUp{}, nil }, &river.PeriodicJobOpts{RunOnStart: true})},
 	})
 }

@@ -159,3 +159,9 @@ func (k Key) CheckoutToken(session string) string {
 func (k Key) CardFingerprint(number string) string {
 	return hex.EncodeToString(k.derive("card", number))
 }
+
+// WebhookSecret is the secret an endpoint's deliveries are signed with. It is calculated from a random nonce
+// that the database keeps, so neither the database nor this key alone can sign. A new nonce is a new secret.
+func (k Key) WebhookSecret(endpoint, nonce string) string {
+	return "whsec_" + base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(k.derive("webhook", endpoint+"\x00"+nonce))
+}

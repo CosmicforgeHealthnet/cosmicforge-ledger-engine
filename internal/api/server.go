@@ -21,6 +21,7 @@ import (
 	"github.com/cosmicforge-fintech/cufs/internal/ratelimit"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/cosmicforge-fintech/cufs/internal/telemetry"
+	"github.com/cosmicforge-fintech/cufs/internal/webhook"
 )
 
 type Service struct {
@@ -60,7 +61,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
 	})
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
 	mux.HandleFunc("POST /v1/auth/sign-in", s.signIn)
@@ -128,6 +129,14 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("POST "+keys, s.auth("manage", s.createKey))
 	mux.Handle("POST "+keys+"/{id}/revoke", s.auth("manage", s.revokeKey))
 	mux.Handle("POST "+keys+"/{id}/rotate", s.auth("manage", s.rotateKey))
+	hooks := base + "/webhooks"
+	mux.Handle("GET "+base+"/webhook-events", s.auth("read", s.webhookEvents))
+	mux.Handle("GET "+hooks, s.auth("read", s.listEndpoints))
+	mux.Handle("POST "+hooks, s.auth("manage", s.createEndpoint))
+	mux.Handle("GET "+hooks+"/{id}", s.auth("read", s.getEndpoint))
+	mux.Handle("POST "+hooks+"/{id}", s.auth("manage", s.updateEndpoint))
+	mux.Handle("POST "+hooks+"/{id}/rotate-secret", s.auth("manage", s.rotateEndpointSecret))
+	mux.Handle("POST "+hooks+"/{id}/test", s.auth("manage", s.testEndpoint))
 	sessions := base + "/checkout-sessions"
 	mux.Handle("GET "+sessions, s.auth("read", s.checkoutSessions))
 	mux.Handle("POST "+sessions, s.auth("create", s.createCheckout))
@@ -386,6 +395,10 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 403, "forbidden")
 	case errors.Is(e, store.ErrInvalid):
 		fail(w, r, 422, "invalid_request")
+	case errors.Is(e, store.ErrTooManyEndpoints):
+		fail(w, r, 409, "too_many_endpoints")
+	case errors.Is(e, webhook.ErrURL):
+		fail(w, r, 422, "webhook_url_not_allowed")
 	case errors.Is(e, store.ErrTooManyKeys):
 		fail(w, r, 409, "too_many_keys")
 	case errors.Is(e, store.ErrAlreadyPaid):
