@@ -143,6 +143,7 @@ func run() error {
  GRANT SELECT,INSERT ON cufs.webhook_endpoints,cufs.webhook_deliveries TO cufs_api;
  GRANT UPDATE(url,description,events,enabled,secret_nonce,previous_nonce,previous_until,updated_at) ON cufs.webhook_endpoints TO cufs_api;
  GRANT SELECT ON cufs.webhook_attempts TO cufs_api;
+ GRANT SELECT,INSERT ON cufs.sandbox_runs TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

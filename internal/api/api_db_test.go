@@ -159,6 +159,8 @@ func TestRolePermissions(t *testing.T) {
 		{"POST", func() string { return "/applications/" + c.app(testdb.Key()) + "/keys" }, text(`{"kind":"secret","label":"Server"}`), 201, []string{"owner", "developer"}},
 		{"POST", func() string { return c.keyPath() + "/rotate" }, text("{}"), 201, []string{"owner", "developer"}},
 		{"POST", func() string { return c.keyPath() + "/revoke" }, text("{}"), 200, []string{"owner", "developer"}},
+		{"GET", text("/sandbox/scenarios"), text(""), 200, testdb.Roles},
+		{"POST", text("/sandbox/scenarios/card_declined/run"), text("{}"), 201, []string{"owner", "developer", "sandbox_operator"}},
 		{"GET", text("/webhook-deliveries"), text(""), 200, testdb.Roles},
 		{"GET", func() string { return "/webhook-deliveries/" + oneDelivery() }, text(""), 200, testdb.Roles},
 		{"POST", func() string { return "/webhook-deliveries/" + oneDelivery() + "/retry" }, text("{}"), 202, []string{"owner", "developer"}},
