@@ -57,6 +57,9 @@ type New struct {
 	ReturnURL     string   `json:"return_url"`
 	ExpiresIn     int      `json:"expires_in_minutes,omitempty"`
 	ApplicationID string   `json:"application_id,omitempty"`
+	// CustomerID is one of the shop's customer records. SaveCard offers the customer to keep the card, which needs one.
+	CustomerID string `json:"customer_id,omitempty"`
+	SaveCard   bool   `json:"save_card,omitempty"`
 }
 
 var phonePattern = regexp.MustCompile(`^\+?[0-9]{7,15}$`)
@@ -93,8 +96,12 @@ func (n *New) Normal() (financial.CreateIntent, error) {
 	if len(n.Methods) == 0 {
 		n.Methods = slices.Clone(Methods)
 	}
-	in := financial.CreateIntent{Kind: "payment", AmountMinor: n.AmountMinor, Currency: n.Currency, Reference: n.Reference, ApplicationID: n.ApplicationID}
+	in := financial.CreateIntent{Kind: "payment", AmountMinor: n.AmountMinor, Currency: n.Currency, Reference: n.Reference, ApplicationID: n.ApplicationID, CustomerID: n.CustomerID}
 	if in.Validate() != nil || n.ExpiresIn < MinMinutes || n.ExpiresIn > MaxMinutes || !ValidReturn(n.ReturnURL) {
+		return in, ErrInvalid
+	}
+	// A card can be saved only for a customer, and only paid for by card.
+	if n.SaveCard && (n.CustomerID == "" || !slices.Contains(n.Methods, "card")) {
 		return in, ErrInvalid
 	}
 	if n.Description != "" && !text(n.Description, 200) {
@@ -131,6 +138,16 @@ type Card struct {
 	Year   int    `json:"expiry_year"`
 	CVC    string `json:"cvc"`
 	Name   string `json:"name,omitempty"`
+	// Save is the customer's choice to keep the card, when the session offers it.
+	Save bool `json:"save_card,omitempty"`
+}
+
+// FullYear is the year of an expiry that was typed with two digits.
+func (c Card) FullYear() int {
+	if c.Year < 100 {
+		return c.Year + 2000
+	}
+	return c.Year
 }
 
 // Outcome is what a test card does.
@@ -147,15 +164,19 @@ type TestCard struct {
 	Brand   string
 	Outcome Outcome
 	Then    Outcome
+	// Later is what charges of the saved card do, when the shop asks for them and no customer is there to give a code.
+	Later Outcome
 }
 
 // TestCards are the only cards the sandbox takes. Which one is used decides the result, as the design asks.
 var TestCards = map[string]TestCard{
-	"4111111111111111":    {"visa", Approved, Approved},
-	"5555555555554444":    {"mastercard", AskBank, Approved},
-	"5060990000000000001": {"verve", AskBank, Approved},
-	"4000000000009995":    {"visa", Declined, Declined},
-	"4000000000003006":    {"visa", AskBank, Declined},
+	"4111111111111111":    {"visa", Approved, Approved, Approved},
+	"5555555555554444":    {"mastercard", AskBank, Approved, Approved},
+	"5060990000000000001": {"verve", AskBank, Approved, Approved},
+	"4000000000009995":    {"visa", Declined, Declined, Declined},
+	"4000000000003006":    {"visa", AskBank, Declined, Declined},
+	// Pays at checkout, but later charges of the saved card are declined, as when a card runs out of money.
+	"4000000000000341": {"visa", Approved, Approved, Declined},
 }
 
 var (
@@ -200,10 +221,7 @@ func Luhn(n string) bool {
 func (c Card) Check(now time.Time) (TestCard, string, error) {
 	n := Digits(c.Number)
 	lagos := now.In(time.FixedZone("WAT", 3600))
-	year := c.Year
-	if year < 100 {
-		year += 2000
-	}
+	year := c.FullYear()
 	expired := year < lagos.Year() || (year == lagos.Year() && c.Month < int(lagos.Month()))
 	if !Luhn(n) || c.Month < 1 || c.Month > 12 || expired || year > lagos.Year()+20 || len(c.CVC) != 3 || strings.Trim(c.CVC, "0123456789") != "" ||
 		(c.Name != "" && !text(c.Name, 100)) {

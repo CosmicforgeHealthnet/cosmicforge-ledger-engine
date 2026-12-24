@@ -2273,6 +2273,7 @@ paths:
                 expiry_year: {type: integer}
                 cvc: {type: string, pattern: '^[0-9]{3}$'}
                 name: {type: string, maxLength: 100}
+                save_card: {type: boolean, description: The customer ticked "Save this card". Ignored unless can_save_card.}
       responses:
         '200':
           description: Success
@@ -3148,6 +3149,151 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/cards:
+    get:
+      operationId: listSavedCards
+      description: >-
+        Cards customers chose to keep at checkout, newest first. Any role, or a secret key. Only the brand, last 4 digits and expiry are kept, never the number.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: customer
+        in: query
+        schema: {type: string, format: uuid}
+      - name: state
+        in: query
+        schema: {type: string, enum: [active, removed]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SavedCard'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/cards/{id}:
+    get:
+      operationId: getSavedCard
+      description: >-
+        One saved card. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedCard'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/cards/{id}/charge:
+    post:
+      operationId: chargeSavedCard
+      description: >-
+        Takes a payment from a saved card at once, with no customer there and no bank code, such as a subscription renewal. Owner or maker with a recent second step, or a secret key; 600 an hour per shop. The answer is final - sandbox_confirmed (payment.succeeded is sent) or sandbox_failed (payment.failed). The test card 4000 0000 0000 0341 pays at checkout and declines every later charge. The same Idempotency-Key and body give the same payment (200, Idempotent-Replay). Errors - invalid_charge (422), not_found (404), card_removed, card_expired (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 16, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CardCharge'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardPayment'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/cards/{id}/remove:
+    post:
+      operationId: removeSavedCard
+      description: >-
+        Stops all later charges of the card, as when the customer asks. Owner or maker with a recent second step, or a secret key. Removing it again changes nothing.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedCard'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/sandbox/scenarios:
     get:
       operationId: listSandboxScenarios
@@ -3487,6 +3633,8 @@ components:
         return_url: {type: string, maxLength: 2000, description: 'https (http only for localhost). checkout_session and status are added.'}
         expires_in_minutes: {type: integer, minimum: 5, maximum: 1440, default: 60}
         application_id: {type: string, format: uuid}
+        customer_id: {type: string, format: uuid, description: One of the shop's customer records.}
+        save_card: {type: boolean, default: false, description: 'Offers the customer to keep the card for later charges (chargeSavedCard). Needs customer_id and the card method. The box is never ticked for them.'}
     CheckoutSession:
       type: object
       properties:
@@ -3517,6 +3665,9 @@ components:
         closed_at: {type: string, format: date-time, nullable: true}
         receipt_state: {type: string, enum: [none, queued, sent, failed]}
         url: {type: string, description: The customer's link, while the session is open.}
+        customer_id: {type: string, format: uuid}
+        save_card: {type: boolean}
+        saved_card_id: {type: string, format: uuid, description: The card the customer chose to keep.}
     CheckoutView:
       type: object
       description: What the hosted checkout page shows. Nothing the shop keeps to itself.
@@ -3534,6 +3685,8 @@ components:
         blocked_until: {type: string, format: date-time}
         customer: {type: object, properties: {email: {type: string}, email_locked: {type: boolean}}}
         card: {type: object, properties: {brand: {type: string}, last4: {type: string}}}
+        can_save_card: {type: boolean, description: Show the unticked "Save this card" box.}
+        card_saved: {type: boolean}
         transfer:
           type: object
           properties:
@@ -3553,6 +3706,44 @@ components:
           properties:
             cards: {type: array, items: {type: object, properties: {number: {type: string}, brand: {type: string}, result: {type: string}}}}
             bank_code: {type: string}
+    SavedCard:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        customer_id: {type: string, format: uuid}
+        customer: {type: string, description: The customer record's reference.}
+        brand: {type: string, enum: [visa, mastercard, verve]}
+        last4: {type: string}
+        exp_month: {type: integer}
+        exp_year: {type: integer}
+        state: {type: string, enum: [active, removed]}
+        checkout_session_id: {type: string, format: uuid, description: The checkout where the customer chose to keep it.}
+        created_at: {type: string, format: date-time}
+        removed_at: {type: string, format: date-time, nullable: true}
+    CardCharge:
+      type: object
+      required: [amount_minor]
+      additionalProperties: false
+      properties:
+        amount_minor: {type: integer, minimum: 1, maximum: 100000000000}
+        currency: {type: string, enum: [NGN], default: NGN}
+        reference: {type: string, pattern: '^[A-Za-z0-9._:-]{1,100}$', description: Your own, such as an invoice number. Empty means the system makes one.}
+        application_id: {type: string, format: uuid}
+    CardPayment:
+      type: object
+      description: A payment, as getIntent gives it.
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [payment]}
+        amount_minor: {type: integer}
+        currency: {type: string, enum: [NGN]}
+        reference: {type: string}
+        state: {type: string, enum: [sandbox_confirmed, sandbox_failed]}
+        channel: {type: string, enum: [card]}
+        card_id: {type: string, format: uuid}
+        customer_id: {type: string, format: uuid}
+        application_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
     Decision:
       type: object
       additionalProperties: false

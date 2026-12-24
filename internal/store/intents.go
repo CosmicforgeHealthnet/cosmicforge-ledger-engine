@@ -68,7 +68,7 @@ const (
   where (sp.tenant_id,sp.mode,sp.payment_id)=(intents.tenant_id,intents.mode,intents.id)),''),
  coalesce((select ds.id::text ` + ofDispute + `),''),coalesce((select ds.state ` + ofDispute + `),''),coalesce((select ds.amount_minor ` + ofDispute + ` and ds.state not in ('won','withdrawn')),0),
  coalesce(intents.recipient_id::text,''),(select jsonb_build_array(rc.reference,rc.bank_code,rc.bank,rc.holder,rc.last4,rc.state) from cufs.recipients rc
-  where (rc.tenant_id,rc.mode,rc.id)=(intents.tenant_id,intents.mode,intents.recipient_id))`
+  where (rc.tenant_id,rc.mode,rc.id)=(intents.tenant_id,intents.mode,intents.recipient_id)),coalesce(intents.card_id::text,'')`
 )
 
 func scan(row pgx.Row) (financial.Intent, error) {
@@ -78,7 +78,7 @@ func scan(row pgx.Row) (financial.Intent, error) {
 	var payee []*string
 	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
 		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FeeMinor, &i.Tariff, &i.Settlement,
-		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee)
+		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID)
 	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound

@@ -146,6 +146,9 @@ func run() error {
  GRANT SELECT,INSERT ON cufs.sandbox_runs TO cufs_api;
  GRANT SELECT,INSERT ON cufs.recipients TO cufs_api;
  GRANT UPDATE(state,disabled_by,disabled_at) ON cufs.recipients TO cufs_api;
+ GRANT SELECT,INSERT ON cufs.saved_cards TO cufs_api;
+ GRANT UPDATE(state,removed_by,removed_at) ON cufs.saved_cards TO cufs_api;
+ GRANT UPDATE(save_requested,card_exp_month,card_exp_year,saved_card_id) ON cufs.checkout_sessions TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

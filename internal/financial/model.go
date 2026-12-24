@@ -137,6 +137,8 @@ type Intent struct {
 	DisputedMinor int64  `json:"disputed_minor,omitempty"`
 	// Recipient is who a payout goes to. Only the last four digits of the account are known.
 	Recipient *Payee `json:"recipient,omitempty"`
+	// CardID is the saved card that a payment charged.
+	CardID string `json:"card_id,omitempty"`
 }
 
 // Payee is the recipient of a payout, as it was when the payout was asked for and still is: recipients never change.

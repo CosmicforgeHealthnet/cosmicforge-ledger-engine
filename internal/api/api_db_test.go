@@ -125,6 +125,15 @@ func TestRolePermissions(t *testing.T) {
 			return "/webhooks/" + hookID + rest
 		}
 	}
+	var cardID string
+	oneCard := func(rest string) func() string {
+		return func() string {
+			if cardID == "" {
+				cardID = c.savedCard("4111111111111111")
+			}
+			return "/cards/" + cardID + rest
+		}
+	}
 	var deliveryID string
 	oneDelivery := func() string {
 		if deliveryID == "" {
@@ -168,6 +177,10 @@ func TestRolePermissions(t *testing.T) {
 		{"GET", text("/payouts"), text(""), 200, testdb.Roles},
 		{"POST", text("/payouts"), c.newPayout, 201, []string{"owner", "maker"}},
 		{"GET", func() string { return "/payouts/" + c.payoutID() }, text(""), 200, testdb.Roles},
+		{"GET", text("/cards"), text(""), 200, testdb.Roles},
+		{"GET", oneCard(""), text(""), 200, testdb.Roles},
+		{"POST", oneCard("/charge"), func() string { return charge(100) }, 201, []string{"owner", "maker"}},
+		{"POST", oneCard("/remove"), text("{}"), 200, []string{"owner", "maker"}},
 		{"GET", text("/sandbox/scenarios"), text(""), 200, testdb.Roles},
 		{"POST", text("/sandbox/scenarios/card_declined/run"), text("{}"), 201, []string{"owner", "developer", "sandbox_operator"}},
 		{"GET", text("/webhook-deliveries"), text(""), 200, testdb.Roles},
