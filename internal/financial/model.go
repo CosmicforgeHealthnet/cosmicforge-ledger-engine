@@ -38,6 +38,8 @@ type CreateIntent struct {
 	Channel       string `json:"channel,omitempty"`
 	// Reason says why a refund or transfer is asked for.
 	Reason string `json:"reason,omitempty"`
+	// RecipientID makes a transfer a payout to one of the shop's recipients. Omitted when empty, as PaymentID.
+	RecipientID string `json:"recipient_id,omitempty"`
 }
 
 func (i CreateIntent) Validate() error {
@@ -68,6 +70,9 @@ func (i CreateIntent) Validate() error {
 	}
 	if i.Channel != "" && !ValidChannel(i.Channel) {
 		return errors.New("invalid channel")
+	}
+	if i.RecipientID != "" && (i.Kind != "transfer" || !ValidID(i.RecipientID)) {
+		return errors.New("recipient_id is only valid for a transfer")
 	}
 	if i.Reason != "" && (i.Kind == "payment" || !validReason(i.Reason)) {
 		return errors.New("invalid reason")
@@ -130,4 +135,17 @@ type Intent struct {
 	DisputeID     string `json:"dispute_id,omitempty"`
 	DisputeState  string `json:"dispute_state,omitempty"`
 	DisputedMinor int64  `json:"disputed_minor,omitempty"`
+	// Recipient is who a payout goes to. Only the last four digits of the account are known.
+	Recipient *Payee `json:"recipient,omitempty"`
+}
+
+// Payee is the recipient of a payout, as it was when the payout was asked for and still is: recipients never change.
+type Payee struct {
+	ID        string  `json:"id"`
+	Reference *string `json:"reference"`
+	BankCode  string  `json:"bank_code"`
+	Bank      string  `json:"bank"`
+	Holder    string  `json:"account_name"`
+	Last4     string  `json:"last4"`
+	State     string  `json:"state"`
 }

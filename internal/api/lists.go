@@ -36,7 +36,7 @@ var listRules = map[string]func(string) bool{
 	"channel": financial.ValidChannel, "application": financial.ValidID, "customer": financial.ValidID,
 	"size": oneOf("full", "partial"), "from": day, "to": day,
 	"delivery": oneOf("pending", "retrying", "delivered", "failed"), "endpoint": financial.ValidID,
-	"min": between(1, financial.MaxAmountMinor), "max": between(1, financial.MaxAmountMinor),
+	"recipient": financial.ValidID, "min": between(1, financial.MaxAmountMinor), "max": between(1, financial.MaxAmountMinor),
 }
 
 // filters reads the accepted names from the address, or answers 400.
@@ -59,7 +59,7 @@ func filters(w http.ResponseWriter, r *http.Request, accepted ...string) (store.
 		}
 	}
 	return store.IntentFilter{Kind: values.Get("kind"), State: values.Get("state"), Channel: values.Get("channel"), Application: values.Get("application"),
-		Customer: values.Get("customer"), Query: strings.TrimSpace(values.Get("q")), Size: values.Get("size"), From: values.Get("from"), To: values.Get("to"),
+		Customer: values.Get("customer"), Recipient: values.Get("recipient"), Query: strings.TrimSpace(values.Get("q")), Size: values.Get("size"), From: values.Get("from"), To: values.Get("to"),
 		Min: number(values.Get("min"), 0), Max: number(values.Get("max"), 0),
 		Limit: int(number(values.Get("limit"), 50)), Offset: int(number(values.Get("offset"), 0))}, true
 }

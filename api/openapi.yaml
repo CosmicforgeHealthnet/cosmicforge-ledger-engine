@@ -3033,6 +3033,121 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/payouts:
+    get:
+      operationId: listPayouts
+      description: >-
+        Transfers to recipients, newest first. Any role, or a secret key. They also show among the transfers of listIntents.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: state
+        in: query
+        schema: {type: string, enum: [approval_pending, approved, rejected]}
+      - name: recipient
+        in: query
+        schema: {type: string, format: uuid}
+      - name: q
+        in: query
+        schema: {type: string, maxLength: 100}
+      - name: from
+        in: query
+        schema: {type: string, format: date}
+      - name: to
+        in: query
+        schema: {type: string, format: date}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Payout'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createPayout
+      description: >-
+        Asks to pay a recipient. Owner or maker with a recent second step, or a secret key; 300 an hour per shop. It waits for an owner or checker to approve it (POST intents/{id}/approve or reject), who is told by email. Approved, it counts as paid in the sandbox and payout.succeeded is sent; rejected, payout.failed. The same Idempotency-Key and body give the same payout (200, Idempotent-Replay). Errors - invalid_payout, recipient_not_found (404), recipient_disabled, not_enough_available (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 16, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPayout'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payout'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/payouts/{id}:
+    get:
+      operationId: getPayout
+      description: >-
+        One payout, with its recipient. Any role, or a secret key. Not found for a transfer that is not a payout.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payout'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/sandbox/scenarios:
     get:
       operationId: listSandboxScenarios
@@ -3111,7 +3226,7 @@ components:
       scheme: bearer
       description: >-
         A secret API key (sk_test_…) for a shop's own server: it reads records and creates payments and refunds (a refund still waits for a person to approve it);
-        checks sandbox bank accounts and adds or disables recipients; no transfers, team, settlement accounts or keys. Refused from addresses outside its list (address_not_allowed).
+        checks sandbox bank accounts, adds or disables recipients and asks for payouts to them, which a person approves; no other transfers, team, settlement accounts or keys. Refused from addresses outside its list (address_not_allowed).
         A publishable key (pk_test_…) is refused here (publishable_key). On a developer's computer, also a short-lived seeded token.
   schemas:
     Problem:
@@ -3175,6 +3290,41 @@ components:
         customer_id: {type: string, format: uuid, description: Payments only}
         channel: {type: string, enum: [card, bank_transfer], description: Payments only}
         reason: {type: string, minLength: 1, maxLength: 200, description: Refunds and transfers only. No personal data.}
+        recipient_id: {type: string, format: uuid, description: 'Transfers only: makes it a payout. A secret key asks for payouts with createPayout.'}
+    NewPayout:
+      type: object
+      required: [amount_minor, currency, recipient_id]
+      additionalProperties: false
+      properties:
+        amount_minor: {type: integer, minimum: 1, maximum: 100000000000}
+        currency: {type: string, enum: [NGN]}
+        recipient_id: {type: string, format: uuid}
+        reference: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,64}$', description: Your own, such as a withdrawal number. Empty means the system makes one.}
+        reason: {type: string, minLength: 1, maxLength: 200, description: Shown to the person who approves. No personal data.}
+    Payout:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [transfer]}
+        amount_minor: {type: integer}
+        currency: {type: string, enum: [NGN]}
+        reference: {type: string}
+        state: {type: string, enum: [approval_pending, approved, rejected], description: approved means paid in the sandbox.}
+        reason: {type: string}
+        decision_reason: {type: string}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        recipient:
+          type: object
+          properties:
+            id: {type: string, format: uuid}
+            reference: {type: [string, 'null']}
+            bank_code: {type: string}
+            bank: {type: string}
+            account_name: {type: string}
+            last4: {type: string}
+            state: {type: string, enum: [active, disabled]}
     NewBankAccount:
       type: object
       additionalProperties: false
@@ -3206,7 +3356,7 @@ components:
         id: {type: string, format: uuid}
         url: {type: string, example: "https://shop.example/webhooks/cosmicforge"}
         description: {type: string, nullable: true}
-        events: {type: array, items: {type: string, enum: [payment.succeeded, payment.failed, refund.succeeded, refund.failed, settlement.paid, settlement.reconciled, dispute.updated, checkout.completed, checkout.expired]}}
+        events: {type: array, items: {type: string, enum: [payment.succeeded, payment.failed, refund.succeeded, refund.failed, payout.succeeded, payout.failed, settlement.paid, settlement.reconciled, dispute.updated, checkout.completed, checkout.expired]}}
         enabled: {type: boolean}
         created_by: {type: string}
         created_at: {type: string, format: date-time}

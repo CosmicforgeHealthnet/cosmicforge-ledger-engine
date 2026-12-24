@@ -66,18 +66,31 @@ const (
  coalesce(intents.fee_minor,0),coalesce(intents.tariff,''),
  coalesce((select s.reference from cufs.settlement_payments sp join cufs.settlements s on (s.tenant_id,s.mode,s.id)=(sp.tenant_id,sp.mode,sp.settlement_id)
   where (sp.tenant_id,sp.mode,sp.payment_id)=(intents.tenant_id,intents.mode,intents.id)),''),
- coalesce((select ds.id::text ` + ofDispute + `),''),coalesce((select ds.state ` + ofDispute + `),''),coalesce((select ds.amount_minor ` + ofDispute + ` and ds.state not in ('won','withdrawn')),0)`
+ coalesce((select ds.id::text ` + ofDispute + `),''),coalesce((select ds.state ` + ofDispute + `),''),coalesce((select ds.amount_minor ` + ofDispute + ` and ds.state not in ('won','withdrawn')),0),
+ coalesce(intents.recipient_id::text,''),(select jsonb_build_array(rc.reference,rc.bank_code,rc.bank,rc.holder,rc.last4,rc.state) from cufs.recipients rc
+  where (rc.tenant_id,rc.mode,rc.id)=(intents.tenant_id,intents.mode,intents.recipient_id))`
 )
 
 func scan(row pgx.Row) (financial.Intent, error) {
 	var i financial.Intent
 	var at, changed time.Time
+	var recipient string
+	var payee []*string
 	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
 		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FeeMinor, &i.Tariff, &i.Settlement,
-		&i.DisputeID, &i.DisputeState, &i.DisputedMinor)
+		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee)
 	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound
+	}
+	if e == nil && recipient != "" && len(payee) == 6 {
+		p := financial.Payee{ID: recipient, Reference: payee[0]}
+		for to, v := range []*string{&p.BankCode, &p.Bank, &p.Holder, &p.Last4, &p.State} {
+			if payee[to+1] != nil {
+				*v = *payee[to+1]
+			}
+		}
+		i.Recipient = &p
 	}
 	if i.State == "sandbox_confirmed" { // its last change
 		i.SettlesOn = AvailableOn(lagosDate(changed)).Format(time.DateOnly)
@@ -90,6 +103,22 @@ func get(ctx context.Context, tx pgx.Tx, tenant, id string, lock bool) (financia
 		q += " for update"
 	}
 	return scan(tx.QueryRow(ctx, q, tenant, id))
+}
+
+// activeRecipient checks that money may go to a recipient. No recipient: a transfer that is not a payout.
+func activeRecipient(ctx context.Context, tx pgx.Tx, tenant, id string) error {
+	if id == "" {
+		return nil
+	}
+	var state string
+	e := tx.QueryRow(ctx, "select state from cufs.recipients where tenant_id=$1 and mode='sandbox' and id=$2", tenant, id).Scan(&state)
+	switch {
+	case errors.Is(e, pgx.ErrNoRows):
+		return ErrRecipientNotFound
+	case e == nil && state != "active":
+		return ErrRecipientDisabled
+	}
+	return e
 }
 
 // checkRefund requires a confirmed payment with enough left to refund. Pending and approved
@@ -163,6 +192,9 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 			if e = payoutLock(ctx, tx, p.TenantID); e != nil {
 				return e
 			}
+			if e = activeRecipient(ctx, tx, p.TenantID, in.RecipientID); e != nil {
+				return e
+			}
 			if _, available, e := balance(ctx, tx, p.TenantID, f.now()); e != nil {
 				return e
 			} else if in.AmountMinor > available {
@@ -174,9 +206,9 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 		if reference == "" {
 			reference = financial.SystemReference(in.Kind, id)
 		}
-		out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason)
-    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,'')) returning `+columns,
-			p.TenantID, id, in.Kind, in.AmountMinor, in.Currency, reference, financial.InitialState(in.Kind), Actor(p), in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason))
+		out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason,recipient_id)
+    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,''),nullif($14,'')::uuid) returning `+columns,
+			p.TenantID, id, in.Kind, in.AmountMinor, in.Currency, reference, financial.InitialState(in.Kind), Actor(p), in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason, in.RecipientID))
 		if isMissing(e) { // an application or customer that this merchant does not have
 			return ErrNotFound
 		}
@@ -230,6 +262,12 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 		}
 		if !financial.CanDecide(i.State, i.CreatedBy, Actor(p), owner) {
 			return ErrConflict
+		}
+		// A payout to a recipient that was disabled while it waited can only be rejected.
+		if decision == "approved" && i.Recipient != nil {
+			if e = activeRecipient(ctx, tx, p.TenantID, i.Recipient.ID); e != nil {
+				return e
+			}
 		}
 		_, e = tx.Exec(ctx, `insert into cufs.approvals(tenant_id,mode,intent_id,maker,checker,decision,reason,by_owner) values($1,'sandbox',$2,$3,$4,$5,$6,$7)`, p.TenantID, id, i.CreatedBy, Actor(p), decision, reason, owner)
 		if e != nil {
