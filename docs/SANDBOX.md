@@ -68,3 +68,28 @@ Then an owner or checker approves or rejects it on the Transfers page (or `POST 
 told by email that one is waiting. Approved, it counts as paid in the sandbox and `payout.succeeded` is sent;
 rejected, `payout.failed`. The webhook carries the recipient with its reference, so the shop knows whose
 withdrawal it was. A recipient that was disabled gets no new payout, and a waiting one can then only be rejected.
+
+# Saved cards
+
+    POST /v1/merchants/{tenant}/checkout-sessions   {"amount_minor":500000,"return_url":"…","customer_id":"…","save_card":true}
+    GET  /v1/merchants/{tenant}/cards?customer=…
+    POST /v1/merchants/{tenant}/cards/{id}/charge   {"amount_minor":500000,"reference":"INV-2001"}
+    POST /v1/merchants/{tenant}/cards/{id}/remove   {}
+
+A shop that wants to charge a customer again later, such as for a subscription, opens a checkout with one of its
+customer records and `save_card: true`. The checkout page then shows an unticked "Save this card for future
+payments" box. Only when the customer ticks it and the payment succeeds is the card kept: its brand, last four
+digits and expiry, never the number or CVC. The session's `saved_card_id` and the `checkout.completed` webhook say
+which card it is.
+
+`POST /cards/{id}/charge` takes a payment at once, with no customer there and no bank code. It needs an
+`Idempotency-Key`, like any payment, and its answer is final: `sandbox_confirmed` with `payment.succeeded`, or
+`sandbox_failed` with `payment.failed`. Both webhooks carry `card_id`. A removed or expired card is refused
+(`card_removed`, `card_expired`); a card expires at the end of its month, Lagos time. Remove a card whenever the
+customer asks; it is never charged again.
+
+| Test card | At checkout | Later charges |
+|---|---|---|
+| 4111 1111 1111 1111 | Approved | Approved |
+| 5555 5555 5555 4444, 5060 9900 0000 0000 001 | Bank code, then approved | Approved |
+| 4000 0000 0000 0341 | Approved | Declined, as a card that ran out of money |

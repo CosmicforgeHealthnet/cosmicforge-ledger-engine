@@ -118,7 +118,7 @@ func TestCheckoutByCard(t *testing.T) {
 	c.state(view, "open")
 	b := view.Body
 	if b["environment"] != "sandbox" || b["merchant"].(map[string]any)["verified"] != false || b["amount_minor"] != float64(250000) ||
-		b["customer"].(map[string]any)["email"] != "bu•••@example.com" || len(b["test"].(map[string]any)["cards"].([]any)) != 5 || b["description"] != "Order 7" {
+		b["customer"].(map[string]any)["email"] != "bu•••@example.com" || len(b["test"].(map[string]any)["cards"].([]any)) != 6 || b["description"] != "Order 7" {
 		t.Fatal(b)
 	}
 	for _, private := range []string{"payment_id", "created_by", "failed_attempts", "receipt_state", "customer_email"} {

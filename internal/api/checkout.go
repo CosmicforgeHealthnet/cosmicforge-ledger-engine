@@ -145,6 +145,9 @@ type customerView struct {
 	// ReturnedMinor is money that goes back to the customer.
 	ReturnedMinor int64  `json:"returned_minor"`
 	ReturnTo      string `json:"return_to"`
+	// CanSaveCard offers the customer to keep the card for later payments to this shop. CardSaved: they did.
+	CanSaveCard bool `json:"can_save_card"`
+	CardSaved   bool `json:"card_saved"`
 	// Test explains the sandbox: the card or code that is used decides the result.
 	Test *testView `json:"test,omitempty"`
 }
@@ -182,11 +185,14 @@ type testView struct {
 var testCards = func() []testCard {
 	result := map[checkout.Outcome]string{checkout.Approved: "approved", checkout.Declined: "declined"}
 	var out []testCard
-	for _, n := range []string{"4111111111111111", "5555555555554444", "5060990000000000001", "4000000000009995", "4000000000003006"} {
+	for _, n := range []string{"4111111111111111", "5555555555554444", "5060990000000000001", "4000000000009995", "4000000000003006", "4000000000000341"} {
 		c := checkout.TestCards[n]
 		r := result[c.Outcome]
 		if c.Outcome == checkout.AskBank {
 			r = "bank code, then " + result[c.Then]
+		}
+		if c.Then == checkout.Approved && c.Later != checkout.Approved {
+			r += "; later charges of the saved card declined"
 		}
 		out = append(out, testCard{n, c.Brand, r})
 	}
@@ -223,6 +229,7 @@ func viewOf(l store.CheckoutLink, v store.Session, now time.Time) customerView {
 	if v.CardLast4 != "" {
 		out.Card = &cardView{v.CardBrand, v.CardLast4}
 	}
+	out.CanSaveCard, out.CardSaved = v.SaveCard && v.Open(), v.SavedCardID != ""
 	if v.TransferAccount != "" && v.State == "awaiting_transfer" {
 		out.Transfer = &transferView{Bank: v.TransferBank, AccountNumber: v.TransferAccount, AccountName: "CosmicForge Pay / " + l.Shop,
 			DueMinor: v.AmountMinor - v.ReceivedMinor, ReceivedMinor: v.ReceivedMinor, ExpiresAt: v.ExpiresAt}
@@ -349,6 +356,7 @@ func (s Service) checkoutCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	card, last4, e := in.Check(time.Now())
+	month, year, save := in.Month, in.FullYear(), in.Save
 	in = checkout.Card{} // not kept a moment longer than needed
 	switch {
 	case errors.Is(e, checkout.ErrCardFormat):
@@ -368,7 +376,7 @@ func (s Service) checkoutCard(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 422, "test_card_required")
 		return
 	}
-	a, v, e := s.Finance.PayByCard(r.Context(), l, card, last4)
+	a, v, e := s.Finance.PayByCard(r.Context(), l, card, last4, month, year, save)
 	s.attempted(w, r, l, a, v, e)
 }
 func (s Service) checkoutAuthorise(w http.ResponseWriter, r *http.Request) {

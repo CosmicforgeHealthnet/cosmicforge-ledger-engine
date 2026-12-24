@@ -41,6 +41,9 @@ Each delivery is a `POST` with a JSON body:
 }
 ```
 
+A payment taken from a saved card carries `card_id`. `checkout.completed` carries `customer_id` and, when the
+customer chose to keep the card, `saved_card_id`.
+
 Its body is fixed when the event happens. To act on money, read the record again from the API by its `id`.
 
 ## Checking the signature

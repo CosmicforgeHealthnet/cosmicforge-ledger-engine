@@ -22,7 +22,7 @@ func TestReceiptAfterCheckout(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, _, e = w.finance.PayByCard(w.ctx, l, checkout.TestCards["4111111111111111"], "1111"); e != nil {
+	if _, _, e = w.finance.PayByCard(w.ctx, l, checkout.TestCards["4111111111111111"], "1111", 12, 2030, false); e != nil {
 		t.Fatal(e)
 	}
 	w.settled()

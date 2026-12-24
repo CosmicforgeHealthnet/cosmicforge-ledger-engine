@@ -59,6 +59,13 @@ type Session struct {
 	PaidAt          *time.Time      `json:"paid_at"`
 	ClosedAt        *time.Time      `json:"closed_at"`
 	ReceiptState    string          `json:"receipt_state"`
+	CustomerID      string          `json:"customer_id,omitempty"`
+	// SaveCard says that the customer is offered to keep the card; SavedCardID is the card they kept.
+	SaveCard      bool   `json:"save_card"`
+	SaveRequested bool   `json:"-"`
+	ExpMonth      int    `json:"-"`
+	ExpYear       int    `json:"-"`
+	SavedCardID   string `json:"saved_card_id,omitempty"`
 }
 
 // Open says whether the customer can still pay.
@@ -72,7 +79,8 @@ func (s Session) Blocked(now time.Time) bool {
 const sessionColumns = `s.id::text,s.payment_id::text,coalesce(i.application_id::text,''),s.state,i.amount_minor,i.currency,i.reference,coalesce(s.description,''),s.items,
  coalesce(s.customer_email,''),s.email_locked,coalesce(s.customer_phone,''),s.methods,s.return_url,s.expires_at,s.created_at,s.updated_at,coalesce(s.method,''),
  coalesce(s.card_brand,''),coalesce(s.card_last4,''),s.failures,s.blocked_until,coalesce(s.transfer_bank,''),coalesce(s.transfer_account,''),
- s.received_minor,s.returned_minor,s.paid_at,s.closed_at,s.receipt_state
+ s.received_minor,s.returned_minor,s.paid_at,s.closed_at,s.receipt_state,coalesce(i.customer_id::text,''),s.save_offered,s.save_requested,
+ coalesce(s.card_exp_month,0),coalesce(s.card_exp_year,0),coalesce(s.saved_card_id::text,'')
  from cufs.checkout_sessions s join cufs.intents i on (i.tenant_id,i.mode,i.id)=(s.tenant_id,s.mode,s.payment_id)`
 
 func scanSession(row pgx.Row) (Session, error) {
@@ -81,7 +89,8 @@ func scanSession(row pgx.Row) (Session, error) {
 	e := row.Scan(&s.ID, &s.PaymentID, &s.ApplicationID, &s.State, &s.AmountMinor, &s.Currency, &s.Reference, &s.Description, &items,
 		&s.CustomerEmail, &s.EmailLocked, &s.CustomerPhone, &s.Methods, &s.ReturnURL, &s.ExpiresAt, &s.CreatedAt, &s.UpdatedAt, &s.Method,
 		&s.CardBrand, &s.CardLast4, &s.Failures, &s.BlockedUntil, &s.TransferBank, &s.TransferAccount,
-		&s.ReceivedMinor, &s.ReturnedMinor, &s.PaidAt, &s.ClosedAt, &s.ReceiptState)
+		&s.ReceivedMinor, &s.ReturnedMinor, &s.PaidAt, &s.ClosedAt, &s.ReceiptState, &s.CustomerID, &s.SaveCard, &s.SaveRequested,
+		&s.ExpMonth, &s.ExpYear, &s.SavedCardID)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -173,8 +182,8 @@ func (f Financial) CreateCheckout(ctx context.Context, p identity.Principal, n c
 		if reference == "" {
 			reference = financial.SystemReference("payment", payment)
 		}
-		_, e = tx.Exec(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,application_id)
-    values($1,'sandbox',$2,'payment',$3,$4,$5,'created',$6,nullif($7,'')::uuid)`, p.TenantID, payment, in.AmountMinor, in.Currency, reference, Actor(p), in.ApplicationID)
+		_, e = tx.Exec(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,application_id,customer_id)
+    values($1,'sandbox',$2,'payment',$3,$4,$5,'created',$6,nullif($7,'')::uuid,nullif($8,'')::uuid)`, p.TenantID, payment, in.AmountMinor, in.Currency, reference, Actor(p), in.ApplicationID, in.CustomerID)
 		if isMissing(e) {
 			return ErrNotFound
 		}
@@ -191,9 +200,9 @@ func (f Financial) CreateCheckout(ctx context.Context, p identity.Principal, n c
 		if n.Items == nil {
 			items = []byte("[]")
 		}
-		_, e = tx.Exec(ctx, `insert into cufs.checkout_sessions(tenant_id,mode,id,payment_id,description,items,customer_email,email_locked,customer_phone,methods,return_url,expires_at,created_by)
-    values($1,'sandbox',$2,$3,nullif($4,''),$5,nullif($6,''),$6<>'',nullif($7,''),$8,$9,now()+make_interval(mins=>$10),$11)`,
-			p.TenantID, id, payment, n.Description, items, n.Customer.Email, n.Customer.Phone, n.Methods, n.ReturnURL, n.ExpiresIn, Actor(p))
+		_, e = tx.Exec(ctx, `insert into cufs.checkout_sessions(tenant_id,mode,id,payment_id,description,items,customer_email,email_locked,customer_phone,methods,return_url,expires_at,created_by,save_offered)
+    values($1,'sandbox',$2,$3,nullif($4,''),$5,nullif($6,''),$6<>'',nullif($7,''),$8,$9,now()+make_interval(mins=>$10),$11,$12)`,
+			p.TenantID, id, payment, n.Description, items, n.Customer.Email, n.Customer.Phone, n.Methods, n.ReturnURL, n.ExpiresIn, Actor(p), n.SaveCard)
 		if e != nil {
 			return e
 		}
@@ -437,7 +446,8 @@ func (f Financial) CheckoutFailed(ctx context.Context, l CheckoutLink) (a Attemp
 }
 
 // PayByCard tries a checked test card. The card's number is not passed here: only what it does, its brand and last 4.
-func (f Financial) PayByCard(ctx context.Context, l CheckoutLink, card checkout.TestCard, last4 string) (a Attempt, out Session, e error) {
+// The expiry and the choice to save are kept with the session, so that they are known when the bank's code is given.
+func (f Financial) PayByCard(ctx context.Context, l CheckoutLink, card checkout.TestCard, last4 string, month, year int, save bool) (a Attempt, out Session, e error) {
 	p := l.customer()
 	out, e = f.changing(ctx, p, l.Session, func(tx pgx.Tx, s *Session) error {
 		if e := canPay(s, "card", f.now()); e != nil {
@@ -446,10 +456,20 @@ func (f Financial) PayByCard(ctx context.Context, l CheckoutLink, card checkout.
 		if s.State != "open" && s.State != "authorising" {
 			return ErrWrongStep
 		}
+		save = save && s.SaveCard && card.Outcome != checkout.Declined
 		var e error
+		if card.Outcome != checkout.Declined {
+			if _, e = tx.Exec(ctx, `update cufs.checkout_sessions set save_requested=$3,card_exp_month=$4,card_exp_year=$5,updated_at=now()
+    where tenant_id=$1 and mode='sandbox' and id=$2`, l.Tenant, s.ID, save, month, year); e != nil {
+				return e
+			}
+			s.SaveRequested, s.ExpMonth, s.ExpYear = save, month, year
+		}
 		switch card.Outcome {
 		case checkout.Approved:
-			a, e = Paid, f.pay(ctx, tx, p, s, "card", card.Brand, last4)
+			if a, e = Paid, f.pay(ctx, tx, p, s, "card", card.Brand, last4); e == nil {
+				e = f.saveCard(ctx, tx, p, s, card, card.Brand, last4)
+			}
 		case checkout.AskBank:
 			a = Authorising
 			_, e = tx.Exec(ctx, `update cufs.checkout_sessions set state='authorising',method='card',card_brand=$3,card_last4=$4,updated_at=now()
@@ -480,7 +500,11 @@ func (f Financial) Authorise(ctx context.Context, l CheckoutLink, code string) (
 		}
 		if code == checkout.BankCode && card.Then == checkout.Approved {
 			a = Paid
-			return f.pay(ctx, tx, p, s, "card", s.CardBrand, s.CardLast4)
+			brand, last4 := s.CardBrand, s.CardLast4
+			if e := f.pay(ctx, tx, p, s, "card", brand, last4); e != nil {
+				return e
+			}
+			return f.saveCard(ctx, tx, p, s, card, brand, last4)
 		}
 		var e error
 		if a, e = f.failed(ctx, tx, p, s); e != nil {

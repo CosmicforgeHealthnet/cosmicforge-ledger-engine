@@ -25,7 +25,7 @@ func TestJSON(t *testing.T) {
 	if !strings.HasPrefix(doc.OpenAPI, "3.") || doc.Servers != nil || doc.Components.SecuritySchemes["bearerAuth"] == nil {
 		t.Fatal(doc.OpenAPI, doc.Servers)
 	}
-	for _, path := range []string{"/v1/merchants/{tenant}/intents", "/v1/merchants/{tenant}/sandbox/scenarios", "/v1/merchants/{tenant}/recipients", "/v1/merchants/{tenant}/banks/resolve", "/v1/merchants/{tenant}/payouts", "/v1/openapi.json"} {
+	for _, path := range []string{"/v1/merchants/{tenant}/intents", "/v1/merchants/{tenant}/sandbox/scenarios", "/v1/merchants/{tenant}/recipients", "/v1/merchants/{tenant}/banks/resolve", "/v1/merchants/{tenant}/payouts", "/v1/merchants/{tenant}/cards/{id}/charge", "/v1/openapi.json"} {
 		if doc.Paths[path] == nil {
 			t.Error("missing " + path)
 		}
