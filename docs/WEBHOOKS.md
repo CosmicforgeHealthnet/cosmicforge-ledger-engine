@@ -78,6 +78,16 @@ so use the event `id` to skip repeats.
   after 1 minute, 5 minutes, 30 minutes, 1 hour, 3 hours, 6 hours, 12 hours, 24 hours and 24 hours (10 tries over about 3 days), then given up.
 - An endpoint that is turned off gets no new events, and deliveries waiting for it stop.
 
+## Delivery logs
+
+**Developers → Delivery logs** lists every delivery: when, which event, the endpoint's answer, how many tries and the state
+(pending, retrying, delivered or failed). Search by event, resource or delivery ID; filter by state, endpoint and day.
+Open a delivery to see each try and the body that was sent (the customer's email is masked).
+
+**Retry delivery** sends a delivered or failed delivery again, now. It makes a new delivery with the same body and the same
+event `id`, so a server that skips repeats will skip it. It only tells your server again: it repeats no payment, refund or
+payout. The endpoint must be on. Owners and developers can retry, up to 30 times an hour.
+
 ## Rotating the secret
 
 **Rotate signing secret** gives a new secret. For 24 hours both the old and the new secret sign every delivery, so you can

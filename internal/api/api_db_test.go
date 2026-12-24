@@ -125,6 +125,13 @@ func TestRolePermissions(t *testing.T) {
 			return "/webhooks/" + hookID + rest
 		}
 	}
+	var deliveryID string
+	oneDelivery := func() string {
+		if deliveryID == "" {
+			deliveryID = c.finished(oneHook("")()[len("/webhooks/"):])
+		}
+		return deliveryID
+	}
 	for _, x := range []struct {
 		method     string
 		path, body func() string
@@ -152,6 +159,9 @@ func TestRolePermissions(t *testing.T) {
 		{"POST", func() string { return "/applications/" + c.app(testdb.Key()) + "/keys" }, text(`{"kind":"secret","label":"Server"}`), 201, []string{"owner", "developer"}},
 		{"POST", func() string { return c.keyPath() + "/rotate" }, text("{}"), 201, []string{"owner", "developer"}},
 		{"POST", func() string { return c.keyPath() + "/revoke" }, text("{}"), 200, []string{"owner", "developer"}},
+		{"GET", text("/webhook-deliveries"), text(""), 200, testdb.Roles},
+		{"GET", func() string { return "/webhook-deliveries/" + oneDelivery() }, text(""), 200, testdb.Roles},
+		{"POST", func() string { return "/webhook-deliveries/" + oneDelivery() + "/retry" }, text("{}"), 202, []string{"owner", "developer"}},
 		{"GET", text("/webhooks"), text(""), 200, testdb.Roles},
 		{"GET", text("/webhook-events"), text(""), 200, testdb.Roles},
 		{"POST", text("/webhooks"), text(hook), 201, []string{"owner", "developer"}},

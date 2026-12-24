@@ -35,6 +35,7 @@ var listRules = map[string]func(string) bool{
 	"stage":   oneOf("evidence_required", "submitted", "under_review", "won", "lost", "withdrawn"),
 	"channel": financial.ValidChannel, "application": financial.ValidID, "customer": financial.ValidID,
 	"size": oneOf("full", "partial"), "from": day, "to": day,
+	"delivery": oneOf("pending", "retrying", "delivered", "failed"), "endpoint": financial.ValidID,
 	"min": between(1, financial.MaxAmountMinor), "max": between(1, financial.MaxAmountMinor),
 }
 
