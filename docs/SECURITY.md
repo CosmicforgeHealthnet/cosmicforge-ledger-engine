@@ -15,6 +15,7 @@ Confidential financial data, tenant membership, money instructions, ledger integ
 | Supply chain | Pinned direct versions, lock gate, test/vet/govulncheck, digest-based build, Trivy, SBOM, Cosign | Resolve dependency lock, verify all image digests/SHAs, SAST/DAST and independent security review |
 | Secret leakage | Separate credentials, no defaults, no sensitive payload logs, no local auth outside local | Vault rotation, KMS, audit CloudTrail, secret scanning and break-glass process |
 | SSRF and replay | No arbitrary URL feature; the API makes no outbound requests | Signed outbound webhooks, destination allowlist/public DNS verification and egress proxy; timestamp/replay inbox |
+| Account enumeration and stored bank data | Made-up sandbox banks only, account checks limited per shop, only the last four digits kept, recipients immutable and only disabled | Real bank name enquiry through a licensed provider, tokenised account storage, payout approval policy and limits |
 | Insider abuse | Restricted roles, checker cannot approve their own request; an owner can, and the approval records it, immutable audit | Segregated support/admin roles, dual control, MFA and privileged access management |
 | Disaster | Durable PostgreSQL transaction model and migration checks | Encrypted PITR/backup restore tests, multi-AZ, defined RPO/RTO, DR exercises |
 

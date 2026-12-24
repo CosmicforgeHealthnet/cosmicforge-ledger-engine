@@ -2843,6 +2843,196 @@ paths:
           content:
             application/json:
               schema: {type: object}
+  /v1/merchants/{tenant}/banks:
+    get:
+      operationId: listBanks
+      description: >-
+        The made-up sandbox banks a recipient can hold an account at. Any role, or a secret key. No bank here is real.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Bank'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/banks/resolve:
+    post:
+      operationId: resolveBankAccount
+      description: >-
+        Gives the name on an account at a sandbox bank. Owner, maker or a secret key; 60 a minute per shop. The name is made up and the same every time; the number is not kept. 0000000000 is never found (account_not_found, 422); 9999999999 gets no answer from the bank (bank_unavailable, 503). Other errors - invalid_bank_code, invalid_account_number.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountNumber'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolvedAccount'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/recipients:
+    get:
+      operationId: listRecipients
+      description: >-
+        The people the shop will pay out to, newest first. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: reference
+        in: query
+        schema: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,64}$'}
+      - name: state
+        in: query
+        schema: {type: string, enum: [active, disabled]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Recipient'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createRecipient
+      description: >-
+        Adds somebody to pay out to, after checking the account as resolveBankAccount does. Owner or maker with a recent second step, or a secret key; 300 an hour per shop. Keeps the name found and the last four digits. Asked again with the reference of an active recipient and the same account, it gives that one back with 200; with another account, recipient_reference_in_use (409) - disable the old one first. Other errors - invalid_reference, too_many_recipients (5000 active).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewRecipient'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recipient'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/recipients/{id}:
+    get:
+      operationId: getRecipient
+      description: >-
+        One recipient. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recipient'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/recipients/{id}/disable:
+    post:
+      operationId: disableRecipient
+      description: >-
+        Stops paying out to a recipient, for good. Owner or maker with a recent second step, or a secret key. Disabling a disabled one changes nothing. Takes an empty object.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recipient'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/sandbox/scenarios:
     get:
       operationId: listSandboxScenarios
@@ -2921,7 +3111,7 @@ components:
       scheme: bearer
       description: >-
         A secret API key (sk_test_…) for a shop's own server: it reads records and creates payments and refunds (a refund still waits for a person to approve it);
-        no transfers, team, settlement accounts or keys. Refused from addresses outside its list (address_not_allowed).
+        checks sandbox bank accounts and adds or disables recipients; no transfers, team, settlement accounts or keys. Refused from addresses outside its list (address_not_allowed).
         A publishable key (pk_test_…) is refused here (publishable_key). On a developer's computer, also a short-lived seeded token.
   schemas:
     Problem:
@@ -3219,6 +3409,48 @@ components:
       required: [reason]
       properties:
         reason: {type: string, minLength: 1, maxLength: 500}
+    Bank:
+      type: object
+      required: [code, name]
+      properties:
+        code: {type: string, pattern: '^[0-9]{6}$'}
+        name: {type: string}
+    AccountNumber:
+      type: object
+      required: [bank_code, account_number]
+      additionalProperties: false
+      properties:
+        bank_code: {type: string, description: A code from listBanks.}
+        account_number: {type: string, pattern: '^[0-9]{10}$'}
+    ResolvedAccount:
+      type: object
+      properties:
+        bank_code: {type: string}
+        bank: {type: string}
+        account_name: {type: string}
+        last4: {type: string}
+    NewRecipient:
+      type: object
+      required: [bank_code, account_number]
+      additionalProperties: false
+      properties:
+        bank_code: {type: string, description: A code from listBanks.}
+        account_number: {type: string, pattern: '^[0-9]{10}$'}
+        reference: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,64}$', description: "The shop's own name for the recipient, such as its user id."}
+    Recipient:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        bank_code: {type: string}
+        bank: {type: string}
+        account_name: {type: string}
+        last4: {type: string}
+        currency: {type: string, enum: [NGN]}
+        reference: {type: [string, 'null']}
+        state: {type: string, enum: [active, disabled]}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        disabled_at: {type: [string, 'null'], format: date-time}
     BankRequest:
       type: object
       properties:
