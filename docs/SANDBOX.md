@@ -23,3 +23,35 @@ Who can run: owners, developers and sandbox operators, 30 runs an hour per shop.
     GET  /v1/merchants/{tenant}/sandbox/scenarios
 
 The API description is public at `GET /v1/openapi.json`.
+
+# Sandbox banks and recipients
+
+A recipient is somebody a shop will pay out to, such as a doctor or a pharmacy that works through it. Payouts
+come later; for now a shop can check accounts and keep its recipients.
+
+The banks are all made up, so none can be taken for a real one, and nothing reaches a real bank:
+
+    GET  /v1/merchants/{tenant}/banks
+    POST /v1/merchants/{tenant}/banks/resolve        {"bank_code":"900001","account_number":"0123456789"}
+
+`resolve` gives a made-up name on the account, the same every time. Two numbers fail on purpose:
+
+| Account number | Answer |
+|---|---|
+| `0000000000` | 422 `account_not_found` |
+| `9999999999` | 503 `bank_unavailable`, try again later |
+| any other 10 digits | 200 with `account_name` and `last4` |
+
+    POST /v1/merchants/{tenant}/recipients           {"bank_code":"900001","account_number":"0123456789","reference":"doctor:42"}
+    GET  /v1/merchants/{tenant}/recipients?reference=doctor:42&state=active
+    GET  /v1/merchants/{tenant}/recipients/{id}
+    POST /v1/merchants/{tenant}/recipients/{id}/disable   {}
+
+A recipient keeps the bank, the name the check found and the last four digits; the whole number is never stored.
+`reference` is the shop's own name for the recipient, such as its user id. Asked again with the reference of an
+active recipient and the same account, the call gives that one back (200), so a server can repeat it safely. A
+new account for the same reference needs the old recipient disabled first. A recipient is never changed, only
+disabled, and a disabled one stays disabled.
+
+Who can: a shop's server with its secret key, and owners and makers with a recent second step. Every role can
+read. Checks are limited to 60 a minute and additions to 300 an hour per shop.

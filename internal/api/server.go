@@ -61,7 +61,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
 	})
 	mux.HandleFunc("GET /v1/openapi.json", openAPI)
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
@@ -141,6 +141,12 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("GET "+base+"/webhook-deliveries", s.auth("read", s.deliveries))
 	mux.Handle("GET "+base+"/webhook-deliveries/{id}", s.auth("read", s.delivery))
 	mux.Handle("POST "+base+"/webhook-deliveries/{id}/retry", s.auth("manage", s.retryDelivery))
+	mux.Handle("GET "+base+"/banks", s.auth("read", s.bankList))
+	mux.Handle("POST "+base+"/banks/resolve", s.auth("create", s.resolveAccount))
+	mux.Handle("GET "+base+"/recipients", s.auth("read", s.recipients))
+	mux.Handle("POST "+base+"/recipients", s.auth("create", s.createRecipient))
+	mux.Handle("GET "+base+"/recipients/{id}", s.auth("read", s.recipient))
+	mux.Handle("POST "+base+"/recipients/{id}/disable", s.auth("create", s.disableRecipient))
 	mux.Handle("GET "+base+"/sandbox/scenarios", s.auth("read", s.scenarios))
 	mux.Handle("POST "+base+"/sandbox/scenarios/{scenario}/run", s.auth("scenario", s.runScenario))
 	sessions := base + "/checkout-sessions"
