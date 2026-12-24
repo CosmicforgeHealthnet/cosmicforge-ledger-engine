@@ -2020,13 +2020,16 @@ paths:
   /v1/merchants/{tenant}/checkout-sessions:
     get:
       operationId: listCheckoutSessions
-      description: Any role, or a secret key. Newest first. A session past its time shows as expired.
+      description: Any role, or a secret key. Newest first. A session past its time shows as expired. With reference, the one session of that reference, so a server can check a payment it started.
       security: *id002
       parameters:
       - name: tenant
         in: path
         required: true
         schema: *id003
+      - name: reference
+        in: query
+        schema: {type: string, maxLength: 100}
       - name: limit
         in: query
         schema: {type: integer, minimum: 1, maximum: 100, default: 50}
@@ -2458,7 +2461,8 @@ paths:
                 $ref: '#/components/schemas/Problem'
     post:
       operationId: createCustomers
-      description: Use fictitious name/reference only; no PII.
+      description: >-
+        Owner or developer, or a secret key, so a shop's server can add the customers whose cards it saves. Use your own user id or another reference, never personal data. The same reference again gives conflict (409); find it with listCustomers.
       security: *id002
       parameters:
       - name: tenant
@@ -3635,6 +3639,7 @@ components:
         application_id: {type: string, format: uuid}
         customer_id: {type: string, format: uuid, description: One of the shop's customer records.}
         save_card: {type: boolean, default: false, description: 'Offers the customer to keep the card for later charges (chargeSavedCard). Needs customer_id and the card method. The box is never ticked for them.'}
+        metadata: {type: object, additionalProperties: true, description: 'Your own data about the payment, such as an order or booking id: a JSON object of at most 4 KB. Given back with the session and in the checkout, payment and refund webhooks; never shown to the customer and never changed. Keep personal data out of it.'}
     CheckoutSession:
       type: object
       properties:
@@ -3668,6 +3673,7 @@ components:
         customer_id: {type: string, format: uuid}
         save_card: {type: boolean}
         saved_card_id: {type: string, format: uuid, description: The card the customer chose to keep.}
+        metadata: {type: object, additionalProperties: true}
     CheckoutView:
       type: object
       description: What the hosted checkout page shows. Nothing the shop keeps to itself.

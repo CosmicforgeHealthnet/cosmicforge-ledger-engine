@@ -66,6 +66,8 @@ type Session struct {
 	ExpMonth      int    `json:"-"`
 	ExpYear       int    `json:"-"`
 	SavedCardID   string `json:"saved_card_id,omitempty"`
+	// Metadata is the shop's own, as it gave it. Never shown on the checkout page.
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 }
 
 // Open says whether the customer can still pay.
@@ -80,7 +82,7 @@ const sessionColumns = `s.id::text,s.payment_id::text,coalesce(i.application_id:
  coalesce(s.customer_email,''),s.email_locked,coalesce(s.customer_phone,''),s.methods,s.return_url,s.expires_at,s.created_at,s.updated_at,coalesce(s.method,''),
  coalesce(s.card_brand,''),coalesce(s.card_last4,''),s.failures,s.blocked_until,coalesce(s.transfer_bank,''),coalesce(s.transfer_account,''),
  s.received_minor,s.returned_minor,s.paid_at,s.closed_at,s.receipt_state,coalesce(i.customer_id::text,''),s.save_offered,s.save_requested,
- coalesce(s.card_exp_month,0),coalesce(s.card_exp_year,0),coalesce(s.saved_card_id::text,'')
+ coalesce(s.card_exp_month,0),coalesce(s.card_exp_year,0),coalesce(s.saved_card_id::text,''),s.metadata
  from cufs.checkout_sessions s join cufs.intents i on (i.tenant_id,i.mode,i.id)=(s.tenant_id,s.mode,s.payment_id)`
 
 func scanSession(row pgx.Row) (Session, error) {
@@ -90,7 +92,7 @@ func scanSession(row pgx.Row) (Session, error) {
 		&s.CustomerEmail, &s.EmailLocked, &s.CustomerPhone, &s.Methods, &s.ReturnURL, &s.ExpiresAt, &s.CreatedAt, &s.UpdatedAt, &s.Method,
 		&s.CardBrand, &s.CardLast4, &s.Failures, &s.BlockedUntil, &s.TransferBank, &s.TransferAccount,
 		&s.ReceivedMinor, &s.ReturnedMinor, &s.PaidAt, &s.ClosedAt, &s.ReceiptState, &s.CustomerID, &s.SaveCard, &s.SaveRequested,
-		&s.ExpMonth, &s.ExpYear, &s.SavedCardID)
+		&s.ExpMonth, &s.ExpYear, &s.SavedCardID, &s.Metadata)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -200,9 +202,9 @@ func (f Financial) CreateCheckout(ctx context.Context, p identity.Principal, n c
 		if n.Items == nil {
 			items = []byte("[]")
 		}
-		_, e = tx.Exec(ctx, `insert into cufs.checkout_sessions(tenant_id,mode,id,payment_id,description,items,customer_email,email_locked,customer_phone,methods,return_url,expires_at,created_by,save_offered)
-    values($1,'sandbox',$2,$3,nullif($4,''),$5,nullif($6,''),$6<>'',nullif($7,''),$8,$9,now()+make_interval(mins=>$10),$11,$12)`,
-			p.TenantID, id, payment, n.Description, items, n.Customer.Email, n.Customer.Phone, n.Methods, n.ReturnURL, n.ExpiresIn, Actor(p), n.SaveCard)
+		_, e = tx.Exec(ctx, `insert into cufs.checkout_sessions(tenant_id,mode,id,payment_id,description,items,customer_email,email_locked,customer_phone,methods,return_url,expires_at,created_by,save_offered,metadata)
+    values($1,'sandbox',$2,$3,nullif($4,''),$5,nullif($6,''),$6<>'',nullif($7,''),$8,$9,now()+make_interval(mins=>$10),$11,$12,nullif($13::jsonb,'null'::jsonb))`,
+			p.TenantID, id, payment, n.Description, items, n.Customer.Email, n.Customer.Phone, n.Methods, n.ReturnURL, n.ExpiresIn, Actor(p), n.SaveCard, metadata(n.Metadata))
 		if e != nil {
 			return e
 		}
@@ -219,17 +221,27 @@ func (f Financial) CreateCheckout(ctx context.Context, p identity.Principal, n c
 }
 
 // CheckoutSessions lists a shop's sessions, newest first.
-func (f Financial) CheckoutSessions(ctx context.Context, p identity.Principal, limit, offset int) (out []Session, total int, e error) {
+// metadata is what is stored: nothing when the shop gave none.
+func metadata(raw json.RawMessage) *string {
+	if len(raw) == 0 {
+		return nil
+	}
+	s := string(raw)
+	return &s
+}
+
+// CheckoutSessions lists the sessions, newest first; a reference finds the one session with it.
+func (f Financial) CheckoutSessions(ctx context.Context, p identity.Principal, reference string, limit, offset int) (out []Session, total int, e error) {
 	if !p.Allows("read") {
 		return nil, 0, ErrForbidden
 	}
 	out = []Session{}
 	now := f.now()
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
-		if e := tx.QueryRow(ctx, "select count(*) from cufs.checkout_sessions where tenant_id=$1 and mode='sandbox'", p.TenantID).Scan(&total); e != nil {
+		if e := tx.QueryRow(ctx, "select count(*) from cufs.checkout_sessions s join cufs.intents i on (i.tenant_id,i.mode,i.id)=(s.tenant_id,s.mode,s.payment_id) where s.tenant_id=$1 and s.mode='sandbox' and ($2='' or i.reference=$2)", p.TenantID, reference).Scan(&total); e != nil {
 			return e
 		}
-		rows, e := tx.Query(ctx, "select "+sessionColumns+" where s.tenant_id=$1 and s.mode='sandbox' order by s.created_at desc,s.id desc limit $2 offset $3", p.TenantID, limit, offset)
+		rows, e := tx.Query(ctx, "select "+sessionColumns+" where s.tenant_id=$1 and s.mode='sandbox' and ($2='' or i.reference=$2) order by s.created_at desc,s.id desc limit $3 offset $4", p.TenantID, reference, limit, offset)
 		if e != nil {
 			return e
 		}

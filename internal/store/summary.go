@@ -17,6 +17,7 @@ type IntentFilter struct {
 	From, To                                    string // days in Lagos, both included
 	Min, Max                                    int64  // kobo, both included
 	Recipient                                   string // payouts to this recipient
+	Reference                                   string // checkout sessions with exactly this reference
 	Payouts                                     bool   // only transfers to a recipient
 	Limit, Offset                               int
 }

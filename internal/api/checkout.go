@@ -73,11 +73,11 @@ func (s Service) createCheckout(w http.ResponseWriter, r *http.Request) {
 	write(w, status, s.withLink(out))
 }
 func (s Service) checkoutSessions(w http.ResponseWriter, r *http.Request) {
-	limit, offset, ok := page(w, r)
+	f, ok := filters(w, r, "limit", "offset", "reference")
 	if !ok {
 		return
 	}
-	out, total, e := s.Finance.CheckoutSessions(r.Context(), principal(r), limit, offset)
+	out, total, e := s.Finance.CheckoutSessions(r.Context(), principal(r), f.Reference, f.Limit, f.Offset)
 	if e != nil {
 		s.respondErr(w, r, e)
 		return

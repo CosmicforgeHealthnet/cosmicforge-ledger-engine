@@ -57,7 +57,7 @@ func (f Financial) RegistryList(ctx context.Context, p identity.Principal, kind,
 	return
 }
 func (f Financial) RegistryCreate(ctx context.Context, p identity.Principal, kind, value string) (out RegistryRecord, e error) {
-	if !p.Allows("manage") {
+	if !p.Allows("manage") && (kind != "customers" || !p.Allows("add_customer")) {
 		return out, ErrForbidden
 	}
 	r, ok := registries[kind]
