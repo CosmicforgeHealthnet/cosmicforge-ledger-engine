@@ -20,8 +20,10 @@ needs a recent security code. A shop can have up to 10 endpoints.
 | `payment.failed` | A payment failed and will not go through |
 | `refund.succeeded` | A refund was approved |
 | `refund.failed` | A refund was rejected |
+| `payout.succeeded` | A payout to a recipient was approved and paid |
+| `payout.failed` | A payout to a recipient was rejected |
 | `settlement.paid` | Money was paid out to your bank account |
-| `settlement.reconciled` | A payout was matched with the bank statement |
+| `settlement.reconciled` | A settlement was matched with the bank statement |
 | `dispute.updated` | A dispute was opened or changed |
 | `checkout.completed` | A checkout session was paid |
 | `checkout.expired` | A checkout session closed without payment |

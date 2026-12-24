@@ -16,6 +16,8 @@ type IntentFilter struct {
 	Size                                        string // "full" or "partial" refunds
 	From, To                                    string // days in Lagos, both included
 	Min, Max                                    int64  // kobo, both included
+	Recipient                                   string // payouts to this recipient
+	Payouts                                     bool   // only transfers to a recipient
 	Limit, Offset                               int
 }
 
@@ -31,6 +33,7 @@ func (f IntentFilter) where(tenant string) (string, []any) {
 	for _, x := range []struct{ condition, value string }{
 		{"intents.kind=?", f.Kind}, {"intents.state=?", f.State}, {"intents.channel=?", f.Channel},
 		{"intents.customer_id=?::uuid", f.Customer},
+		{"intents.recipient_id=?::uuid", f.Recipient},
 		// A refund belongs to the application that took its payment.
 		{"coalesce(intents.application_id,(select p.application_id from cufs.intents p where (p.tenant_id,p.mode,p.id)=(intents.tenant_id,intents.mode,intents.payment_id)))=?::uuid", f.Application},
 		{lagosDay + ">=?::date", f.From}, {lagosDay + "<=?::date", f.To},
@@ -38,6 +41,9 @@ func (f IntentFilter) where(tenant string) (string, []any) {
 		if x.value != "" {
 			add(x.condition, x.value)
 		}
+	}
+	if f.Payouts {
+		parts = append(parts, "intents.kind='transfer'", "intents.recipient_id is not null")
 	}
 	if f.Min > 0 {
 		add("intents.amount_minor>=?", f.Min)

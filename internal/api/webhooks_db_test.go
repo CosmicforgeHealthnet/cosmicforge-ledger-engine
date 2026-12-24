@@ -56,7 +56,7 @@ func TestWebhookSecretIsShownOnce(t *testing.T) {
 	c.want(c.do("developer", "POST", "/webhooks/"+id+"/test", "{}"), 409, "conflict") // off: nothing to test
 	events := c.do("auditor", "GET", "/webhook-events", "")
 	c.want(events, 200, "")
-	if items := events.Body["items"].([]any); len(items) != 9 || events.Body["signature_header"] != "CosmicForge-Signature" {
+	if items := events.Body["items"].([]any); len(items) != 11 || events.Body["signature_header"] != "CosmicForge-Signature" {
 		t.Fatal(events.Body)
 	}
 }

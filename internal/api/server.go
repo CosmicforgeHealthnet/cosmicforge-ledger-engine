@@ -61,7 +61,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
 	})
 	mux.HandleFunc("GET /v1/openapi.json", openAPI)
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
@@ -147,6 +147,9 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("POST "+base+"/recipients", s.auth("create", s.createRecipient))
 	mux.Handle("GET "+base+"/recipients/{id}", s.auth("read", s.recipient))
 	mux.Handle("POST "+base+"/recipients/{id}/disable", s.auth("create", s.disableRecipient))
+	mux.Handle("GET "+base+"/payouts", s.auth("read", s.payouts))
+	mux.Handle("POST "+base+"/payouts", s.auth("create", s.createPayout))
+	mux.Handle("GET "+base+"/payouts/{id}", s.auth("read", s.payout))
 	mux.Handle("GET "+base+"/sandbox/scenarios", s.auth("read", s.scenarios))
 	mux.Handle("POST "+base+"/sandbox/scenarios/{scenario}/run", s.auth("scenario", s.runScenario))
 	sessions := base + "/checkout-sessions"
@@ -403,6 +406,10 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 409, "refund_exceeds_payment")
 	case errors.Is(e, store.ErrNotEnoughFunds):
 		fail(w, r, 409, "not_enough_available")
+	case errors.Is(e, store.ErrRecipientNotFound):
+		fail(w, r, 404, "recipient_not_found")
+	case errors.Is(e, store.ErrRecipientDisabled):
+		fail(w, r, 409, "recipient_disabled")
 	case errors.Is(e, store.ErrForbidden):
 		fail(w, r, 403, "forbidden")
 	case errors.Is(e, store.ErrInvalid):
@@ -456,7 +463,7 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 422, "invalid_intent")
 		return
 	}
-	// A shop's server may ask for refunds, which a person still approves, but never for transfers.
+	// A shop's server may ask for refunds, which a person still approves, but never for transfers here: payouts to a recipient go through createPayout.
 	if p := principal(r); p.Role == identity.KeyRole {
 		if in.Kind == "transfer" || (in.Kind == "payment" && !keysApp(p, &in.ApplicationID)) {
 			fail(w, r, 403, "forbidden")

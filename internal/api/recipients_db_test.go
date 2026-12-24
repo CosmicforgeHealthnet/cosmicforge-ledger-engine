@@ -64,12 +64,12 @@ func TestBankDirectory(t *testing.T) {
 func TestRecipients(t *testing.T) {
 	c := setup(t)
 	bank := banks.List[2]
-	in := `{"bank_code":"` + bank.Code + `","account_number":"0123454821","reference":"doctor:42"}`
+	in := `{"bank_code":"` + bank.Code + `","account_number":"0123454821","reference":"seller:42"}`
 	made := c.do("maker", "POST", "/recipients", in)
 	c.want(made, 201, "")
 	r := made.Body
 	name, _ := banks.Resolve(bank, "0123454821")
-	if r["bank"] != bank.Name || r["bank_code"] != bank.Code || r["account_name"] != name || r["last4"] != "4821" || r["reference"] != "doctor:42" ||
+	if r["bank"] != bank.Name || r["bank_code"] != bank.Code || r["account_name"] != name || r["last4"] != "4821" || r["reference"] != "seller:42" ||
 		r["state"] != "active" || r["currency"] != "NGN" || r["disabled_at"] != nil || r["account_number"] != nil {
 		t.Fatal(r)
 	}
@@ -90,7 +90,7 @@ func TestRecipients(t *testing.T) {
 	if list.Body["total"] != float64(3) || list.Body["items"].([]any)[2].(map[string]any)["id"] != id {
 		t.Fatal(list.Body)
 	}
-	found := c.do("auditor", "GET", "/recipients?reference=doctor:42", "")
+	found := c.do("auditor", "GET", "/recipients?reference=seller:42", "")
 	if found.Body["total"] != float64(1) || found.Body["items"].([]any)[0].(map[string]any)["id"] != id {
 		t.Fatal(found.Body)
 	}
@@ -102,7 +102,7 @@ func TestRecipients(t *testing.T) {
 	}
 	c.want(c.do("auditor", "GET", "/recipients/"+id, ""), 200, "")
 
-	// Disabled, the reference is free for the doctor's new account. Disabling again changes nothing.
+	// Disabled, the reference is free for the seller's new account. Disabling again changes nothing.
 	off := c.do("maker", "POST", "/recipients/"+id+"/disable", "{}")
 	c.want(off, 200, "")
 	if off.Body["state"] != "disabled" || off.Body["disabled_at"] == nil {
@@ -163,7 +163,7 @@ func TestRecipientsAreKept(t *testing.T) {
 
 func TestRecipientsFromAShopServer(t *testing.T) {
 	c := setup(t)
-	secret, _ := c.newKey(c.app("Telemedicine"), "secret", "Server")
+	secret, _ := c.newKey(c.app("Marketplace"), "secret", "Server")
 	c.want(c.with(secret, "GET", "/banks", ""), 200, "")
 	c.want(c.with(secret, "POST", "/banks/resolve", `{"bank_code":"`+banks.List[0].Code+`","account_number":"0123456789"}`), 200, "")
 	made := c.with(secret, "POST", "/recipients", recipientBody())
@@ -179,7 +179,7 @@ func TestRecipientsFromAShopServer(t *testing.T) {
 func TestRecipientsNeedARecentCode(t *testing.T) {
 	s := newSite(t, "local")
 	email := s.person()
-	shop, e := store.Merchants{Pool: s.admin}.Create(context.Background(), "Ada Clinic", email)
+	shop, e := store.Merchants{Pool: s.admin}.Create(context.Background(), "Ada Market", email)
 	if e != nil {
 		t.Fatal(e)
 	}

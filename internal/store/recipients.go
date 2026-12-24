@@ -16,6 +16,8 @@ const MaxRecipients = 5000
 var (
 	ErrReferenceInUse    = errors.New("another active recipient has this reference")
 	ErrTooManyRecipients = errors.New("too many recipients")
+	ErrRecipientNotFound = errors.New("recipient not found")
+	ErrRecipientDisabled = errors.New("recipient disabled")
 )
 
 // Recipient is somebody a shop will pay out to. Of the account number only the last four digits are kept.
