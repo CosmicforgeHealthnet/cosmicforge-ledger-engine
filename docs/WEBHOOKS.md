@@ -41,6 +41,10 @@ Each delivery is a `POST` with a JSON body:
 }
 ```
 
+A checkout may carry your own `metadata` (a JSON object of at most 4 KB, such as an order or booking id). It
+comes back in `checkout.completed`, and in the `payment.*` and `refund.*` webhooks of that payment. The customer
+never sees it. To check a payment you started, `GET /checkout-sessions?reference=…` finds its session.
+
 A refund carries the payment it returns: `payment_id`, `payment_reference` (your order number), `application_id` and
 `customer_id`, with the `reason` it was asked for. Refunds and payouts carry `decision_reason`: what the person who
 approved or rejected it wrote, so a `refund.failed` says why.

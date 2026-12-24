@@ -38,6 +38,8 @@ func (p Principal) Allows(action string) bool {
 		return p.Role == "owner"
 	case "manage":
 		return p.Role == "owner" || p.Role == "developer"
+	case "add_customer": // a shop's server adds its customers itself, to save their cards
+		return p.Role == "owner" || p.Role == "developer" || p.Role == KeyRole
 	case "scenario": // run a fixed sandbox test, which makes its own test records
 		return p.Role == "owner" || p.Role == "developer" || p.Role == "sandbox_operator"
 	}

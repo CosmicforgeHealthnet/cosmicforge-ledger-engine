@@ -3,6 +3,7 @@
 package checkout
 
 import (
+	"encoding/json"
 	"errors"
 	"net/mail"
 	"net/url"
@@ -60,6 +61,9 @@ type New struct {
 	// CustomerID is one of the shop's customer records. SaveCard offers the customer to keep the card, which needs one.
 	CustomerID string `json:"customer_id,omitempty"`
 	SaveCard   bool   `json:"save_card,omitempty"`
+	// Metadata is the shop's own data about the payment, such as an order id. It is given back to the shop and in
+	// webhooks, never shown to the customer. Keep personal data out of it.
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 }
 
 var phonePattern = regexp.MustCompile(`^\+?[0-9]{7,15}$`)
@@ -102,6 +106,9 @@ func (n *New) Normal() (financial.CreateIntent, error) {
 	}
 	// A card can be saved only for a customer, and only paid for by card.
 	if n.SaveCard && (n.CustomerID == "" || !slices.Contains(n.Methods, "card")) {
+		return in, ErrInvalid
+	}
+	if len(n.Metadata) > 0 && !ValidMetadata(n.Metadata) {
 		return in, ErrInvalid
 	}
 	if n.Description != "" && !text(n.Description, 200) {
@@ -262,4 +269,23 @@ func MaskEmail(v string) string {
 	}
 	keep := min(2, at)
 	return v[:keep] + "•••" + v[at:]
+}
+
+// MaxMetadata is the most a session's metadata may take, as JSON.
+const MaxMetadata = 4096
+
+// ValidMetadata accepts a JSON object of at most MaxMetadata bytes, or null.
+func ValidMetadata(raw json.RawMessage) bool {
+	if len(raw) > MaxMetadata {
+		return false
+	}
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return false
+	}
+	if v == nil {
+		return true
+	}
+	_, ok := v.(map[string]any)
+	return ok
 }

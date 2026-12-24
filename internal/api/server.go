@@ -174,7 +174,11 @@ func (s Service) Handler() http.Handler {
 	for _, kind := range []string{"applications", "customers"} {
 		k := kind
 		mux.Handle("GET "+base+"/"+k, s.auth("read", s.registryList(k)))
-		mux.Handle("POST "+base+"/"+k, s.auth("manage", s.registryCreate(k)))
+		action := "manage"
+		if k == "customers" {
+			action = "add_customer"
+		}
+		mux.Handle("POST "+base+"/"+k, s.auth(action, s.registryCreate(k)))
 	}
 	return s.middleware(mux)
 }
