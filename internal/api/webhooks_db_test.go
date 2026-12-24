@@ -8,6 +8,7 @@ import (
 
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/cosmicforge-fintech/cufs/internal/testdb"
+	"github.com/jackc/pgx/v5"
 )
 
 const hook = `{"url":"https://hooks.example.com/cufs","description":"Orders server","events":["payment.succeeded","refund.succeeded"]}`
@@ -100,4 +101,95 @@ func TestWebhookChangesNeedARecentCode(t *testing.T) {
 	s.want(s.send("POST", one+"/rotate-secret", "{}"), 403, "second_step_required")
 	s.want(s.send("POST", one, `{"enabled":false}`), 200, "") // turning off, or choosing events, sends nothing anywhere new
 	s.want(s.send("GET", hooks, ""), 200, "")
+}
+
+// finished makes a delivery that was tried once and given up: a test event that got a 500.
+func (c client) finished(endpoint string) string {
+	c.t.Helper()
+	r := c.do("developer", "POST", "/webhooks/"+endpoint+"/test", "{}")
+	c.want(r, 202, "")
+	id := r.Body["delivery_id"].(string)
+	if _, e := c.scoped("select count(*) from cufs.webhook_attempted($1,$2,500,'answered 500',12,'failed',null)", c.ID, id); e != nil {
+		c.t.Fatal(e)
+	}
+	return id
+}
+func (c client) deliveries(query string) []any {
+	c.t.Helper()
+	r := c.do("auditor", "GET", "/webhook-deliveries"+query, "")
+	c.want(r, 200, "")
+	items := r.Body["items"].([]any)
+	if r.Body["total"] != float64(len(items)) {
+		c.t.Fatal(r.Body)
+	}
+	return items
+}
+
+func TestDeliveryLogs(t *testing.T) {
+	c := setup(t)
+	hook := c.endpoint()
+	sent := c.do("developer", "POST", "/webhooks/"+hook+"/test", "{}")
+	c.want(sent, 202, "")
+	waiting := sent.Body["delivery_id"].(string)
+	c.want(c.do("developer", "POST", "/webhook-deliveries/"+waiting+"/retry", "{}"), 409, "delivery_in_progress")
+	failed := c.finished(hook)
+
+	all := c.deliveries("")
+	first := all[0].(map[string]any)
+	if len(all) != 2 || first["id"] != failed || first["state"] != "failed" || first["last_status"] != float64(500) ||
+		first["endpoint_url"] != "https://hooks.example.com/cufs" || first["event_type"] != "webhook.test" || !strings.HasPrefix(first["event_id"].(string), "evt_test_") {
+		t.Fatal(all)
+	}
+	for query, want := range map[string]int{"?delivery=failed": 1, "?delivery=delivered": 0, "?endpoint=" + hook: 2, "?q=" + strings.ToUpper(failed): 1,
+		"?q=" + strings.ReplaceAll(failed, "-", ""): 1, "?q=TEST-" + failed[:8]: 1, "?q=" + strings.ReplaceAll(failed, "-", "")[:12]: 1, "?q=hooks.example.com": 0, "?q=evt_" + testdb.Key(): 0, "?limit=1&offset=1": 1} {
+		r := c.do("auditor", "GET", "/webhook-deliveries"+query, "")
+		if items, _ := r.Body["items"].([]any); len(items) != want {
+			t.Errorf("%s: %d %v, want %d", query, r.Code, r.Body, want)
+		}
+	}
+	for _, bad := range []string{"?delivery=lost", "?endpoint=x", "?from=yesterday", "?limit=500"} {
+		if r := c.do("auditor", "GET", "/webhook-deliveries"+bad, ""); r.Code != 400 {
+			t.Errorf("%s: %d", bad, r.Code)
+		}
+	}
+
+	one := c.do("auditor", "GET", "/webhook-deliveries/"+failed, "")
+	c.want(one, 200, "")
+	tries := one.Body["tries"].([]any)
+	if len(tries) != 1 || tries[0].(map[string]any)["status"] != float64(500) || one.Body["payload"].(map[string]any)["type"] != "webhook.test" {
+		t.Fatal(one.Body)
+	}
+
+	// Sending again makes a new delivery with the same body, so the shop's server sees the same event ID.
+	again := c.do("developer", "POST", "/webhook-deliveries/"+failed+"/retry", "{}")
+	c.want(again, 202, "")
+	if again.Body["retry_of"] != failed || again.Body["state"] != "pending" || again.Body["event_id"] != first["event_id"] || again.Body["id"] == failed {
+		t.Fatal(again.Body)
+	}
+	c.want(c.do("developer", "POST", "/webhooks/"+hook, `{"enabled":false}`), 200, "")
+	c.want(c.do("developer", "POST", "/webhook-deliveries/"+failed+"/retry", "{}"), 409, "endpoint_disabled")
+	c.want(c.do("auditor", "GET", "/webhook-deliveries/"+testdb.Key(), ""), 404, "not_found")
+}
+
+func TestDeliveryLogsMaskTheCustomersEmail(t *testing.T) {
+	c := setup(t)
+	hook := c.endpoint()
+	var id string
+	e := store.Scoped(context.Background(), testdb.Migrator(t), c.ID, func(tx pgx.Tx) error {
+		return tx.QueryRow(context.Background(), `insert into cufs.webhook_deliveries(tenant_id,mode,endpoint_id,event_type,payload)
+  values($1,'sandbox',$2,'checkout.completed',$3) returning id::text`, c.ID, hook,
+			`{"id":"evt_6ed833ef6a0244c98bda78cb0f476c2a","type":"checkout.completed","data":{"object":"checkout_session","customer_email":"adaobi@example.com"}}`).Scan(&id)
+	})
+	if e != nil {
+		t.Fatal(e)
+	}
+	r := c.do("auditor", "GET", "/webhook-deliveries/"+id, "")
+	c.want(r, 200, "")
+	if got := fmt.Sprint(r.Body["payload"]); strings.Contains(got, "adaobi@") || !strings.Contains(got, "ad•••@example.com") {
+		t.Fatal(got)
+	}
+	// The console shows the event as EVT-6ED833EF, and people search for what they see.
+	if found := c.deliveries("?q=EVT-6ed833ef"); len(found) != 1 || found[0].(map[string]any)["event_id"] != "evt_6ed833ef6a0244c98bda78cb0f476c2a" {
+		t.Fatal(found)
+	}
 }

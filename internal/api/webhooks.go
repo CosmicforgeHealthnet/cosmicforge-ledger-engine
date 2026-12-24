@@ -102,3 +102,44 @@ func (s Service) testEndpoint(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, 202, map[string]any{"delivery_id": delivery})
 }
+
+// deliveries lists webhook deliveries: newest first, by state, endpoint, day or an event, resource or delivery ID.
+func (s Service) deliveries(w http.ResponseWriter, r *http.Request) {
+	f, ok := filters(w, r, "limit", "offset", "q", "delivery", "endpoint", "from", "to")
+	if !ok {
+		return
+	}
+	in := store.DeliveryFilter{State: r.URL.Query().Get("delivery"), Endpoint: r.URL.Query().Get("endpoint"), Query: f.Query, From: f.From, To: f.To, Limit: f.Limit, Offset: f.Offset}
+	out, total, e := s.Finance.Deliveries(r.Context(), principal(r), in)
+	if e != nil {
+		s.respondErr(w, r, e)
+		return
+	}
+	write(w, 200, map[string]any{"items": out, "total": total, "limit": in.Limit, "offset": in.Offset})
+}
+func (s Service) delivery(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	out, e := s.Finance.Delivery(r.Context(), principal(r), id)
+	if e != nil {
+		s.respondErr(w, r, e)
+		return
+	}
+	write(w, 200, out)
+}
+
+// retryDelivery sends a finished delivery again. Limited like test events: it only knocks on the shop's own door.
+func (s Service) retryDelivery(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok || !decode(w, r, &struct{}{}) || !s.allowedAt(w, r, "webhook-retry:"+principal(r).TenantID, 30, time.Hour) {
+		return
+	}
+	out, e := s.Finance.RetryDelivery(r.Context(), principal(r), id)
+	if e != nil {
+		s.respondErr(w, r, e)
+		return
+	}
+	write(w, 202, out)
+}

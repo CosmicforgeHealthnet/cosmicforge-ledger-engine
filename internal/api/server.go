@@ -137,6 +137,9 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("POST "+hooks+"/{id}", s.auth("manage", s.updateEndpoint))
 	mux.Handle("POST "+hooks+"/{id}/rotate-secret", s.auth("manage", s.rotateEndpointSecret))
 	mux.Handle("POST "+hooks+"/{id}/test", s.auth("manage", s.testEndpoint))
+	mux.Handle("GET "+base+"/webhook-deliveries", s.auth("read", s.deliveries))
+	mux.Handle("GET "+base+"/webhook-deliveries/{id}", s.auth("read", s.delivery))
+	mux.Handle("POST "+base+"/webhook-deliveries/{id}/retry", s.auth("manage", s.retryDelivery))
 	sessions := base + "/checkout-sessions"
 	mux.Handle("GET "+sessions, s.auth("read", s.checkoutSessions))
 	mux.Handle("POST "+sessions, s.auth("create", s.createCheckout))
@@ -395,6 +398,10 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 403, "forbidden")
 	case errors.Is(e, store.ErrInvalid):
 		fail(w, r, 422, "invalid_request")
+	case errors.Is(e, store.ErrDeliveryOpen):
+		fail(w, r, 409, "delivery_in_progress")
+	case errors.Is(e, store.ErrEndpointOff):
+		fail(w, r, 409, "endpoint_disabled")
 	case errors.Is(e, store.ErrTooManyEndpoints):
 		fail(w, r, 409, "too_many_endpoints")
 	case errors.Is(e, webhook.ErrURL):
