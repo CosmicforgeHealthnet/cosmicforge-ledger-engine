@@ -2832,6 +2832,83 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/openapi.json:
+    get:
+      operationId: getOpenAPI
+      description: This description, as JSON. Public; the console's API reference and Postman collection are made from it.
+      security: []
+      responses:
+        '200':
+          description: The OpenAPI document, without servers.
+          content:
+            application/json:
+              schema: {type: object}
+  /v1/merchants/{tenant}/sandbox/scenarios:
+    get:
+      operationId: listSandboxScenarios
+      description: Any role. The fixed sandbox tests, each with its last run in this shop.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: The scenarios.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SandboxScenario'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/sandbox/scenarios/{scenario}/run:
+    post:
+      operationId: runSandboxScenario
+      description: >-
+        Owner, developer or sandbox operator (not an API key). Runs the scenario: it makes ordinary sandbox records
+        (payments, a refund) as test people with only the role each step needs, then checks what CUFS did.
+        The records stay, and their webhooks are sent. 30 runs an hour per shop. No money moves.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: scenario
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [card_success, card_declined, timeout_then_success, duplicate_request, amount_mismatch, partial_refund, settlement_mismatch]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '201':
+          description: What the run found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxRun'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   securitySchemes:
     sessionCookie:
@@ -2956,6 +3033,36 @@ components:
         description: {type: string, maxLength: 100}
         events: {type: array, minItems: 1, uniqueItems: true, items: {type: string}}
         enabled: {type: boolean}
+    SandboxScenario:
+      type: object
+      required: [key, name, category, expected, behaviour, last_run]
+      properties:
+        key: {type: string}
+        name: {type: string}
+        category: {type: string, enum: [Payment, Refund, Settlement]}
+        expected: {type: string}
+        behaviour: {type: array, items: {type: string}}
+        last_run:
+          oneOf:
+          - $ref: '#/components/schemas/SandboxRun'
+          - type: 'null'
+    SandboxRun:
+      type: object
+      required: [id, scenario, passed, outcome, provider_attempts, outcomes, steps, by_you, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        scenario: {type: string}
+        passed: {type: boolean, description: CUFS did what the scenario expects.}
+        outcome: {type: string, example: Succeeded}
+        payment_id: {type: string, format: uuid, nullable: true}
+        refund_id: {type: string, format: uuid, nullable: true}
+        payment_state: {type: string, nullable: true}
+        provider_attempts: {type: integer, description: Tries at the simulated bank.}
+        outcomes: {type: integer, description: Financial outcomes the ledger booked for the payment.}
+        webhook_event: {type: string, nullable: true}
+        steps: {type: array, items: {type: string}}
+        by_you: {type: boolean}
+        created_at: {type: string, format: date-time}
     WebhookDelivery:
       type: object
       required: [id, event_id, event_type, endpoint_id, endpoint_url, state, attempts, created_at]

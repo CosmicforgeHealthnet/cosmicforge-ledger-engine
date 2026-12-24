@@ -84,6 +84,10 @@ func newWorld(t *testing.T) *world {
 // run starts the real worker process' queue.
 func (w *world) run() {
 	w.t.Helper()
+	// Packages are tested one after another, and the API tests leave many jobs that nothing worked on. They are
+	// not this test's, and waiting behind them could take longer than any wait here.
+	w.exec(`delete from river_job where state in ('available','scheduled','retryable') and kind in ('cufs_event_observe_v1','webhook_send_v1')
+ and coalesce(args->'event'->>'tenant_id',args->>'tenant_id')<>$1`, w.shop)
 	q, e := jobs.Runner(w.worker, jobs.Options{Workers: 4, Mail: w.mail, WebURL: web, Steps: testdb.Steps(), Log: slog.New(slog.NewTextHandler(w.log, nil))})
 	if e == nil {
 		e = q.Start(w.ctx)
