@@ -41,6 +41,10 @@ Each delivery is a `POST` with a JSON body:
 }
 ```
 
+A refund carries the payment it returns: `payment_id`, `payment_reference` (your order number), `application_id` and
+`customer_id`, with the `reason` it was asked for. Refunds and payouts carry `decision_reason`: what the person who
+approved or rejected it wrote, so a `refund.failed` says why.
+
 A payment taken from a saved card carries `card_id`. `checkout.completed` carries `customer_id` and, when the
 customer chose to keep the card, `saved_card_id`.
 
