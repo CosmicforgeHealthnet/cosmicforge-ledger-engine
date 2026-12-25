@@ -119,9 +119,12 @@ type Intent struct {
 	Application        string `json:"application,omitempty"`
 	CustomerID         string `json:"customer_id,omitempty"`
 	Customer           string `json:"customer,omitempty"`
-	Channel            string `json:"channel,omitempty"`
-	Reason             string `json:"reason,omitempty"`
-	DecisionReason     string `json:"decision_reason,omitempty"`
+	// CustomerEmail is the email given at the payment's checkout, or for one with none (a saved card charged),
+	// at the customer's latest checkout. A refund has its payment's. It is not stored on the intent.
+	CustomerEmail  string `json:"customer_email,omitempty"`
+	Channel        string `json:"channel,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+	DecisionReason string `json:"decision_reason,omitempty"`
 	// Approved and waiting refunds of a payment. Together they can never exceed it.
 	RefundedMinor      int64 `json:"refunded_minor,omitempty"`
 	RefundPendingMinor int64 `json:"refund_pending_minor,omitempty"`

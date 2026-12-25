@@ -52,6 +52,13 @@ func isMissing(e error) bool {
 
 type Intent = financial.Intent
 
+// intentEmail is the email of the payment's own checkout, else of the customer's latest checkout that has one.
+const intentEmail = `coalesce((select cs.customer_email from cufs.checkout_sessions cs
+   where (cs.tenant_id,cs.mode,cs.payment_id)=(intents.tenant_id,intents.mode,coalesce(intents.payment_id,intents.id))),
+ (select c.customer_email from cufs.checkout_sessions c join cufs.intents ci on (ci.tenant_id,ci.mode,ci.id)=(c.tenant_id,c.mode,c.payment_id)
+   where c.tenant_id=intents.tenant_id and c.mode=intents.mode and intents.customer_id is not null and ci.customer_id=intents.customer_id
+   and c.customer_email is not null order by c.created_at desc,c.id desc limit 1),'')`
+
 const (
 	ofPayment = "from cufs.intents r where r.tenant_id=intents.tenant_id and r.mode=intents.mode and r.payment_id=intents.id and intents.kind='payment' and r.state="
 	ofDispute = "from cufs.disputes ds where (ds.tenant_id,ds.mode,ds.payment_id)=(intents.tenant_id,intents.mode,intents.id)"
@@ -68,7 +75,7 @@ const (
   where (sp.tenant_id,sp.mode,sp.payment_id)=(intents.tenant_id,intents.mode,intents.id)),''),
  coalesce((select ds.id::text ` + ofDispute + `),''),coalesce((select ds.state ` + ofDispute + `),''),coalesce((select ds.amount_minor ` + ofDispute + ` and ds.state not in ('won','withdrawn')),0),
  coalesce(intents.recipient_id::text,''),(select jsonb_build_array(rc.reference,rc.bank_code,rc.bank,rc.holder,rc.last4,rc.state) from cufs.recipients rc
-  where (rc.tenant_id,rc.mode,rc.id)=(intents.tenant_id,intents.mode,intents.recipient_id)),coalesce(intents.card_id::text,'')`
+  where (rc.tenant_id,rc.mode,rc.id)=(intents.tenant_id,intents.mode,intents.recipient_id)),coalesce(intents.card_id::text,''),` + intentEmail
 )
 
 func scan(row pgx.Row) (financial.Intent, error) {
@@ -78,7 +85,7 @@ func scan(row pgx.Row) (financial.Intent, error) {
 	var payee []*string
 	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
 		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FeeMinor, &i.Tariff, &i.Settlement,
-		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID)
+		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail)
 	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound
