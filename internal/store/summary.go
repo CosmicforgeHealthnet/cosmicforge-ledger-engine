@@ -58,7 +58,8 @@ func (f IntentFilter) where(tenant string) (string, []any) {
 	if f.Query != "" {
 		query := strings.ToLower(f.Query)
 		add(`(strpos(lower(intents.reference),?)>0 or exists(select 1 from cufs.customers c
-   where (c.tenant_id,c.mode,c.id)=(intents.tenant_id,intents.mode,intents.customer_id) and strpos(lower(c.reference),?)>0))`, query)
+   where (c.tenant_id,c.mode,c.id)=(intents.tenant_id,intents.mode,intents.customer_id) and strpos(lower(c.reference),?)>0)
+   or strpos(lower(`+intentEmail+`),?)>0)`, query)
 		// People search for what they see: PAY-1A2B3C4D is the start of the record's id.
 		number := query
 		for _, prefix := range []string{"pay-", "rfd-", "trf-"} {

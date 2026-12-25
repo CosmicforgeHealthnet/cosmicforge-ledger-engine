@@ -682,7 +682,11 @@ paths:
   /v1/merchants/{tenant}/intents:
     get:
       operationId: listIntents
-      description: List sandbox records, newest first. The answer also gives the total that matches. A wrong filter is invalid_filter (400).
+      description: >-
+        List sandbox records, newest first. The answer also gives the total that matches. A wrong filter is invalid_filter (400).
+        Each record has customer_email when one is known: the one given at the payment's checkout, else at its customer's latest
+        checkout; a refund has its payment's. It is not stored on the record. q finds the reference, the customer's reference
+        or that email.
       security: &id002
       - bearerAuth: []
       - sessionCookie: []

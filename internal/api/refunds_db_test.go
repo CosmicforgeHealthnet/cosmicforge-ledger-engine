@@ -46,3 +46,38 @@ func TestRefundWebhooks(t *testing.T) {
 		t.Fatal(typ, data)
 	}
 }
+
+func TestPaymentsShowTheCustomerEmail(t *testing.T) {
+	c := setup(t)
+	secret, _ := c.newKey(c.app("Bookings"), "secret", "Server")
+	customer := c.customer()
+	r := c.with(secret, "POST", "/checkout-sessions", fmt.Sprintf(`{"amount_minor":250000,"return_url":"https://shop.example/done","customer_id":"%s"}`, customer), "Idempotency-Key", testdb.Key())
+	c.want(r, 201, "")
+	payment := r.Body["payment_id"].(string)
+	token := r.Body["url"].(string)[len(checkoutOrigin+"/pay/"):]
+	c.want(c.pay(token, "email", `{"email":"Buyer@Example.com"}`), 200, "")
+	c.state(c.pay(token, "card", card("4111111111111111")), "paid")
+	if got := c.do("auditor", "GET", "/intents/"+payment, ""); got.Body["customer_email"] != "Buyer@Example.com" {
+		t.Fatal("the checkout's email", got.Body)
+	}
+	refund := c.with(secret, "POST", "/intents", `{"kind":"refund","amount_minor":1000,"currency":"NGN","payment_id":"`+payment+`"}`, "Idempotency-Key", testdb.Key())
+	c.want(refund, 201, "")
+	if refund.Body["customer_email"] != "Buyer@Example.com" {
+		t.Fatal("a refund has its payment's", refund.Body)
+	}
+	found := c.do("auditor", "GET", "/intents?kind=payment&q=buyer@example", "")
+	if items := found.Body["items"].([]any); len(items) != 1 || items[0].(map[string]any)["id"] != payment {
+		t.Fatal("found by email", found.Body)
+	}
+	// A payment with no checkout of its own (here a plain one for the same customer) shows the customer's latest.
+	plain := c.with(secret, "POST", "/intents", fmt.Sprintf(`{"kind":"payment","amount_minor":500,"currency":"NGN","reference":"%s","customer_id":"%s"}`, testdb.Key(), customer), "Idempotency-Key", testdb.Key())
+	c.want(plain, 201, "")
+	if plain.Body["customer_email"] != "Buyer@Example.com" {
+		t.Fatal("the customer's latest", plain.Body)
+	}
+	other := c.with(secret, "POST", "/intents", fmt.Sprintf(`{"kind":"payment","amount_minor":500,"currency":"NGN","reference":"%s"}`, testdb.Key()), "Idempotency-Key", testdb.Key())
+	c.want(other, 201, "")
+	if _, has := other.Body["customer_email"]; has {
+		t.Fatal("no customer, no email", other.Body)
+	}
+}
