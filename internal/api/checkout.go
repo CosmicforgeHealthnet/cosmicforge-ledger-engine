@@ -297,6 +297,14 @@ func (s Service) checkoutTransfer(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, l, v, e)
 	}
 }
+
+// checkoutSimulateTransfer is the sandbox page's button: the pretend bank sends what is still due.
+func (s Service) checkoutSimulateTransfer(w http.ResponseWriter, r *http.Request) {
+	if l, ok := s.customer(w, r); ok && decode(w, r, &struct{}{}) {
+		v, e := s.Finance.CustomerSimulateTransfer(r.Context(), l)
+		s.answer(w, r, l, v, e)
+	}
+}
 func (s Service) checkoutBack(w http.ResponseWriter, r *http.Request) {
 	if l, ok := s.customer(w, r); ok && decode(w, r, &struct{}{}) {
 		v, e := s.Finance.ChooseAgain(r.Context(), l)

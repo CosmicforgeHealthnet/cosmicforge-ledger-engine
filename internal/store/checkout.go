@@ -375,6 +375,31 @@ func (f Financial) SimulateTransfer(ctx context.Context, p identity.Principal, i
 	})
 }
 
+// CustomerSimulateTransfer is the sandbox page's "Simulate the transfer": the customer's pretend bank sends what
+// is still due, which pays the session. It exists because every session is a sandbox one; no real money can move.
+func (f Financial) CustomerSimulateTransfer(ctx context.Context, l CheckoutLink) (Session, error) {
+	return f.changing(ctx, l.customer(), l.Session, func(tx pgx.Tx, s *Session) error {
+		switch {
+		case s.State == "paid":
+			return ErrAlreadyPaid
+		case !s.Open():
+			return ErrClosed
+		case s.State != "awaiting_transfer" || s.TransferAccount == "":
+			return ErrWrongStep
+		}
+		due := s.AmountMinor - s.ReceivedMinor
+		if due <= 0 {
+			return ErrWrongStep
+		}
+		_, e := tx.Exec(ctx, `update cufs.checkout_sessions set received_minor=received_minor+$3,updated_at=now()
+   where tenant_id=$1 and mode='sandbox' and id=$2`, l.Tenant, s.ID, due)
+		if e != nil {
+			return e
+		}
+		return f.pay(ctx, tx, l.customer(), s, "bank_transfer", "", "")
+	})
+}
+
 // The customer's side. Each step looks at the session as it is, under a lock, so two tabs never pay twice.
 
 // ViewCheckout is the session for the customer's page.
