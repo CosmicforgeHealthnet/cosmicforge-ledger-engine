@@ -18,12 +18,18 @@ type RegistryRecord struct {
 	Paid         int        `json:"paid_count"`
 	Collected    string     `json:"collected_minor"`
 	Refunded     string     `json:"refunded_minor"`
+	// Email is a customer's, from their latest checkout that has one; it is not stored on the record. Null otherwise.
+	Email *string `json:"email"`
 }
 
-// registries are the only names that may become part of a query.
-var registries = map[string]struct{ table, name, link string }{
-	"applications": {"cufs.applications", "name", "application_id"},
-	"customers":    {"cufs.customers", "reference", "customer_id"},
+// customerEmail is the email of a customer's latest checkout that has one, through the checkout's payment.
+const customerEmail = `(select c.customer_email from cufs.checkout_sessions c join cufs.intents i on (i.tenant_id,i.mode,i.id)=(c.tenant_id,c.mode,c.payment_id)
+   where c.tenant_id=x.tenant_id and c.mode='sandbox' and i.customer_id=x.id and c.customer_email is not null order by c.created_at desc,c.id desc limit 1)`
+
+// registries are the only names that may become part of a query. email is SQL over the row x.
+var registries = map[string]struct{ table, name, link, email string }{
+	"applications": {"cufs.applications", "name", "application_id", "null::text"},
+	"customers":    {"cufs.customers", "reference", "customer_id", customerEmail},
 }
 
 // RegistryList gives one page, the most recently used first, and how many match in total.
@@ -36,18 +42,23 @@ func (f Financial) RegistryList(ctx context.Context, p identity.Principal, kind,
 	if !ok {
 		return out, 0, ErrNotFound
 	}
-	from := fmt.Sprintf(" from %s x where x.tenant_id=$1 and x.mode='sandbox' and strpos(lower(x.%s),lower($2))>0", r.table, r.name)
+	// The search finds the reference, or for a customer, the email it shows.
+	match := fmt.Sprintf("strpos(lower(x.%s),lower($2))>0", r.name)
+	if kind == "customers" {
+		match = "(" + match + " or strpos(lower(coalesce(" + customerEmail + ",'')),lower($2))>0)"
+	}
+	from := fmt.Sprintf(" from %s x where x.tenant_id=$1 and x.mode='sandbox' and %s", r.table, match)
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
 		if e := tx.QueryRow(ctx, "select count(*)"+from, p.TenantID, query).Scan(&total); e != nil {
 			return e
 		}
 		rows, e := tx.Query(ctx, fmt.Sprintf(`select y.id::text,y.name,y.created_at,s.last,coalesce(s.paid,0)::int,coalesce(s.collected,0)::text,
    (select coalesce(sum(i.amount_minor),0)::text from cufs.intents i join cufs.intents o on (o.tenant_id,o.mode,o.id)=(i.tenant_id,i.mode,i.payment_id)
-    where i.tenant_id=$1 and i.mode='sandbox' and i.state='approved' and o.%[1]s=y.id)
-   from (select x.id,x.%[2]s as name,x.created_at%[3]s) y
+    where i.tenant_id=$1 and i.mode='sandbox' and i.state='approved' and o.%[1]s=y.id),y.email
+   from (select x.id,x.%[2]s as name,x.created_at,%[4]s as email%[3]s) y
    left join (select %[1]s as id,max(created_at) as last,count(*) filter (where state='sandbox_confirmed') as paid,sum(amount_minor) filter (where state='sandbox_confirmed') as collected
     from cufs.intents where tenant_id=$1 and mode='sandbox' and %[1]s is not null group by 1) s on s.id=y.id
-   order by coalesce(s.last,y.created_at) desc,y.id desc limit $3 offset $4`, r.link, r.name, from), p.TenantID, query, limit, offset)
+   order by coalesce(s.last,y.created_at) desc,y.id desc limit $3 offset $4`, r.link, r.name, from, r.email), p.TenantID, query, limit, offset)
 		if e != nil {
 			return e
 		}
