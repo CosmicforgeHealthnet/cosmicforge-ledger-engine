@@ -24,6 +24,37 @@ Who can run: owners, developers and sandbox operators, 30 runs an hour per shop.
 
 The API description is public at `GET /v1/openapi.json`.
 
+# Paying on the checkout page
+
+Every checkout is a sandbox one: no real card is charged and no real transfer is possible. The page only takes the
+test cards below, so a real card number is never typed into it. The page lists them under **Test cards** too.
+
+| Card number | Result |
+|---|---|
+| 4111 1111 1111 1111 (Visa) | Approved at once |
+| 5555 5555 5555 4444 (Mastercard) | The bank asks for a code; `123456` approves |
+| 5060 9900 0000 0000 001 (Verve) | The bank asks for a code; `123456` approves |
+| 4000 0000 0000 9995 (Visa) | Declined |
+| 4000 0000 0000 3006 (Visa) | The bank asks for a code, then declines |
+| 4000 0000 0000 0341 (Visa) | Approved; later charges of the saved card are declined |
+
+Use any future expiry date (such as 12 / 30) and any 3-digit CVC. Any other number is refused with "This card
+number is not complete or has a typing mistake" or "not a test card". A wrong bank code is refused; after too
+many failed tries, cards are paused for a while and a bank transfer still works.
+
+**Bank transfer.** Choose Bank transfer and the page shows an account for this payment only, open for 30
+minutes. Then either:
+
+- press **Simulate the transfer** on the page: the pretend bank sends what is still due and the payment is
+  done, or
+- send any amount from the shop's side, from the console or with
+  `POST /v1/merchants/{tenant}/checkout-sessions/{id}/simulate-transfer {"amount_minor":…}` (owner or sandbox
+  operator). Exact or more pays it, and more is returned; less waits for the rest; money for a closed session is
+  returned.
+
+Either way the customer goes back to the shop's `return_url`, and `checkout.completed` and `payment.succeeded` are
+sent as for a card.
+
 # Sandbox banks and recipients
 
 A recipient is somebody a shop pays out to, such as a seller, driver or partner. A shop checks their

@@ -294,6 +294,22 @@ func TestCheckoutByBankTransfer(t *testing.T) {
 	if r := send(id, 250000); r.Body["returned_minor"] != float64(250000) {
 		t.Fatal("money to a closed account goes back", r.Body)
 	}
+	// The page's own button: the pretend bank sends what is still due.
+	token, id = start()
+	c.want(c.pay(token, "simulate-transfer", "{}"), 200, "")
+	if r := c.pay(token, "", ""); r.Body["state"] != "paid" || r.Body["paid_with"] != "bank_transfer" || r.Body["returned_minor"] != float64(0) {
+		t.Fatal(r.Body)
+	}
+	c.want(c.pay(token, "simulate-transfer", "{}"), 409, "already_paid")
+	token, id = start()
+	c.want(send(id, 100000), 200, "")
+	if r := c.pay(token, "simulate-transfer", "{}"); r.Body["state"] != "paid" || r.Body["returned_minor"] != float64(0) {
+		t.Fatal("only the rest is sent", r.Body)
+	}
+	token, _ = c.session(withEmail())
+	c.want(c.pay(token, "simulate-transfer", "{}"), 409, "wrong_step") // no account given yet
+	c.state(c.pay(token, "cancel", "{}"), "cancelled")
+	c.want(c.pay(token, "simulate-transfer", "{}"), 410, "checkout_closed")
 	fresh := c.do("maker", "POST", "/checkout-sessions", plainSession)
 	c.want(send(fresh.Body["id"].(string), 1000), 409, "wrong_step") // no account given yet
 	c.want(send(fresh.Body["id"].(string), 0), 422, "invalid_request")

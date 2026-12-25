@@ -169,6 +169,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("POST "+pay+"/card", s.checkoutCard)
 	mux.HandleFunc("POST "+pay+"/authorise", s.checkoutAuthorise)
 	mux.HandleFunc("POST "+pay+"/transfer", s.checkoutTransfer)
+	mux.HandleFunc("POST "+pay+"/simulate-transfer", s.checkoutSimulateTransfer)
 	mux.HandleFunc("POST "+pay+"/back", s.checkoutBack)
 	mux.HandleFunc("POST "+pay+"/cancel", s.checkoutCancel)
 	for _, kind := range []string{"applications", "customers"} {

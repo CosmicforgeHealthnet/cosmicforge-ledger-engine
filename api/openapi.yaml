@@ -2356,6 +2356,39 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/checkout/{token}/simulate-transfer:
+    post:
+      operationId: simulateCheckoutTransferAsCustomer
+      description: >-
+        Sandbox only (every session is a sandbox one). The page's "Simulate the transfer" button: the customer's pretend bank sends
+        what is still due, and the session is paid. wrong_step before the customer chose a transfer; already_paid; checkout_closed.
+      security: []
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema: {type: string, pattern: '^cs_test_[A-Z2-7]{52}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties: {}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutView'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/checkout/{token}/back:
     post:
       operationId: chooseCheckoutMethodAgain
