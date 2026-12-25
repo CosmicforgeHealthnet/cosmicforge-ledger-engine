@@ -78,3 +78,43 @@ func TestKeyAddsCustomers(t *testing.T) {
 		c.want(c.do(role, "POST", "/customers", `{"value":"x"}`), 403, "forbidden")
 	}
 }
+
+func TestCustomerEmailFromLatestCheckout(t *testing.T) {
+	c := setup(t)
+	customer := c.customer()
+	find := func(q string) map[string]any {
+		t.Helper()
+		r := c.do("auditor", "GET", "/customers?q="+q, "")
+		c.want(r, 200, "")
+		for _, item := range r.Body["items"].([]any) {
+			if m := item.(map[string]any); m["id"] == customer {
+				return m
+			}
+		}
+		return nil
+	}
+	if got := find(""); got == nil || got["email"] != nil {
+		t.Fatal("no checkout yet, no email", got)
+	}
+	session := func(email string) {
+		t.Helper()
+		c.session(fmt.Sprintf(`{"amount_minor":5000,"return_url":"https://shop.example/done","customer_id":"%s","customer":{"email":"%s"}}`, customer, email))
+	}
+	session("old@example.com")
+	session("ada@example.com")
+	c.session(fmt.Sprintf(`{"amount_minor":5000,"return_url":"https://shop.example/done","customer_id":"%s"}`, customer)) // none: the last one with an email counts
+	if got := find(""); got == nil || got["email"] != "ada@example.com" {
+		t.Fatal("the latest email", got)
+	}
+	if got := find("ADA@EXAMPLE"); got == nil {
+		t.Fatal("found by email")
+	}
+	if got := find("nobody@example.com"); got != nil {
+		t.Fatal("another email does not match", got)
+	}
+	c.app("Bookings")
+	r := c.do("auditor", "GET", "/applications", "")
+	if items := r.Body["items"].([]any); len(items) == 0 || items[0].(map[string]any)["email"] != nil {
+		t.Fatal("applications have no email", r.Body)
+	}
+}

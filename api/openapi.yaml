@@ -2460,7 +2460,10 @@ paths:
   /v1/merchants/{tenant}/customers:
     get:
       operationId: listCustomers
-      description: Scoped synthetic registry
+      description: >-
+        The shop's customer records, most recently paid first, with what their payments add up to. Each has an email
+        (null if none): the one given at the customer's latest checkout that has one. It is not stored on the record. q
+        finds the reference or that email.
       security: *id002
       parameters:
       - name: tenant
