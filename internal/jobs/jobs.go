@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/cosmicforge-fintech/cufs/internal/events"
 	"github.com/cosmicforge-fintech/cufs/internal/financial"
+	"github.com/cosmicforge-fintech/cufs/internal/provider"
 	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/jackc/pgx/v5"
@@ -52,6 +53,12 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 		// The shop's webhooks, notifications and their emails are queued together with the receipt: all or none.
 		if e = queueWebhooks(ctx, tx, w.Queue, ev.TenantID, ev.ID); e != nil {
 			return e
+		}
+		// An approval is only permission. Carrying it out is a job of its own, which can take long.
+		if ev.Type == "intent."+financial.Approved {
+			if _, e = w.Queue.InsertTx(ctx, tx, Execute{TenantID: ev.TenantID, IntentID: ev.AggregateID}, nil); e != nil {
+				return e
+			}
 		}
 		notify := "select notification::text from cufs.notify_event($1,$2) where send"
 		switch about, _, _ := strings.Cut(ev.Type, "."); about {
@@ -104,9 +111,11 @@ type Options struct {
 	Steps   secondstep.Key
 	// Webhooks sends deliveries; nil means WebhookClient, the public internet only.
 	Webhooks *http.Client
+	// Provider carries out refunds and transfers; nil means the simulator, the only one there is.
+	Provider provider.Adapter
 }
 
-// Runner runs jobs: events in one queue, email in another.
+// Runner runs jobs: events in one queue; email, webhooks and executions in their own.
 func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	queue, e := Inserter(pool)
 	if e != nil {
@@ -126,10 +135,19 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 		o.Webhooks = WebhookClient()
 	}
 	river.AddWorker(reg, &WebhookWorker{Pool: pool, Steps: o.Steps, Client: o.Webhooks})
+	if o.Provider == nil {
+		o.Provider = provider.Simulator{}
+	}
+	executions := store.Executions{Pool: pool, Queue: Publisher{Client: queue}.Queue}
+	river.AddWorker(reg, &ExecuteWorker{Executions: executions, Provider: o.Provider, Log: o.Log})
+	river.AddWorker(reg, &ResumeWorker{Executions: executions})
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Workers: reg, Logger: slog.New(slog.DiscardHandler), ErrorHandler: failures{o.Log},
-		Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: o.Workers}, emailQueue: {MaxWorkers: 2}, webhookQueue: {MaxWorkers: 10}},
-		PeriodicJobs: []*river.PeriodicJob{river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour), func() (river.JobArgs, *river.InsertOpts) { return CleanUp{}, nil }, &river.PeriodicJobOpts{RunOnStart: true})},
+		Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: o.Workers}, emailQueue: {MaxWorkers: 2}, webhookQueue: {MaxWorkers: 10}, executionQueue: {MaxWorkers: executionJobs}},
+		PeriodicJobs: []*river.PeriodicJob{
+			river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour), func() (river.JobArgs, *river.InsertOpts) { return CleanUp{}, nil }, &river.PeriodicJobOpts{RunOnStart: true}),
+			river.NewPeriodicJob(river.PeriodicInterval(resumeEvery), func() (river.JobArgs, *river.InsertOpts) { return Resume{}, nil }, &river.PeriodicJobOpts{RunOnStart: true}),
+		},
 	})
 }
 
@@ -169,6 +187,11 @@ func (p Publisher) Publish(ctx context.Context, tx pgx.Tx, ev events.Event) erro
  VALUES($1,'sandbox',$2,$3,$4) RETURNING id::text`, ev.TenantID, ev.Type, ev.AggregateID, ev.Version).Scan(&ev.ID); e != nil {
 		return e
 	}
+	return p.Queue(ctx, tx, ev)
+}
+
+// Queue queues an event that is already in the outbox.
+func (p Publisher) Queue(ctx context.Context, tx pgx.Tx, ev events.Event) error {
 	_, e := p.Client.InsertTx(ctx, tx, Deliver{Event: ev}, &river.InsertOpts{MaxAttempts: 8})
 	return e
 }

@@ -178,7 +178,7 @@ func TestSettlementListAndPayments(t *testing.T) {
 	wantErr(t, e, store.ErrForbidden)
 }
 
-// Refunds can ask for more than a batch has. Then nothing is paid, and the next batch makes up for it.
+// A dispute can take more than a batch has. Then nothing is paid, and the next batch makes up for it.
 func TestAShortfallMovesToTheNextSettlement(t *testing.T) {
 	x := setup(t)
 	x.bank("4821")
@@ -186,17 +186,19 @@ func TestAShortfallMovesToTheNextSettlement(t *testing.T) {
 	if _, e := x.f.PaySettlement(ctx, x.As("owner"), "1000"); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := x.refund(old, 1000); e != nil {
+	_, e := x.refund(old, 1000) // the shop has nothing left to give it back with
+	wantErr(t, e, store.ErrNotEnoughFunds)
+	if _, e := x.dispute(old, 1000); e != nil {
 		t.Fatal(e)
 	}
 	x.wantMoney("0", "-1000", "1000")
 	x.fund(600)
 	x.confirmed()
 	list, _ := x.settlements(store.SettlementFilter{})
-	if list[1].Amount != "-400" || list[1].Refunds != "1000" || list[0].Earlier != "-400" || list[0].Amount != "2062" {
+	if list[1].Amount != "-400" || list[1].Disputes != "1000" || list[0].Earlier != "-400" || list[0].Amount != "2062" {
 		t.Fatalf("%+v", list)
 	}
-	_, e := x.f.PaySettlement(ctx, x.As("owner"), "-400")
+	_, e = x.f.PaySettlement(ctx, x.As("owner"), "-400")
 	wantErr(t, e, store.ErrNothingToSettle)
 }
 

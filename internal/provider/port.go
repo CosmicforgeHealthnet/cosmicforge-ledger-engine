@@ -1,4 +1,5 @@
-// Package provider defines the only allowed boundary to regulated execution.
+// Package provider is the only way from CUFS to whoever carries out a refund or transfer. The rest of CUFS knows
+// nothing about a particular bank: another Adapter can take over without a change to the ledger or the worker.
 package provider
 
 import (
@@ -6,18 +7,53 @@ import (
 	"errors"
 )
 
+// Outcome is what a provider knows about a request.
+type Outcome string
+
+const (
+	// Unknown means that nobody can tell yet: no answer, or still busy. The money stays held.
+	Unknown Outcome = "unknown"
+	// NotFound means that the provider never received the request, so it is safe to send it again.
+	NotFound  Outcome = "not_found"
+	Succeeded Outcome = "succeeded"
+	Failed    Outcome = "failed"
+)
+
 var ErrDisabled = errors.New("regulated execution is disabled in this release")
 
+// Request asks for one refund or transfer. The key is the same on every try, and a provider must act on it only once.
 type Request struct {
-	IntentID, LegID, IdempotencyKey, Capability, Currency string
-	AmountMinor                                           int64
+	IntentID       string
+	IdempotencyKey string
+	Capability     string // refund or transfer
+	Currency       string
+	AmountMinor    int64
+	PaymentID      string // the payment that a refund gives back
+	RecipientID    string // who a payout goes to
 }
-type Evidence struct{ Provider, ProviderReference, Status, EvidenceReference string }
+
+// Evidence is the provider's answer. Reference is its own name for the request; Reason says why it failed.
+type Evidence struct {
+	Provider  string
+	Reference string
+	Outcome   Outcome
+	Reason    string
+}
+
+// Final says whether the answer can never change, and holds what must be written down with it.
+func (e Evidence) Final() bool {
+	return e.Provider != "" && (e.Outcome == Succeeded && e.Reference != "" || e.Outcome == Failed)
+}
+
+// Adapter carries out requests. An error means the same as Unknown: the request may or may not have arrived.
 type Adapter interface {
 	Execute(context.Context, Request) (Evidence, error)
-	Verify(context.Context, string) (Evidence, error)
+	// Verify asks what became of a request that was sent before. It never moves money.
+	Verify(context.Context, Request) (Evidence, error)
 }
+
+// Disabled stands where a real provider would be.
 type Disabled struct{}
 
 func (Disabled) Execute(context.Context, Request) (Evidence, error) { return Evidence{}, ErrDisabled }
-func (Disabled) Verify(context.Context, string) (Evidence, error)   { return Evidence{}, ErrDisabled }
+func (Disabled) Verify(context.Context, Request) (Evidence, error)  { return Evidence{}, ErrDisabled }

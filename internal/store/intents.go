@@ -59,8 +59,14 @@ const intentEmail = `coalesce((select cs.customer_email from cufs.checkout_sessi
    where c.tenant_id=intents.tenant_id and c.mode=intents.mode and intents.customer_id is not null and ci.customer_id=intents.customer_id
    and c.customer_email is not null order by c.created_at desc,c.id desc limit 1),'')`
 
+// held are the states in which a refund or transfer keeps money back; taken also counts a refund that was given back.
 const (
-	ofPayment = "from cufs.intents r where r.tenant_id=intents.tenant_id and r.mode=intents.mode and r.payment_id=intents.id and intents.kind='payment' and r.state="
+	held  = "('approval_pending','approved','processing')"
+	taken = "('approval_pending','approved','processing','succeeded')"
+)
+
+const (
+	ofPayment = "from cufs.intents r where r.tenant_id=intents.tenant_id and r.mode=intents.mode and r.payment_id=intents.id and intents.kind='payment' and r.state in "
 	ofDispute = "from cufs.disputes ds where (ds.tenant_id,ds.mode,ds.payment_id)=(intents.tenant_id,intents.mode,intents.id)"
 	columns   = `intents.id::text,intents.kind,intents.amount_minor,intents.currency,intents.reference,intents.state,intents.created_by,intents.created_at,intents.mode,
  coalesce(intents.payment_id::text,''),intents.updated_at,
@@ -69,7 +75,8 @@ const (
  coalesce(intents.customer_id::text,''),coalesce((select c.reference from cufs.customers c where (c.tenant_id,c.mode,c.id)=(intents.tenant_id,intents.mode,intents.customer_id)),''),
  coalesce(intents.channel,''),coalesce(intents.reason,''),
  coalesce((select v.reason from cufs.approvals v where (v.tenant_id,v.mode,v.intent_id)=(intents.tenant_id,intents.mode,intents.id)),''),
- (select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `'approved'),(select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `'approval_pending'),
+ (select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `('succeeded')),(select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + held + `),
+ coalesce((select x.failure from cufs.executions x where (x.tenant_id,x.mode,x.intent_id)=(intents.tenant_id,intents.mode,intents.id)),''),
  coalesce(intents.fee_minor,0),coalesce(intents.tariff,''),
  coalesce((select s.reference from cufs.settlement_payments sp join cufs.settlements s on (s.tenant_id,s.mode,s.id)=(sp.tenant_id,sp.mode,sp.settlement_id)
   where (sp.tenant_id,sp.mode,sp.payment_id)=(intents.tenant_id,intents.mode,intents.id)),''),
@@ -84,7 +91,7 @@ func scan(row pgx.Row) (financial.Intent, error) {
 	var recipient string
 	var payee []*string
 	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
-		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FeeMinor, &i.Tariff, &i.Settlement,
+		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FailureReason, &i.FeeMinor, &i.Tariff, &i.Settlement,
 		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail)
 	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
@@ -128,10 +135,14 @@ func activeRecipient(ctx context.Context, tx pgx.Tx, tenant, id string) error {
 	return e
 }
 
-// checkRefund requires a confirmed payment with enough left to refund. Pending and approved
-// refunds both count, and so does a dispute. The row lock makes concurrent refunds of one payment take turns, and the
-// sum must stay a separate statement so that it sees refunds committed while waiting.
+// checkRefund requires a confirmed payment with enough left to refund, and a balance that can pay for it. Every refund
+// that was not turned down counts, and so does a dispute. The first lock makes everything that takes money from the shop
+// take turns, the second one the refunds of one payment. The sums must stay separate statements, so that they see what
+// was committed while waiting.
 func checkRefund(ctx context.Context, tx pgx.Tx, tenant string, in financial.CreateIntent) error {
+	if e := payoutLock(ctx, tx, tenant); e != nil {
+		return e
+	}
 	pay, e := get(ctx, tx, tenant, in.PaymentID, true)
 	if errors.Is(e, ErrNotFound) {
 		return ErrPaymentNotFound
@@ -146,12 +157,35 @@ func checkRefund(ctx context.Context, tx pgx.Tx, tenant string, in financial.Cre
 	if e == nil && in.AmountMinor > pay.AmountMinor-used {
 		e = ErrRefundExceedsPayment
 	}
-	return e
+	if e != nil {
+		return e
+	}
+	return canRefund(ctx, tx, tenant, in.PaymentID, in.AmountMinor)
+}
+
+// canRefund checks that the shop's money covers a refund. Money that only becomes available on a later day counts too.
+// The balance may go below zero by the fees of refunded payments and no further: the shop received a payment less its
+// fee, so without this nobody could give back a whole payment. Once a payment is settled its fee was made up for.
+func canRefund(ctx context.Context, tx pgx.Tx, tenant, payment string, amount int64) error {
+	m, e := money(ctx, tx, tenant)
+	if e != nil {
+		return e
+	}
+	var fees int64
+	if e = tx.QueryRow(ctx, `select coalesce(sum(p.fee_minor),0)::bigint from cufs.intents p where p.tenant_id=$1 and p.mode='sandbox' and p.kind='payment' and (p.id=$2 or
+   (exists(select 1 from cufs.intents r where r.tenant_id=p.tenant_id and r.mode=p.mode and r.payment_id=p.id and r.state in `+taken+`)
+    and not exists(select 1 from cufs.settlement_payments s where (s.tenant_id,s.mode,s.payment_id)=(p.tenant_id,p.mode,p.id))))`, tenant, payment).Scan(&fees); e != nil {
+		return e
+	}
+	if amount > m.total-m.held()+fees {
+		return ErrNotEnoughFunds
+	}
+	return nil
 }
 
 // reserved is what refunds and a dispute already take of a payment.
 func reserved(ctx context.Context, tx pgx.Tx, tenant, payment string) (n int64, e error) {
-	e = tx.QueryRow(ctx, `select ((select coalesce(sum(amount_minor),0) from cufs.intents where tenant_id=$1 and mode='sandbox' and payment_id=$2 and state in ('approval_pending','approved'))
+	e = tx.QueryRow(ctx, `select ((select coalesce(sum(amount_minor),0) from cufs.intents where tenant_id=$1 and mode='sandbox' and payment_id=$2 and state in `+taken+`)
    +(select coalesce(sum(amount_minor),0) from cufs.disputes where tenant_id=$1 and mode='sandbox' and payment_id=$2 and state not in ('won','withdrawn')))::bigint`, tenant, payment).Scan(&n)
 	return
 }

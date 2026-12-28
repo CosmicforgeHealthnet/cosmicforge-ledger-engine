@@ -130,7 +130,7 @@ type Summary struct {
 	Days             []DayTotal     `json:"days"`
 }
 
-// Summary needs a filter with From and To. Only approved refunds count, although none is paid out in the sandbox.
+// Summary needs a filter with From and To. Only refunds that were given back count.
 func (f Financial) Summary(ctx context.Context, p identity.Principal, filter IntentFilter) (out Summary, e error) {
 	out = Summary{Channels: []ChannelTotal{}, Days: []DayTotal{}}
 	if !p.Allows("read") {
@@ -138,7 +138,7 @@ func (f Financial) Summary(ctx context.Context, p identity.Principal, filter Int
 	}
 	where, args := filter.where(p.TenantID)
 	n := len(args)
-	const paid, refunded = "filter (where kind='payment' and state='sandbox_confirmed')", "filter (where kind='refund' and state='approved')"
+	const paid, refunded = "filter (where kind='payment' and state='sandbox_confirmed')", "filter (where kind='refund' and state='succeeded')"
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
 		if e := tx.QueryRow(ctx, `select count(*) `+paid+`,count(*) filter (where state='created'),count(*) filter (where state='sandbox_failed'),
    coalesce(sum(amount_minor) `+paid+`,0)::text,coalesce(sum(amount_minor) `+refunded+`,0)::text,coalesce(sum(fee_minor) `+paid+`,0)::text,count(*) `+refunded+`,

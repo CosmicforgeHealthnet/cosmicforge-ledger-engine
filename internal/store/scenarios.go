@@ -72,7 +72,7 @@ var Scenarios = []Scenario{
 	{Key: "partial_refund", Name: "Partial refund", Category: "Refund", Expected: "Approved", Behaviour: []string{
 		"A ₦10,000.00 test payment succeeds, then ₦4,000.00 of it is asked back.",
 		"A second test person approves the refund: one person cannot ask and approve.",
-		"₦6,000.00 can still be refunded. refund.succeeded is sent."}},
+		"₦6,000.00 can still be refunded. The simulated bank then sends the money back, and refund.succeeded follows."}},
 	{Key: "settlement_mismatch", Name: "Settlement mismatch", Category: "Settlement", Expected: "Exception", Behaviour: []string{
 		"A ₦10,000.00 test payment succeeds and joins the next settlement.",
 		"A simulated bank statement shows ₦1.00 less than CUFS expects.",
@@ -342,7 +342,7 @@ func (r *runner) do(ctx context.Context, key string) error {
 		if refund, e = r.f.Decide(ctx, r.as("checker"), refund.ID, "approved", "Sandbox scenario: the second test person checked it"); e != nil {
 			return e
 		}
-		r.step("A second test person approved it.")
+		r.step("A second test person approved it. The worker now sends it to the simulated bank.")
 		var held int64
 		if e = Scoped(ctx, r.f.Pool, r.p.TenantID, func(tx pgx.Tx) (e error) { held, e = reserved(ctx, tx, r.p.TenantID, i.ID); return }); e != nil {
 			return e

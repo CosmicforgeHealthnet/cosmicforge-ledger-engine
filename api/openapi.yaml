@@ -720,7 +720,7 @@ paths:
         schema: {type: string, enum: [payment, refund, transfer]}
       - name: state
         in: query
-        schema: {type: string, enum: [created, approval_pending, approved, rejected, sandbox_confirmed, sandbox_failed]}
+        schema: {type: string, enum: [created, approval_pending, approved, rejected, processing, succeeded, failed, sandbox_confirmed, sandbox_failed]}
       - name: channel
         in: query
         schema: {type: string, enum: [card, bank_transfer]}
@@ -766,8 +766,11 @@ paths:
       operationId: createIntent
       description: >-
         Create a synthetic instruction; no real funds. A refund must name a confirmed payment of the same
-        merchant. Pending and approved refunds together cannot exceed it; rejecting one releases its amount.
-        Refund errors are payment_not_found (404), payment_not_refundable (409) and refund_exceeds_payment (409).
+        merchant. Refunds that wait, are on their way or succeeded cannot exceed it together; a rejected or failed one
+        releases its amount. A refund and a transfer also need money in the balance; only the fee of the refunded
+        payment may take it below zero. After approval the simulated bank carries it out - approved, processing, then
+        succeeded or failed with failure_reason. The balance changes only on succeeded.
+        Refund errors are payment_not_found (404), payment_not_refundable, refund_exceeds_payment and not_enough_available (409).
       security: *id002
       parameters:
       - name: tenant
@@ -1196,7 +1199,7 @@ paths:
       description: >-
         Sandbox balance in kobo, as decimal strings. simulated_payable_minor (all confirmed payments, after fees) =
         available_minor + pending_minor (usable from the next working day) + held_minor (refunds and
-        transfers that wait for approval or are not sent yet). available_minor can be negative.
+        transfers that wait for approval or have no final result yet). available_minor can be negative.
         next_day and next_amount_minor say when pending money becomes available.
       security: *id002
       parameters:
@@ -3091,7 +3094,7 @@ paths:
         schema: *id003
       - name: state
         in: query
-        schema: {type: string, enum: [approval_pending, approved, rejected]}
+        schema: {type: string, enum: [approval_pending, approved, rejected, processing, succeeded, failed]}
       - name: recipient
         in: query
         schema: {type: string, format: uuid}
@@ -3135,7 +3138,7 @@ paths:
     post:
       operationId: createPayout
       description: >-
-        Asks to pay a recipient. Owner or maker with a recent second step, or a secret key; 300 an hour per shop. It waits for an owner or checker to approve it (POST intents/{id}/approve or reject), who is told by email. Approved, it counts as paid in the sandbox and payout.succeeded is sent; rejected, payout.failed. The same Idempotency-Key and body give the same payout (200, Idempotent-Replay). Errors - invalid_payout, recipient_not_found (404), recipient_disabled, not_enough_available (409).
+        Asks to pay a recipient. Owner or maker with a recent second step, or a secret key; 300 an hour per shop. It waits for an owner or checker to approve it (POST intents/{id}/approve or reject), who is told by email. Approved, the simulated bank carries it out; payout.succeeded is sent when it has paid, and payout.failed when it refused or the payout was rejected. The same Idempotency-Key and body give the same payout (200, Idempotent-Replay). Errors - invalid_payout, recipient_not_found (404), recipient_disabled, not_enough_available (409).
       security: *id002
       parameters:
       - name: tenant
@@ -3499,9 +3502,10 @@ components:
         amount_minor: {type: integer}
         currency: {type: string, enum: [NGN]}
         reference: {type: string}
-        state: {type: string, enum: [approval_pending, approved, rejected], description: approved means paid in the sandbox.}
+        state: {type: string, enum: [approval_pending, approved, rejected, processing, succeeded, failed], description: Only succeeded means paid. approved and processing are on their way.}
         reason: {type: string}
         decision_reason: {type: string}
+        failure_reason: {type: string, description: Why the bank did not carry it out. Only with failed.}
         created_by: {type: string}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}

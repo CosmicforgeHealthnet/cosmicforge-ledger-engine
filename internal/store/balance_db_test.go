@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/cosmicforge-fintech/cufs/internal/store"
+	"github.com/cosmicforge-fintech/cufs/internal/testdb"
 )
 
 func TestPaymentsCanBeUsedOnTheNextWorkingDay(t *testing.T) {
@@ -52,7 +53,7 @@ func TestBalanceAddsUp(t *testing.T) {
 		t.Fatal(e)
 	}
 	check(later, "2462", "1462", "0", "1000")
-	// Approved is not sent: the money stays held.
+	// Approved is only permission: the money stays held until the refund is carried out.
 	if _, e = x.f.Decide(ctx, x.As("checker"), refund.ID, "approved", "ok"); e != nil {
 		t.Fatal(e)
 	}
@@ -66,4 +67,6 @@ func TestBalanceAddsUp(t *testing.T) {
 	if b := check(later, "7462", "6462", "0", "1000"); b.PendingTransfers != 0 {
 		t.Fatalf("%+v", b)
 	}
+	testdb.Execute(t, x.ID, refund.ID)
+	check(later, "6462", "6462", "0", "0")
 }

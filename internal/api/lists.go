@@ -30,7 +30,7 @@ func text(v string) bool {
 var listRules = map[string]func(string) bool{
 	"limit": between(1, 100), "offset": between(0, 10000), "q": text,
 	"kind":    oneOf("payment", "refund", "transfer"),
-	"state":   oneOf("created", "approval_pending", "approved", "rejected", "sandbox_confirmed", "sandbox_failed"),
+	"state":   oneOf("created", "approval_pending", "approved", "rejected", "processing", "succeeded", "failed", "sandbox_confirmed", "sandbox_failed"),
 	"status":  oneOf("draft", "ready", "paid", "reconciled"),
 	"stage":   oneOf("evidence_required", "submitted", "under_review", "won", "lost", "withdrawn"),
 	"channel": financial.ValidChannel, "application": financial.ValidID, "customer": financial.ValidID,
