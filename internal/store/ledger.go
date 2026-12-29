@@ -210,58 +210,7 @@ func (f Financial) SplitPayment(ctx context.Context, p identity.Principal, payme
 		if !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
-		pay, e := get(ctx, tx, p.TenantID, payment, true)
-		if e != nil {
-			return e
-		}
-		if pay.Kind != "payment" || pay.State != "sandbox_confirmed" {
-			return ErrNotSplittable
-		}
-		used, e := reserved(ctx, tx, p.TenantID, payment)
-		if e != nil {
-			return e
-		}
-		if total > pay.AmountMinor-pay.FeeMinor-pay.SharedMinor-used {
-			return ErrSharesExceedPayment
-		}
-		// What is on its way can be shared already: the shares are on their way just as long.
-		b, available, e := balance(ctx, tx, p.TenantID, f.now())
-		if e != nil {
-			return e
-		}
-		if pay.SettlesOn > lagosDate(f.now()).Format(time.DateOnly) {
-			m, e := money(ctx, tx, p.TenantID)
-			if e != nil {
-				return e
-			}
-			available = m.total - m.held()
-		}
-		if total > available {
-			return ErrNotEnoughFunds
-		}
-		shop, e := ledgerAccount(ctx, tx, p.TenantID, financial.Merchant, "")
-		if e != nil {
-			return e
-		}
-		lines := []line{{shop, "debit", total}}
-		for _, s := range shares {
-			code := map[string]string{"recipient": financial.Receiver, "tax": financial.Tax, "reserve": financial.Reserve}[s.To]
-			if s.RecipientID != "" {
-				if e = activeRecipient(ctx, tx, p.TenantID, s.RecipientID); e != nil {
-					return e
-				}
-			}
-			to, e := ledgerAccount(ctx, tx, p.TenantID, code, s.RecipientID)
-			if e != nil {
-				return e
-			}
-			lines = append(lines, line{to, "credit", s.AmountMinor})
-		}
-		if e = tx.QueryRow(ctx, "insert into cufs.postings(tenant_id,mode,kind,currency,payment_id,created_by,request_key,request_hash) values($1,'sandbox','split',$2,$3,$4,$5,$6) returning id::text",
-			p.TenantID, b.Currency, payment, Actor(p), key, hash).Scan(&id); e != nil {
-			return e
-		}
-		if e = addLines(ctx, tx, p.TenantID, id, lines); e != nil {
+		if id, e = f.share(ctx, tx, p.TenantID, Actor(p), payment, shares, total, key, hash); e != nil {
 			return e
 		}
 		if e = one(&out)(readSplits(ctx, tx, " and p.id=$2", p.TenantID, id)); e != nil {
@@ -270,6 +219,62 @@ func (f Financial) SplitPayment(ctx context.Context, p identity.Principal, payme
 		return f.event(ctx, tx, p, "payment.split", payment)
 	})
 	return
+}
+
+// share posts a split that actor asked for. The caller holds the payoutLock.
+func (f Financial) share(ctx context.Context, tx pgx.Tx, tenant, actor, payment string, shares []financial.Share, total int64, key, hash string) (id string, e error) {
+	pay, e := get(ctx, tx, tenant, payment, true)
+	if e != nil {
+		return "", e
+	}
+	if pay.Kind != "payment" || pay.State != "sandbox_confirmed" {
+		return "", ErrNotSplittable
+	}
+	used, e := reserved(ctx, tx, tenant, payment)
+	if e != nil {
+		return "", e
+	}
+	if total > pay.AmountMinor-pay.FeeMinor-pay.SharedMinor-used {
+		return "", ErrSharesExceedPayment
+	}
+	// What is on its way can be shared already: the shares are on their way just as long.
+	_, available, e := balance(ctx, tx, tenant, f.now())
+	if e != nil {
+		return "", e
+	}
+	if pay.SettlesOn > lagosDate(f.now()).Format(time.DateOnly) {
+		m, e := money(ctx, tx, tenant)
+		if e != nil {
+			return "", e
+		}
+		available = m.total - m.held()
+	}
+	if total > available {
+		return "", ErrNotEnoughFunds
+	}
+	shop, e := ledgerAccount(ctx, tx, tenant, financial.Merchant, "")
+	if e != nil {
+		return "", e
+	}
+	lines := []line{{shop, "debit", total}}
+	for _, s := range shares {
+		code := map[string]string{"recipient": financial.Receiver, "tax": financial.Tax, "reserve": financial.Reserve}[s.To]
+		if s.RecipientID != "" {
+			if e = activeRecipient(ctx, tx, tenant, s.RecipientID); e != nil {
+				return "", e
+			}
+		}
+		to, e := ledgerAccount(ctx, tx, tenant, code, s.RecipientID)
+		if e != nil {
+			return "", e
+		}
+		lines = append(lines, line{to, "credit", s.AmountMinor})
+	}
+	if e = tx.QueryRow(ctx, "insert into cufs.postings(tenant_id,mode,kind,currency,payment_id,created_by,request_key,request_hash) values($1,'sandbox','split',$2,$3,$4,$5,$6) returning id::text",
+		tenant, "NGN", payment, actor, key, hash).Scan(&id); e != nil {
+		return "", e
+	}
+	return id, addLines(ctx, tx, tenant, id, lines)
 }
 
 // one takes the only row of a query.

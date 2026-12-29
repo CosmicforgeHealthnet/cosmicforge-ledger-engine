@@ -22,6 +22,17 @@ func TestSimulator(t *testing.T) {
 	}
 }
 
+func TestSomeMoneyDoesNotComeBack(t *testing.T) {
+	paid, back := Request{Capability: "transfer", AmountMinor: AmountKept}, Request{Capability: Return, AmountMinor: AmountKept}
+	for r, want := range map[Request]Outcome{paid: Succeeded, back: Failed, {Capability: Return, AmountMinor: 5}: Succeeded} {
+		sent, _ := Simulator{}.Execute(context.Background(), r)
+		asked, _ := Simulator{}.Verify(context.Background(), r)
+		if sent.Outcome != want || asked.Outcome != want {
+			t.Errorf("%+v: %+v %+v", r, sent, asked)
+		}
+	}
+}
+
 func TestOnlyCompleteAnswersAreFinal(t *testing.T) {
 	for _, e := range []Evidence{
 		{}, {Provider: "p", Outcome: Succeeded}, {Reference: "r", Outcome: Succeeded}, {Outcome: Failed},

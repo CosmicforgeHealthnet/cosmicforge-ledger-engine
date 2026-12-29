@@ -91,3 +91,65 @@ func (x Executions) tell(ctx context.Context, tx pgx.Tx, tenant, intent, typ str
 	}
 	return x.Queue(ctx, tx, events.Event{ID: *id, TenantID: tenant, Mode: "sandbox", Type: typ, AggregateID: intent, Version: 1})
 }
+
+// Next is what a plan needs now: "execute" a request, "undo" a step, or nothing.
+type Next struct {
+	Job, PlanID, IntentID string
+	Step                  int
+}
+
+// Advance takes a plan as far as it can go without the provider, in the caller's transaction. The id is the plan's, or of
+// a request that may be one of its steps.
+func (x Executions) Advance(ctx context.Context, tx pgx.Tx, tenant, id string) (n Next, e error) {
+	var event *string
+	var typ string
+	e = tx.QueryRow(ctx, "select coalesce(job,''),plan_id::text,coalesce(step,0),coalesce(intent_id::text,''),event::text,coalesce(event_type,'') from cufs.advance_plan($1,$2)", tenant, id).
+		Scan(&n.Job, &n.PlanID, &n.Step, &n.IntentID, &event, &typ)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return Next{}, nil
+	}
+	if e != nil {
+		return Next{}, e
+	}
+	return n, x.tell(ctx, tx, tenant, n.PlanID, typ, event)
+}
+
+// BeginUndo takes a payout that has to come back for one try, as Begin does.
+func (x Executions) BeginUndo(ctx context.Context, tenant, plan string, step int, lease time.Duration) (out Execution, e error) {
+	r := provider.Request{Capability: provider.Return}
+	var wait int
+	e = x.Pool.QueryRow(ctx, "select intent_id::text,amount_minor,currency,recipient_id::text,paid_reference,attempts,wait_seconds from cufs.begin_undo($1,$2,$3,$4)", tenant, plan, step, lease).
+		Scan(&r.IntentID, &r.AmountMinor, &r.Currency, &r.RecipientID, &r.Returns, &out.Attempts, &wait)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return out, ErrNotFound
+	}
+	// A key of its own: with the payout's key a provider would answer about the payout.
+	r.IdempotencyKey = r.IntentID + "-return"
+	out.Request, out.Wait = r, time.Duration(wait)*time.Second
+	return out, e
+}
+
+func (x Executions) DelayUndo(ctx context.Context, tenant, plan string, step int, wait time.Duration) error {
+	_, e := x.Pool.Exec(ctx, "select cufs.delay_undo($1,$2,$3,$4)", tenant, plan, step, wait)
+	return e
+}
+
+// FinishUndo writes down a final answer. Advance must follow in the same transaction.
+func (x Executions) FinishUndo(ctx context.Context, tx pgx.Tx, tenant, plan string, step int, answer provider.Evidence) error {
+	if !answer.Final() {
+		return ErrConflict
+	}
+	_, e := tx.Exec(ctx, "select cufs.finish_undo($1,$2,$3,$4,$5,$6,$7)", tenant, plan, step, string(answer.Outcome), answer.Provider, answer.Reference, answer.Reason)
+	return e
+}
+
+// StalledPlan is a plan that nobody moved for a while.
+type StalledPlan struct{ TenantID, PlanID string }
+
+func (x Executions) StalledPlans(ctx context.Context, age time.Duration, limit int) ([]StalledPlan, error) {
+	rows, e := x.Pool.Query(ctx, "select tenant::text,plan::text from cufs.stalled_plans($1,$2)", age, limit)
+	if e != nil {
+		return nil, e
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[StalledPlan])
+}

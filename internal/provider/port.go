@@ -19,17 +19,21 @@ const (
 	Failed    Outcome = "failed"
 )
 
+// Return asks for the money of a payout that succeeded. The bank of the recipient may refuse.
+const Return = "return"
+
 var ErrDisabled = errors.New("regulated execution is disabled in this release")
 
 // Request asks for one refund or transfer. The key is the same on every try, and a provider must act on it only once.
 type Request struct {
 	IntentID       string
 	IdempotencyKey string
-	Capability     string // refund or transfer
+	Capability     string // refund, transfer or return
 	Currency       string
 	AmountMinor    int64
 	PaymentID      string // the payment that a refund gives back
-	RecipientID    string // who a payout goes to
+	RecipientID    string // who a payout goes to, or a return comes from
+	Returns        string // the provider's own reference of the payout that a return brings back
 }
 
 // Evidence is the provider's answer. Reference is its own name for the request; Reason says why it failed.

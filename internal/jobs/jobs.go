@@ -60,6 +60,14 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 				return e
 			}
 		}
+		// The next step of a plan waits for the one before it.
+		switch ev.Type {
+		case "plan." + financial.Approved, "intent." + financial.Succeeded, "intent." + financial.Failed:
+			x := store.Executions{Pool: w.Pool, Queue: Publisher{Client: w.Queue}.Queue}
+			if e = advance(ctx, tx, x, w.Queue, ev.TenantID, ev.AggregateID); e != nil {
+				return e
+			}
+		}
 		notify := "select notification::text from cufs.notify_event($1,$2) where send"
 		switch about, _, _ := strings.Cut(ev.Type, "."); about {
 		case "bank":
@@ -68,6 +76,8 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 			notify = "select notification::text from cufs.notify_settlement($1,$2) where send"
 		case "dispute":
 			notify = "select notification::text from cufs.notify_dispute($1,$2) where send"
+		case "plan":
+			notify = "select notification::text from cufs.notify_plan($1,$2) where send"
 		case "checkout": // the shop hears of the payment itself; the customer gets a receipt
 			if ev.Type != "checkout.paid" {
 				return nil
@@ -140,6 +150,7 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	}
 	executions := store.Executions{Pool: pool, Queue: Publisher{Client: queue}.Queue}
 	river.AddWorker(reg, &ExecuteWorker{Executions: executions, Provider: o.Provider, Log: o.Log})
+	river.AddWorker(reg, &UndoWorker{Executions: executions, Client: queue, Provider: o.Provider, Log: o.Log})
 	river.AddWorker(reg, &ResumeWorker{Executions: executions})
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Workers: reg, Logger: slog.New(slog.DiscardHandler), ErrorHandler: failures{o.Log},

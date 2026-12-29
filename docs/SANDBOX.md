@@ -118,6 +118,28 @@ results:
 A refund or transfer needs money in the balance (`not_enough_available`, 409). The fee of a payment is not given back, so
 a full refund may take the balance below zero by that fee; the next payments make up for it.
 
+# Plans
+
+    POST /v1/merchants/{tenant}/plans   {"reference":"VISIT-42","reason":"Visit of 29 December","steps":[
+      {"type":"split","payment_id":"...","shares":[{"to":"recipient","recipient_id":"...","amount_minor":850000}]},
+      {"type":"payout","recipient_id":"...","from_shares":true,"amount_minor":850000},
+      {"type":"refund","payment_id":"...","amount_minor":50000}]}
+    GET  /v1/merchants/{tenant}/plans?progress=needs_attention
+    GET  /v1/merchants/{tenant}/plans/{id}
+    POST /v1/merchants/{tenant}/plans/{id}/approve   {"reason":"..."}      or /reject
+
+A plan is up to 20 steps that belong together: all of them happen, or the ones that did are undone. The order is splits,
+then payouts, then at most one refund. One approval covers all steps. The splits then happen at once, and the money of
+every other step is held, so a plan never stops halfway for want of money.
+
+When a step fails, the steps after it are never sent, and the ones before it are undone, the last one first. A split
+gets a reversing entry. For a payout the bank is asked to bring the money back. A refund cannot be taken back from a
+customer, which is why it comes last. The plan ends as `succeeded`, `undone`, or `needs_attention`: something could not
+be undone, `undo_failure` says why, and a person must sort it out. The owners and the person who asked are told by email.
+
+To try it: a payout of ₦101.01 (`10101`) is refused, so the plan is undone. A payout of ₦105.05 (`10505`) succeeds, but its
+bank does not give it back: put it before a payout of ₦101.01, and the plan ends as `needs_attention`.
+
 # Saved cards
 
     POST /v1/merchants/{tenant}/checkout-sessions   {"amount_minor":500000,"return_url":"…","customer_id":"…","save_card":true}
