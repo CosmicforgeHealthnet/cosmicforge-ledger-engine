@@ -246,7 +246,7 @@ func TestSettlementsWaitAfterTheAccountChanged(t *testing.T) {
 		if len(list) == 0 {
 			t.Fatal("nothing is due")
 		}
-		_, e := x.f.PaySettlement(ctx, x.As("sandbox_operator"), list[0].Amount)
+		_, e := x.pays(x.As("sandbox_operator"), list[0].Amount)
 		return e
 	}
 	x.bank("4821")

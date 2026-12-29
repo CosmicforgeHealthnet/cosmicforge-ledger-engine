@@ -92,7 +92,7 @@ func TestARefundLeavesTheBooks(t *testing.T) {
 	if p := x.wantState(pay.ID, "sandbox_confirmed"); p.RefundedMinor != 400_000 || p.RefundPendingMinor != 0 {
 		t.Fatalf("%+v", p)
 	}
-	done, e := x.f.PaySettlement(ctx, x.As("owner"), "585000")
+	done, e := x.pays(x.As("owner"), "585000")
 	if e != nil || done.Refunds != "400000" || done.Earlier != "0" {
 		t.Fatalf("%+v %v", done, e)
 	}
@@ -113,7 +113,7 @@ func TestATransferLeavesTheBooks(t *testing.T) {
 	if got := x.booked(id); len(got) != 1 || got[0] != "transfer SIM_MERCHANT_PAYABLE>SIM_CLEARING 300000" {
 		t.Fatal(got)
 	}
-	done, e := x.f.PaySettlement(ctx, x.As("owner"), "685000")
+	done, e := x.pays(x.As("owner"), "685000")
 	if e != nil || done.Transfers != "300000" || done.Earlier != "0" {
 		t.Fatalf("%+v %v", done, e)
 	}
@@ -129,14 +129,14 @@ func TestARefundCarriedOutAfterItsSettlement(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = x.f.PaySettlement(ctx, x.As("owner"), "585000"); e != nil {
+	if _, e = x.pays(x.As("owner"), "585000"); e != nil {
 		t.Fatal(e)
 	}
 	x.decide(refund.ID, "approved")
 	testdb.Execute(t, x.ID, refund.ID)
 	x.wantMoney("0", "0", "0")
 	x.fund(1000)
-	next, e := x.f.PaySettlement(ctx, x.As("owner"), "1000")
+	next, e := x.pays(x.As("owner"), "1000")
 	if e != nil || next.Refunds != "400000" || next.Earlier != "400000" {
 		t.Fatalf("%+v %v", next, e)
 	}
@@ -219,14 +219,14 @@ func TestARefundUsesItsOwnPaymentFirst(t *testing.T) {
 		t.Fatal(e)
 	}
 	x.wantMoney("990000", "-10000", "1000000")
-	_, e = x.f.PaySettlement(ctx, x.As("owner"), "5000") // 5,000 less 15,000 of fee
+	_, e = x.pays(x.As("owner"), "5000") // 5,000 less 15,000 of fee
 	wantErr(t, e, store.ErrNothingToSettle)
 	x.fund(20_000)
 	x.wantMoney("1010000", "10000", "1000000")
 	x.decide(refund.ID, "approved")
 	testdb.Execute(t, x.ID, refund.ID)
 	x.wantMoney("10000", "10000", "0")
-	if _, e = x.f.PaySettlement(ctx, x.As("owner"), "10000"); e != nil {
+	if _, e = x.pays(x.As("owner"), "10000"); e != nil {
 		t.Fatal(e)
 	}
 	x.wantMoney("0", "0", "0")

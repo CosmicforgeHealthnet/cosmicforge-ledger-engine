@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
@@ -58,29 +57,17 @@ func (w *UndoWorker) Work(ctx context.Context, j *river.Job[Undo]) error {
 		return river.JobCancel(telemetry.SafeError("invalid undo"))
 	}
 	x, e := w.Executions.BeginUndo(ctx, a.TenantID, a.PlanID, a.Step, executionLease)
-	if errors.Is(e, store.ErrNotFound) {
-		return nil // finished already
-	}
-	if e != nil {
-		return e
-	}
-	if x.Wait > 0 {
-		return river.JobSnooze(x.Wait)
-	}
-	if answer := ask(ctx, w.Provider, x); answer.Final() {
-		return store.Scoped(ctx, w.Executions.Pool, a.TenantID, func(tx pgx.Tx) error {
-			if e := w.Executions.FinishUndo(ctx, tx, a.TenantID, a.PlanID, a.Step, answer); e != nil {
-				return e
-			}
-			return advance(ctx, tx, w.Executions, w.Client, a.TenantID, a.PlanID)
-		})
-	}
-	wait := asks[min(x.Attempts, len(asks))-1]
-	if e = w.Executions.DelayUndo(ctx, a.TenantID, a.PlanID, a.Step, wait); e != nil {
-		return e
-	}
-	if x.Attempts >= worthALook && w.Log != nil {
-		w.Log.Warn("no final answer about a return from the provider", "plan", a.PlanID, "step", a.Step, "attempts", x.Attempts)
-	}
-	return river.JobSnooze(wait)
+	return try(ctx, w.Provider, w.Log, x, e,
+		func(answer provider.Evidence) error {
+			return store.Scoped(ctx, w.Executions.Pool, a.TenantID, func(tx pgx.Tx) error {
+				if e := w.Executions.FinishUndo(ctx, tx, a.TenantID, a.PlanID, a.Step, answer); e != nil {
+					return e
+				}
+				return advance(ctx, tx, w.Executions, w.Client, a.TenantID, a.PlanID)
+			})
+		},
+		func(wait time.Duration) error {
+			return w.Executions.DelayUndo(ctx, a.TenantID, a.PlanID, a.Step, wait)
+		},
+		"no final answer about a return from the provider", "plan", a.PlanID, "step", a.Step)
 }

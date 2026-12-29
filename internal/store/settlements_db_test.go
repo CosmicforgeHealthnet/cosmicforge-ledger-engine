@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cosmicforge-fintech/cufs/internal/identity"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/cosmicforge-fintech/cufs/internal/testdb"
 	"github.com/jackc/pgx/v5"
@@ -21,6 +22,20 @@ func (x fixture) settlements(filter store.SettlementFilter) ([]store.Settlement,
 		x.t.Fatal(e)
 	}
 	return out, total
+}
+
+// pays starts the settlement that is due and lets the worker send it.
+func (x fixture) pays(p identity.Principal, amount string) (store.Settlement, error) {
+	x.t.Helper()
+	out, e := x.f.PaySettlement(ctx, p, amount)
+	if e != nil {
+		return out, e
+	}
+	if out.State != "processing" || out.PaidAt != nil || out.StartedAt == nil {
+		x.t.Fatalf("%+v", out)
+	}
+	testdb.Settle(x.t, x.ID, out.ID)
+	return x.f.Settlement(ctx, x.As("owner"), out.ID)
 }
 func (x fixture) transfer(amount int64) (string, error) {
 	in := intent("transfer")
@@ -48,7 +63,7 @@ func TestSettlementFromDraftToReconciled(t *testing.T) {
 	if total != 1 || list[0].State != "draft" || list[0].ID != due || list[0].Due != due || list[0].Amount != "2462" || list[0].Fees != "38" || list[0].Bank != "" || list[0].Payments != 1 {
 		t.Fatalf("%+v", list)
 	}
-	_, e := x.f.PaySettlement(ctx, operator, "2462")
+	_, e := x.pays(operator, "2462")
 	wantErr(t, e, store.ErrNothingToSettle) // not due yet
 
 	// On the day itself.
@@ -68,19 +83,19 @@ func TestSettlementFromDraftToReconciled(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	_, e = x.f.PaySettlement(ctx, operator, "1062")
+	_, e = x.pays(operator, "1062")
 	wantErr(t, e, store.ErrNoBankAccount)
 	first := x.bank("4821")
-	_, e = x.f.PaySettlement(ctx, operator, "2462")
+	_, e = x.pays(operator, "2462")
 	wantErr(t, e, store.ErrSettlementChanged)
-	_, e = x.f.PaySettlement(ctx, x.As("maker"), "1062")
+	_, e = x.pays(x.As("maker"), "1062")
 	wantErr(t, e, store.ErrForbidden)
-	paid, e := x.f.PaySettlement(ctx, operator, "1062")
+	paid, e := x.pays(operator, "1062")
 	if e != nil || paid.State != "paid" || paid.Gross != "2500" || paid.Fees != "38" || paid.Refunds != "1000" || paid.Transfers != "400" || paid.Earlier != "0" || paid.Last4 != "4821" || paid.PaidAt == nil || paid.MatchedAt != nil {
 		t.Fatalf("%+v %v", paid, e)
 	}
 	x.wantMoney("1400", "0", "1400") // what is held stays
-	_, e = x.f.PaySettlement(ctx, operator, "1062")
+	_, e = x.pays(operator, "1062")
 	wantErr(t, e, store.ErrNothingToSettle)
 	if again, _ := x.f.Get(ctx, operator, pay.ID); again.Settlement != paid.Reference || pay.Settlement != "" {
 		t.Fatalf("%+v", again)
@@ -98,7 +113,7 @@ func TestSettlementFromDraftToReconciled(t *testing.T) {
 		t.Fatal(e)
 	}
 	x.fund(5000)
-	next, e := x.f.PaySettlement(ctx, operator, "5400")
+	next, e := x.pays(operator, "5400")
 	if e != nil || next.Earlier != "1400" || next.Refunds != "1000" || next.Last4 != "7395" {
 		t.Fatalf("%+v %v", next, e)
 	}
@@ -118,7 +133,7 @@ func TestSettlementFromDraftToReconciled(t *testing.T) {
 	var events int
 	if e = store.Scoped(ctx, x.migrator, x.ID, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "select count(*) from cufs.outbox where event_type like 'settlement.%'").Scan(&events)
-	}); e != nil || events != 3 {
+	}); e != nil || events != 5 { // two started, two paid, one matched
 		t.Fatal(events, e)
 	}
 }
@@ -128,7 +143,7 @@ func TestSettlementListAndPayments(t *testing.T) {
 	operator := x.As("sandbox_operator")
 	x.bank("4821")
 	old := x.fund(1000)
-	paid, e := x.f.PaySettlement(ctx, operator, "1000")
+	paid, e := x.pays(operator, "1000")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -183,7 +198,7 @@ func TestAShortfallMovesToTheNextSettlement(t *testing.T) {
 	x := setup(t)
 	x.bank("4821")
 	old := x.fund(1000)
-	if _, e := x.f.PaySettlement(ctx, x.As("owner"), "1000"); e != nil {
+	if _, e := x.pays(x.As("owner"), "1000"); e != nil {
 		t.Fatal(e)
 	}
 	_, e := x.refund(old, 1000) // the shop has nothing left to give it back with
@@ -198,7 +213,7 @@ func TestAShortfallMovesToTheNextSettlement(t *testing.T) {
 	if list[1].Amount != "-400" || list[1].Disputes != "1000" || list[0].Earlier != "-400" || list[0].Amount != "2062" {
 		t.Fatalf("%+v", list)
 	}
-	_, e = x.f.PaySettlement(ctx, x.As("owner"), "-400")
+	_, e = x.pays(x.As("owner"), "-400")
 	wantErr(t, e, store.ErrNothingToSettle)
 }
 
@@ -231,7 +246,7 @@ func TestTheDatabaseProtectsSettlements(t *testing.T) {
 	x := setup(t)
 	bank, waiting := x.bank("4821"), x.askBank("7395").AccountID
 	x.fund(1000)
-	paid, e := x.f.PaySettlement(ctx, x.As("owner"), "1000")
+	paid, e := x.pays(x.As("owner"), "1000")
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -78,7 +78,7 @@ const (
  (select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + `('succeeded')),(select coalesce(sum(r.amount_minor),0)::bigint ` + ofPayment + held + `),
  coalesce((select x.failure from cufs.executions x where (x.tenant_id,x.mode,x.intent_id)=(intents.tenant_id,intents.mode,intents.id)),''),
  coalesce(intents.fee_minor,0),coalesce(intents.tariff,''),
- coalesce((select s.reference from cufs.settlement_payments sp join cufs.settlements s on (s.tenant_id,s.mode,s.id)=(sp.tenant_id,sp.mode,sp.settlement_id)
+ coalesce((select s.reference from cufs.settled_payments sp join cufs.settlements s on (s.tenant_id,s.mode,s.id)=(sp.tenant_id,sp.mode,sp.settlement_id) and s.state<>'processing'
   where (sp.tenant_id,sp.mode,sp.payment_id)=(intents.tenant_id,intents.mode,intents.id)),''),
  coalesce((select ds.id::text ` + ofDispute + `),''),coalesce((select ds.state ` + ofDispute + `),''),coalesce((select ds.amount_minor ` + ofDispute + ` and ds.state not in ('won','withdrawn')),0),
  coalesce(intents.recipient_id::text,''),(select jsonb_build_array(rc.reference,rc.bank_code,rc.bank,rc.holder,rc.last4,rc.state) from cufs.recipients rc
@@ -185,7 +185,7 @@ func canRefund(ctx context.Context, tx pgx.Tx, tenant, payment string, amount in
 	var fees int64
 	if e = tx.QueryRow(ctx, `select coalesce(sum(p.fee_minor),0)::bigint from cufs.intents p where p.tenant_id=$1 and p.mode='sandbox' and p.kind='payment' and (p.id=$2 or
    (exists(select 1 from cufs.intents r where r.tenant_id=p.tenant_id and r.mode=p.mode and r.payment_id=p.id and r.state in `+taken+`)
-    and not exists(select 1 from cufs.settlement_payments s where (s.tenant_id,s.mode,s.payment_id)=(p.tenant_id,p.mode,p.id))))
+    and not exists(select 1 from cufs.settled_payments s where (s.tenant_id,s.mode,s.payment_id)=(p.tenant_id,p.mode,p.id))))
    and not exists(select 1 from cufs.journal j join cufs.postings v on (v.tenant_id,v.mode,v.reverses)=(j.tenant_id,j.mode,j.id) where (j.tenant_id,j.mode,j.intent_id)=(p.tenant_id,p.mode,p.id) and j.entry='fee')`, tenant, payment).Scan(&fees); e != nil {
 		return e
 	}

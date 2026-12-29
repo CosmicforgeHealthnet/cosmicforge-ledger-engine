@@ -1247,7 +1247,7 @@ paths:
     get:
       operationId: listSettlements
       description: >-
-        Settlement batches. Open ones (draft, ready) are worked out on every request and come first; their id is the day they are due.
+        Settlement batches. Open ones (draft, ready) are worked out on every request and come first; their id is the day they are due. The rest were started - processing until the bank answers, then paid or failed. The money of a failed one joins the next.
       security: *id002
       parameters:
       - name: tenant
@@ -1265,7 +1265,7 @@ paths:
         schema: {type: string, maxLength: 100}
       - name: status
         in: query
-        schema: {type: string, enum: [draft, ready, paid, reconciled]}
+        schema: {type: string, enum: [draft, ready, processing, paid, failed, reconciled]}
       - name: from
         in: query
         schema: {type: string, format: date}
@@ -1288,7 +1288,7 @@ paths:
     post:
       operationId: paySettlement
       description: >-
-        Pretends that the ready batch was paid to the default bank account. Owner or sandbox_operator with a recent second step. amount_minor is what the person saw. Errors - nothing_to_settle, no_bank_account, settlement_changed.
+        Starts to pay the ready batch to the default bank account, with a simulated bank. It comes back as processing and its money is held; ask for it again, or wait for the webhook settlement.paid. amount_minor 10101 is refused, 10202 succeeds late, 10303 fails late and 10404 is never answered. Owner or sandbox_operator with a recent second step. amount_minor is what the person saw. Errors - nothing_to_settle, no_bank_account, settlement_changed.
       security: *id002
       parameters:
       - name: tenant
@@ -1376,7 +1376,7 @@ paths:
     post:
       operationId: matchSettlement
       description: >-
-        Pretends that the payout was found on the bank statement. Owner or sandbox_operator.
+        Pretends that the payout was found on the bank statement. Owner or sandbox_operator. Error - conflict, while it is not paid.
       security: *id002
       parameters:
       - name: tenant
@@ -4902,9 +4902,9 @@ components:
       type: object
       description: amount = gross - fees - refunds - transfers - disputes + adjustments + earlier
       properties:
-        id: {type: string, description: UUID of a paid batch, or the due day of an open one}
+        id: {type: string, description: UUID of a batch that was started, or the due day of an open one}
         reference: {type: string}
-        state: {type: string, enum: [draft, ready, paid, reconciled]}
+        state: {type: string, enum: [draft, ready, processing, paid, failed, reconciled]}
         due: {type: string, format: date}
         gross_minor: {type: string}
         fees_minor: {type: string}
@@ -4919,6 +4919,8 @@ components:
         last4: {type: string}
         paid_at: {type: [string, 'null'], format: date-time}
         matched_at: {type: [string, 'null'], format: date-time}
+        started_at: {type: [string, 'null'], format: date-time}
+        failure_reason: {type: string, description: Why it was not paid}
     Dispute:
       type: object
       properties:

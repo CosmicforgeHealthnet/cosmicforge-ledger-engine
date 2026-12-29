@@ -17,7 +17,7 @@ type Balance struct {
 	PayableMinor string `json:"simulated_payable_minor"` // all confirmed payments, after fees and shares, less what was settled
 	Available    string `json:"available_minor"`
 	Pending      string `json:"pending_minor"` // confirmed, but usable from the next working day
-	Held         string `json:"held_minor"`    // refunds and transfers that wait for approval or did not finish yet, and open disputes
+	Held         string `json:"held_minor"`    // refunds and transfers that wait for approval or did not finish yet, open disputes, and settlements on their way
 	// The next day on which pending money becomes available, and how much. Empty when nothing is pending.
 	NextDay          string    `json:"next_day"`
 	NextAmount       string    `json:"next_amount_minor"`
@@ -44,13 +44,13 @@ const (
 	returned = `(select coalesce(sum(r.amount_minor),0) from cufs.intents r where r.tenant_id=j.tenant_id and r.mode=j.mode and r.payment_id=j.intent_id and r.state in ` + taken + `)`
 )
 
-// held money belongs to the merchant but waits for refunds, transfers and disputes.
+// held money belongs to the merchant but waits for refunds, transfers, disputes and settlements.
 type funds struct {
-	total, refunds, transfers, disputes int64
-	waiting                             int // transfers that wait for approval
+	total, refunds, transfers, disputes, settlements int64
+	waiting                                          int // transfers that wait for approval
 }
 
-func (m funds) held() int64 { return m.refunds + m.transfers + m.disputes }
+func (m funds) held() int64 { return m.refunds + m.transfers + m.disputes + m.settlements }
 
 func money(ctx context.Context, tx pgx.Tx, tenant string) (m funds, e error) {
 	if e = tx.QueryRow(ctx, "select coalesce((select cufs.credit_of(tenant_id,mode,id) from cufs.ledger_accounts where tenant_id=$1 and mode='sandbox' and code='SIM_MERCHANT_PAYABLE'),0)", tenant).Scan(&m.total); e != nil {
@@ -58,8 +58,9 @@ func money(ctx context.Context, tx pgx.Tx, tenant string) (m funds, e error) {
 	}
 	e = tx.QueryRow(ctx, `select coalesce(sum(amount_minor) filter (where kind='refund'),0)::bigint,coalesce(sum(amount_minor) filter (where kind='transfer' and not from_shares),0)::bigint,
    count(*) filter (where kind='transfer' and state='approval_pending'),
-   (select coalesce(sum(amount_minor),0)::bigint from cufs.disputes where tenant_id=$1 and mode='sandbox' and `+openDispute+`) from cufs.intents
-   where tenant_id=$1 and mode='sandbox' and kind in ('refund','transfer') and state in `+held, tenant).Scan(&m.refunds, &m.transfers, &m.waiting, &m.disputes)
+   (select coalesce(sum(amount_minor),0)::bigint from cufs.disputes where tenant_id=$1 and mode='sandbox' and `+openDispute+`),
+   (select coalesce(sum(amount_minor),0)::bigint from cufs.settlements where tenant_id=$1 and mode='sandbox' and state='processing') from cufs.intents
+   where tenant_id=$1 and mode='sandbox' and kind in ('refund','transfer') and state in `+held, tenant).Scan(&m.refunds, &m.transfers, &m.waiting, &m.disputes, &m.settlements)
 	return m, e
 }
 
