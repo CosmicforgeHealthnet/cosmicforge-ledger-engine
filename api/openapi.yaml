@@ -3691,6 +3691,179 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/limits:
+    get:
+      operationId: getLimits
+      description: >-
+        The limits on money that leaves the shop, the most that CosmicForge allows, and what was asked for so far today and this month (Lagos). All of them count, so the lowest wins. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Limits'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/limits/requests:
+    get:
+      operationId: listLimitRequests
+      description: >-
+        Requests to change limits, the newest first. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: decision
+        in: query
+        schema: {type: string, enum: [approval_pending, approved, rejected]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LimitRequest'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: requestLimit
+      description: >-
+        Asks for new limits for refunds or transfers (a payout is a transfer), which replace the ones before once an owner or checker approves. Leave out what should have no limit. Owner or maker with a recent second step, never a secret key. Errors - invalid_limit (422), and conflict when a request for the same limits waits already (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewLimit'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LimitRequest'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/limits/requests/{id}/approve:
+    post:
+      operationId: approveLimit
+      description: >-
+        New limits count at once, also for approved requests that were not sent yet. Owner or checker with a recent second step; only an owner may decide on their own request. Errors - conflict (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LimitRequest'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/limits/requests/{id}/reject:
+    post:
+      operationId: rejectLimit
+      description: >-
+        Turns new limits down; the ones before stay. Owner or checker with a recent second step; only an owner may decide on their own request. Errors - conflict (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LimitRequest'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/ledger/accounts:
     get:
       operationId: listLedgerAccounts
@@ -4119,6 +4292,69 @@ components:
               debits_minor: {type: string}
               credits_minor: {type: string}
               closing_minor: {type: string}
+    NewLimit:
+      type: object
+      required: [applies_to, kind, reason]
+      properties:
+        applies_to: {type: string, enum: [shop, owner, maker, api_key], description: 'The whole shop together, or each person or key with that role on their own'}
+        kind: {type: string, enum: [refund, transfer]}
+        per_payment_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
+        per_day_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
+        per_month_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
+        reason: {type: string, minLength: 1, maxLength: 200}
+    LimitRequest:
+      type: object
+      required: [id, applies_to, kind, per_payment_minor, per_day_minor, per_month_minor, reason, state, created_by, created_at, decision_reason, decided_at]
+      properties:
+        id: {type: string, format: uuid}
+        applies_to: {type: string, enum: [shop, owner, maker, api_key], description: 'The whole shop together, or each person or key with that role on their own'}
+        kind: {type: string, enum: [refund, transfer]}
+        per_payment_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
+        per_day_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
+        per_month_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
+        reason: {type: string}
+        state: {type: string, enum: [approval_pending, approved, rejected]}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        decision_reason: {type: [string, 'null']}
+        decided_at: {type: [string, 'null'], format: date-time}
+    Limits:
+      type: object
+      required: [maximum, items, used]
+      properties:
+        maximum:
+          type: array
+          description: The most that CosmicForge allows; a shop cannot change it
+          items:
+            type: object
+            required: [kind, per_payment_minor, per_day_minor, per_month_minor]
+            properties:
+              kind: {type: string, enum: [refund, transfer]}
+              per_payment_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
+              per_day_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
+              per_month_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
+        items:
+          type: array
+          items:
+            type: object
+            required: [applies_to, kind, per_payment_minor, per_day_minor, per_month_minor, since]
+            properties:
+              applies_to: {type: string, enum: [shop, owner, maker, api_key], description: 'The whole shop together, or each person or key with that role on their own'}
+              kind: {type: string, enum: [refund, transfer]}
+              per_payment_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
+              per_day_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
+              per_month_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
+              since: {type: string, format: date-time}
+        used:
+          type: array
+          description: What the whole shop asked for; rejected and failed requests do not count
+          items:
+            type: object
+            required: [kind, today_minor, month_minor]
+            properties:
+              kind: {type: string, enum: [refund, transfer]}
+              today_minor: {type: string}
+              month_minor: {type: string}
     NewPlan:
       type: object
       required: [reason, steps]

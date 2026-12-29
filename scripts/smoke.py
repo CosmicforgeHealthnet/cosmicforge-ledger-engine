@@ -96,7 +96,14 @@ for i in range(60):
     time.sleep(1)
 assert plan["state"]=="succeeded", plan
 assert int(req("GET",p+"/balances","owner")["simulated_payable_minor"])==before-500
+# A limit counts once somebody else approved it. The last one takes it away again.
+def limit(amount):
+    ask=req("POST",p+"/limits/requests","maker",{"applies_to":"maker","kind":"refund","per_payment_minor":amount,"reason":"smoke test"},uuid.uuid4().hex,status=201)
+    assert req("POST",p+"/limits/requests/"+ask["id"]+"/approve","checker",{"reason":"ok"})["state"]=="approved"
+limit(50)
+req("POST",p+"/plans","maker",{"reason":"smoke test","steps":[{"type":"refund","payment_id":id,"amount_minor":51}]},uuid.uuid4().hex,status=409)
+limit(None)
 books=req("GET",p+"/ledger/accounts","owner")["items"]
 assert sum(int(x["debits_minor"])-int(x["credits_minor"]) for x in books)==0, "the books do not balance"
 assert req("GET","/v1/capabilities")["live_enabled"] is False
-print("PASS: authentication, cross-tenant isolation, idempotency and concurrent requests, balanced sandbox posting, approvals, refund execution, split and reversal, plan, live guard, registry")
+print("PASS: authentication, cross-tenant isolation, idempotency and concurrent requests, balanced sandbox posting, approvals, refund execution, split and reversal, plan, limits, live guard, registry")
