@@ -40,6 +40,8 @@ type CreateIntent struct {
 	Reason string `json:"reason,omitempty"`
 	// RecipientID makes a transfer a payout to one of the shop's recipients. Omitted when empty, as PaymentID.
 	RecipientID string `json:"recipient_id,omitempty"`
+	// FromShares pays a recipient what they got from split payments, instead of the shop's own money.
+	FromShares bool `json:"from_shares,omitempty"`
 }
 
 func (i CreateIntent) Validate() error {
@@ -73,6 +75,9 @@ func (i CreateIntent) Validate() error {
 	}
 	if i.RecipientID != "" && (i.Kind != "transfer" || !ValidID(i.RecipientID)) {
 		return errors.New("recipient_id is only valid for a transfer")
+	}
+	if i.FromShares && i.RecipientID == "" {
+		return errors.New("from_shares is only valid for a payout to a recipient")
 	}
 	if i.Reason != "" && (i.Kind == "payment" || !validReason(i.Reason)) {
 		return errors.New("invalid reason")
@@ -141,6 +146,8 @@ type Intent struct {
 	// Refunds of a payment that were given back, and those still under way. Together they can never exceed it.
 	RefundedMinor      int64 `json:"refunded_minor,omitempty"`
 	RefundPendingMinor int64 `json:"refund_pending_minor,omitempty"`
+	// SharedMinor is what splits of a payment gave to others or set aside.
+	SharedMinor int64 `json:"shared_minor,omitempty"`
 	// FeeMinor is what CosmicForge Pay takes, by the price list named in Tariff. No tariff: confirmed before there were fees.
 	FeeMinor int64  `json:"fee_minor,omitempty"`
 	Tariff   string `json:"tariff,omitempty"`
@@ -153,6 +160,8 @@ type Intent struct {
 	DisputedMinor int64  `json:"disputed_minor,omitempty"`
 	// Recipient is who a payout goes to. Only the last four digits of the account are known.
 	Recipient *Payee `json:"recipient,omitempty"`
+	// FromShares: the payout is paid from what its recipient got from split payments.
+	FromShares bool `json:"from_shares,omitempty"`
 	// CardID is the saved card that a payment charged.
 	CardID string `json:"card_id,omitempty"`
 }

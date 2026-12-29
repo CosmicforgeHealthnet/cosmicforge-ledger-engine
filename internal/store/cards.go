@@ -206,7 +206,7 @@ func (f Financial) ChargeSavedCard(ctx context.Context, p identity.Principal, ca
 			out, e = f.confirm(ctx, tx, p, id, "card")
 			return e
 		}
-		if out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_failed',updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2 returning "+columns, p.TenantID, id)); e != nil {
+		if out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_failed',updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2 returning "+intentColumns, p.TenantID, id)); e != nil {
 			return e
 		}
 		return f.event(ctx, tx, p, "intent.sandbox_failed", id)

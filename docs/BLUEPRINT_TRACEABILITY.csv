@@ -1,16 +1,16 @@
 Blueprint,Section,Title,Foundation allocation,Status
 CUFS Master v2.1,1,CosmicForge Payment Gateway,Versioned channel API,Partial foundation; live capability not implemented
 CUFS Master v2.1,2,Payment Intent Engine,Economic Intent sandbox,Partial foundation; live capability not implemented
-CUFS Master v2.1,3,Double-Entry Ledger,Paired synthetic journal,Partial foundation; live capability not implemented
+CUFS Master v2.1,3,Double-Entry Ledger,Synthetic ledger with many-line postings and approved reversals,Partial foundation; live capability not implemented
 CUFS Master v2.1,4,Internal CosmicForge Financial Network,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,5,External Provider Orchestration,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,6,Provider Routing Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,7,Payment Resilience Mesh,CUFS domain; extend canonical contracts,Reserved / not implemented
-CUFS Master v2.1,8,Split and Commission Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,8,Split and Commission Engine,Split of a confirmed payment in the sandbox,Partial foundation; live capability not implemented
 CUFS Master v2.1,9,Internal Pricing and Margin Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,10,Payout Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,11,Subscription and Billing Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
-CUFS Master v2.1,12,"Refund, Reversal, Chargeback and Recall Engine",CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,12,"Refund, Reversal, Chargeback and Recall Engine",Sandbox refunds; approved ledger reversals,Partial foundation; live capability not implemented
 CUFS Master v2.1,13,Reconciliation Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,14,Treasury and Liquidity Management,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,15,"Referral, Incentive and Rewards Engine",CUFS domain; extend canonical contracts,Reserved / not implemented
@@ -37,7 +37,7 @@ CUFS Master v2.1,35,Economic Intent Protocol,Economic Intent,Partial foundation;
 CUFS Master v2.1,36,Financial Identity Network,Membership and identity port,Partial foundation; live capability not implemented
 CUFS Master v2.1,37,Financial Authority and Delegated Mandates,Maker/checker role boundary,Partial foundation; live capability not implemented
 CUFS Master v2.1,38,Universal Account and Wallet Model,Scoped ledger accounts,Partial foundation; live capability not implemented
-CUFS Master v2.1,39,Universal Financial State Ledger,Paired synthetic journal,Partial foundation; live capability not implemented
+CUFS Master v2.1,39,Universal Financial State Ledger,Synthetic ledger with many-line postings,Partial foundation; live capability not implemented
 CUFS Master v2.1,40,Money and Value Abstraction Layer,Integer minor units,Partial foundation; live capability not implemented
 CUFS Master v2.1,41,Financial Events Bus and State Machine,Events and constrained transitions,Partial foundation; live capability not implemented
 CUFS Master v2.1,42,Atomic and Coordinated Economic Execution Engine,Atomic PostgreSQL sandbox transactions,Partial foundation; live capability not implemented
@@ -69,7 +69,7 @@ CUFS Master v2.1,67,Machine and IoT Finance,CUFS domain; extend canonical contra
 CUFS Master v2.1,68,Streaming Money and Usage-Based Finance,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,69,Financial Digital Twin,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,70,Financial Intelligence and Decision Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
-CUFS Master v2.1,71,Accounting Event and Subledger Infrastructure,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,71,Accounting Event and Subledger Infrastructure,Account per receiver; closed periods; CSV export,Partial foundation; live capability not implemented
 CUFS Master v2.1,72,"Tax, Statutory and Regulatory Event Infrastructure",CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,73,Government and Public Finance Infrastructure,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,74,Cross-Border African Financial Fabric,CUFS domain; extend canonical contracts,Reserved / not implemented
