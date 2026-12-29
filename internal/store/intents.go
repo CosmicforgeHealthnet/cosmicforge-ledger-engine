@@ -85,6 +85,9 @@ const (
   where (rc.tenant_id,rc.mode,rc.id)=(intents.tenant_id,intents.mode,intents.recipient_id)),coalesce(intents.card_id::text,''),` + intentEmail
 )
 
+// intentColumns is every column of an intent.
+var intentColumns = columns + ",intents.from_shares,case intents.kind when 'payment' then " + shared("intents", "id") + " else 0 end"
+
 func scan(row pgx.Row) (financial.Intent, error) {
 	var i financial.Intent
 	var at, changed time.Time
@@ -92,7 +95,7 @@ func scan(row pgx.Row) (financial.Intent, error) {
 	var payee []*string
 	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
 		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FailureReason, &i.FeeMinor, &i.Tariff, &i.Settlement,
-		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail)
+		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail, &i.FromShares, &i.SharedMinor)
 	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound
@@ -112,7 +115,7 @@ func scan(row pgx.Row) (financial.Intent, error) {
 	return i, e
 }
 func get(ctx context.Context, tx pgx.Tx, tenant, id string, lock bool) (financial.Intent, error) {
-	q := "select " + columns + " from cufs.intents where tenant_id=$1 and mode='sandbox' and id=$2"
+	q := "select " + intentColumns + " from cufs.intents where tenant_id=$1 and mode='sandbox' and id=$2"
 	if lock {
 		q += " for update"
 	}
@@ -165,7 +168,8 @@ func checkRefund(ctx context.Context, tx pgx.Tx, tenant string, in financial.Cre
 
 // canRefund checks that the shop's money covers a refund. Money that only becomes available on a later day counts too.
 // The balance may go below zero by the fees of refunded payments and no further: the shop received a payment less its
-// fee, so without this nobody could give back a whole payment. Once a payment is settled its fee was made up for.
+// fee, so without this nobody could give back a whole payment. Once a payment is settled its fee was made up for,
+// and a fee that was given back needs no making up.
 func canRefund(ctx context.Context, tx pgx.Tx, tenant, payment string, amount int64) error {
 	m, e := money(ctx, tx, tenant)
 	if e != nil {
@@ -174,7 +178,8 @@ func canRefund(ctx context.Context, tx pgx.Tx, tenant, payment string, amount in
 	var fees int64
 	if e = tx.QueryRow(ctx, `select coalesce(sum(p.fee_minor),0)::bigint from cufs.intents p where p.tenant_id=$1 and p.mode='sandbox' and p.kind='payment' and (p.id=$2 or
    (exists(select 1 from cufs.intents r where r.tenant_id=p.tenant_id and r.mode=p.mode and r.payment_id=p.id and r.state in `+taken+`)
-    and not exists(select 1 from cufs.settlement_payments s where (s.tenant_id,s.mode,s.payment_id)=(p.tenant_id,p.mode,p.id))))`, tenant, payment).Scan(&fees); e != nil {
+    and not exists(select 1 from cufs.settlement_payments s where (s.tenant_id,s.mode,s.payment_id)=(p.tenant_id,p.mode,p.id))))
+   and not exists(select 1 from cufs.journal j join cufs.postings v on (v.tenant_id,v.mode,v.reverses)=(j.tenant_id,j.mode,j.id) where (j.tenant_id,j.mode,j.intent_id)=(p.tenant_id,p.mode,p.id) and j.entry='fee')`, tenant, payment).Scan(&fees); e != nil {
 		return e
 	}
 	if amount > m.total-m.held()+fees {
@@ -236,9 +241,16 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 			if e = activeRecipient(ctx, tx, p.TenantID, in.RecipientID); e != nil {
 				return e
 			}
-			if _, available, e := balance(ctx, tx, p.TenantID, f.now()); e != nil {
+			_, available, e := balance(ctx, tx, p.TenantID, f.now())
+			if e == nil && in.FromShares {
+				var a Aside
+				a, e = receiverHas(ctx, tx, p.TenantID, in.RecipientID, f.now())
+				available = a.available()
+			}
+			if e != nil {
 				return e
-			} else if in.AmountMinor > available {
+			}
+			if in.AmountMinor > available {
 				return ErrNotEnoughFunds
 			}
 		}
@@ -247,9 +259,9 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 		if reference == "" {
 			reference = financial.SystemReference(in.Kind, id)
 		}
-		out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason,recipient_id)
-    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,''),nullif($14,'')::uuid) returning `+columns,
-			p.TenantID, id, in.Kind, in.AmountMinor, in.Currency, reference, financial.InitialState(in.Kind), Actor(p), in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason, in.RecipientID))
+		out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason,recipient_id,from_shares)
+    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,''),nullif($14,'')::uuid,$15) returning `+intentColumns,
+			p.TenantID, id, in.Kind, in.AmountMinor, in.Currency, reference, financial.InitialState(in.Kind), Actor(p), in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason, in.RecipientID, in.FromShares))
 		if isMissing(e) { // an application or customer that this merchant does not have
 			return ErrNotFound
 		}
@@ -314,7 +326,7 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 		if e != nil {
 			return e
 		}
-		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state=$3,updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2 returning "+columns, p.TenantID, id, decision))
+		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state=$3,updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2 returning "+intentColumns, p.TenantID, id, decision))
 		if e != nil {
 			return e
 		}
@@ -387,7 +399,7 @@ func (f Financial) confirm(ctx context.Context, tx pgx.Tx, p identity.Principal,
 				return out, e
 			}
 		}
-		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_confirmed',updated_at=now(),fee_minor=$3,tariff=$4,channel=nullif($5,'') where tenant_id=$1 and mode='sandbox' and id=$2 returning "+columns, p.TenantID, id, fee, prices.Version, channel))
+		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_confirmed',updated_at=now(),fee_minor=$3,tariff=$4,channel=nullif($5,'') where tenant_id=$1 and mode='sandbox' and id=$2 returning "+intentColumns, p.TenantID, id, fee, prices.Version, channel))
 		if e != nil {
 			return out, e
 		}
@@ -415,7 +427,7 @@ func (f Financial) FailSandbox(ctx context.Context, p identity.Principal, id str
 		if mine, e := isCheckoutPayment(ctx, tx, p.TenantID, id); e != nil || mine {
 			return cmp.Or(e, ErrConflict)
 		}
-		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_failed',updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2 returning "+columns, p.TenantID, id))
+		out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_failed',updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2 returning "+intentColumns, p.TenantID, id))
 		if e != nil {
 			return e
 		}

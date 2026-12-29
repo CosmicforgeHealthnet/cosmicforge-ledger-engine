@@ -3407,6 +3407,442 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/recipients/{id}/balance:
+    get:
+      operationId: getReceiverBalance
+      description: >-
+        What a recipient got from split payments and was not paid out yet. Total is available + pending + held. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiverBalance'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/intents/{id}/splits:
+    get:
+      operationId: listSplits
+      description: >-
+        How a payment was shared out, the oldest split first. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Split'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: splitPayment
+      description: >-
+        Gives parts of a confirmed payment to recipients, tax or the reserve; the rest stays with the shop. Owner or maker with a recent second step, or a secret key. It only records what is owed: pay a recipient with createPayout and from_shares, which a person approves. A share can be used from the same day as its payment. All shares, the fee, refunds and a dispute cannot exceed the payment. To undo a split, ask for a reversal of its id. Errors - invalid_shares, recipient_not_found (404), recipient_disabled, payment_not_splittable, shares_exceed_payment, not_enough_available (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shares]
+              properties:
+                shares:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items:
+                    $ref: '#/components/schemas/Share'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Split'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/ledger/accounts:
+    get:
+      operationId: listLedgerAccounts
+      description: >-
+        Every account of the shop with all that was posted to it. All debits together are all credits together. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LedgerAccount'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/ledger/entries:
+    get:
+      operationId: listLedgerEntries
+      description: >-
+        The ledger, the newest entry first, each with all its lines. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: from
+        in: query
+        schema: {type: string, format: date}
+      - name: to
+        in: query
+        schema: {type: string, format: date}
+      - name: entry
+        in: query
+        schema: {type: string, enum: [payment, fee, refund, transfer, settlement, dispute, split, move, reversal]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LedgerEntry'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/ledger/export:
+    get:
+      operationId: exportLedger
+      description: >-
+        The lines of at most a year as a CSV file, the oldest first; at most 50,000 lines. Any role, or a secret key. Errors - invalid_filter, too_many_entries (422).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: from
+        in: query
+        required: true
+        schema: {type: string, format: date}
+      - name: to
+        in: query
+        required: true
+        schema: {type: string, format: date}
+      responses:
+        '200':
+          description: Success
+          content:
+            text/csv:
+              schema: {type: string}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/ledger/periods:
+    get:
+      operationId: listLedgerPeriods
+      description: >-
+        Closed periods with the balances of every account, the latest first. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LedgerPeriod'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: closeLedgerPeriod
+      description: >-
+        Closes every open day up to the given one, which must be over. Nothing can be posted on a closed day, and closing cannot be undone. Owner or checker with a recent second step. Errors - invalid_day, cannot_close (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              properties:
+                to: {type: string, format: date}
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerPeriod'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/ledger/requests:
+    get:
+      operationId: listLedgerRequests
+      description: >-
+        Corrections and moves of money between accounts, the newest first. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: decision
+        in: query
+        schema: {type: string, enum: [approval_pending, approved, rejected]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LedgerRequest'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: requestLedgerChange
+      description: >-
+        Asks for a correction or a move. It changes nothing until an owner or checker approves it. kind reversal mirrors the whole entry in entry_id, once; a payment goes back with a refund instead. Reversing a split or move, and set_aside_* and release_*, need an owner or maker. Everything that the provider, bank or tax office does (other reversals, pay_tax, provider_fee, money_*) needs an owner or sandbox operator. Never a secret key. Needs a recent second step. Errors - invalid_ledger_request, use_a_refund, not_reversible, already_reversed, not_enough_available (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewLedgerRequest'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerRequest'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/ledger/requests/{id}/approve:
+    post:
+      operationId: approveLedgerChange
+      description: >-
+        Approves a request and posts it at the same moment. Owner or checker with a recent second step; only an owner may decide on their own request. Errors - conflict, not_enough_available (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerRequest'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/ledger/requests/{id}/reject:
+    post:
+      operationId: rejectLedgerChange
+      description: >-
+        Turns a request down; nothing is posted. Owner or checker with a recent second step; only an owner may decide on their own request. Errors - conflict, not_enough_available (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerRequest'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   securitySchemes:
     sessionCookie:
@@ -3422,6 +3858,113 @@ components:
         checks sandbox bank accounts, adds or disables recipients and asks for payouts to them, which a person approves; no other transfers, team, settlement accounts or keys. Refused from addresses outside its list (address_not_allowed).
         A publishable key (pk_test_…) is refused here (publishable_key). On a developer's computer, also a short-lived seeded token.
   schemas:
+    Share:
+      type: object
+      required: [to, amount_minor]
+      properties:
+        to: {type: string, enum: [recipient, tax, reserve]}
+        recipient_id: {type: string, format: uuid, description: Only for a recipient}
+        recipient_reference: {type: string, description: Only in answers}
+        account_name: {type: string, description: Only in answers}
+        amount_minor: {type: integer, format: int64, minimum: 1, maximum: 100000000000}
+    Split:
+      type: object
+      properties:
+        id: {type: string, format: uuid, description: Also the number of the ledger entry}
+        payment_id: {type: string, format: uuid}
+        amount_minor: {type: integer, format: int64}
+        shares:
+          type: array
+          items:
+            $ref: '#/components/schemas/Share'
+        reversed: {type: boolean, description: The shares went back to the shop}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+    ReceiverBalance:
+      type: object
+      properties:
+        recipient_id: {type: string, format: uuid}
+        currency: {type: string}
+        total_minor: {type: string}
+        available_minor: {type: string}
+        pending_minor: {type: string, description: From payments that are not available yet}
+        held_minor: {type: string, description: Payouts that wait for approval or did not finish yet}
+    LedgerAccount:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string, enum: [SIM_CLEARING, SIM_MERCHANT_PAYABLE, SIM_FEE_INCOME, SIM_RECEIVER_PAYABLE, SIM_TAX_PAYABLE, SIM_RESERVE, SIM_PROVIDER_FEES, SIM_UNEXPLAINED]}
+        name: {type: string}
+        recipient_id: {type: [string, 'null'], format: uuid}
+        account_name: {type: [string, 'null']}
+        normal_side: {type: string, enum: [debit, credit]}
+        debits_minor: {type: string}
+        credits_minor: {type: string}
+        balance_minor: {type: string, description: On the normal side}
+    LedgerEntry:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string}
+        created_at: {type: string, format: date-time}
+        source_id: {type: [string, 'null'], format: uuid, description: 'The payment, refund, transfer, settlement, dispute or ledger request behind it'}
+        reverses: {type: [string, 'null'], format: uuid}
+        reversed_by: {type: [string, 'null'], format: uuid}
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              account_id: {type: string, format: uuid}
+              code: {type: string}
+              recipient_id: {type: string, format: uuid}
+              side: {type: string, enum: [debit, credit]}
+              amount_minor: {type: integer, format: int64}
+    LedgerPeriod:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        entries: {type: integer}
+        closed_by: {type: string}
+        closed_at: {type: string, format: date-time}
+        balances:
+          type: array
+          description: Debits less credits of every account
+          items:
+            type: object
+            properties:
+              account_id: {type: string, format: uuid}
+              code: {type: string}
+              recipient_id: {type: string, format: uuid}
+              opening_minor: {type: string}
+              debits_minor: {type: string}
+              credits_minor: {type: string}
+              closing_minor: {type: string}
+    NewLedgerRequest:
+      type: object
+      required: [kind, reason]
+      properties:
+        kind: {type: string, enum: [reversal, set_aside_tax, release_tax, pay_tax, set_aside_reserve, release_reserve, provider_fee, money_found, money_matched, money_returned]}
+        entry_id: {type: string, format: uuid, description: The entry that a reversal corrects}
+        amount_minor: {type: integer, format: int64, minimum: 1, maximum: 100000000000, description: Not for a reversal}
+        reason: {type: string, minLength: 1, maxLength: 200}
+    LedgerRequest:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string}
+        entry_id: {type: [string, 'null'], format: uuid}
+        amount_minor: {type: integer, format: int64}
+        currency: {type: string}
+        reason: {type: string}
+        state: {type: string, enum: [approval_pending, approved, rejected]}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        decision_reason: {type: [string, 'null']}
+        decided_at: {type: [string, 'null'], format: date-time}
+        posting_id: {type: [string, 'null'], format: uuid, description: The ledger entry that carried it out}
     Problem:
       type: object
       required:
@@ -3494,6 +4037,7 @@ components:
         recipient_id: {type: string, format: uuid}
         reference: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,64}$', description: Your own, such as a withdrawal number. Empty means the system makes one.}
         reason: {type: string, minLength: 1, maxLength: 200, description: Shown to the person who approves. No personal data.}
+        from_shares: {type: boolean, default: false, description: 'Pay what the recipient got from split payments, instead of the shop''s own money'}
     Payout:
       type: object
       properties:
@@ -3506,6 +4050,7 @@ components:
         reason: {type: string}
         decision_reason: {type: string}
         failure_reason: {type: string, description: Why the bank did not carry it out. Only with failed.}
+        from_shares: {type: boolean, description: Paid from what its recipient got from split payments. Left out when false.}
         created_by: {type: string}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -3881,7 +4426,7 @@ components:
             $ref: '#/components/schemas/BankRequest'
     Settlement:
       type: object
-      description: amount = gross - fees - refunds - transfers - disputes + earlier
+      description: amount = gross - fees - refunds - transfers - disputes + adjustments + earlier
       properties:
         id: {type: string, description: UUID of a paid batch, or the due day of an open one}
         reference: {type: string}
@@ -3892,6 +4437,7 @@ components:
         refunds_minor: {type: string, description: Held for open refunds}
         transfers_minor: {type: string, description: Held for open transfers}
         disputes_minor: {type: string, description: Held for open disputes}
+        adjustments_minor: {type: string, description: 'Shares given to others, money set aside and corrections. Below zero when they took money away'}
         earlier_minor: {type: string, description: Left from before. Below zero after a lost dispute or a shortfall}
         amount_minor: {type: string}
         payments: {type: integer}

@@ -86,7 +86,7 @@ func (f Financial) List(ctx context.Context, p identity.Principal, filter Intent
 			return e
 		}
 		n := len(args)
-		rows, e := tx.Query(ctx, fmt.Sprintf("select %s from cufs.intents where %s order by intents.created_at desc,intents.id desc limit $%d offset $%d", columns, where, n+1, n+2),
+		rows, e := tx.Query(ctx, fmt.Sprintf("select %s from cufs.intents where %s order by intents.created_at desc,intents.id desc limit $%d offset $%d", intentColumns, where, n+1, n+2),
 			append(args, filter.Limit, filter.Offset)...)
 		if e != nil {
 			return e

@@ -9,7 +9,7 @@ This is initial backend scaffolding plus a functional-intent **sandbox reference
 ### What's built in source
 - Go API, worker, migration, merchant administration and local-only seed commands.
 - Own accounts with password sign-in and sessions, tenant-scoped membership authorisation, local temporary credentials, restricted PostgreSQL roles and row-level policies.
-- Canonical economic intent create/read/list, idempotency, approval workflow, synthetic payment confirmation, immutable balanced paired journal, synthetic balance and truth projection.
+- Canonical economic intent create/read/list, idempotency, approval workflow, synthetic payment confirmation, immutable balanced ledger with split payments, approved corrections, closed periods and CSV export, synthetic balance and truth projection.
 - Application and fictional customer-reference registers.
 - PostgreSQL transactional outbox + River worker receipt, Redis distributed per-actor limiter.
 - PostgreSQL migrations with checksums and serialization, runtime DB role guard, bounded HTTP server, structured logs and Prometheus-format metrics.

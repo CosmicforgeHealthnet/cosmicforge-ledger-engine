@@ -79,5 +79,14 @@ paid=req("GET",p+"/intents/"+id,"owner")
 assert paid["refunded_minor"]==100 and paid.get("refund_pending_minor",0)==0
 after=req("GET",p+"/balances","owner")
 assert int(after["simulated_payable_minor"])==balance-100, "the refund did not leave the balance once"
+# A share leaves the shop's money but stays in the books; taking it back needs another person.
+shared=req("POST",p+"/intents/"+id+"/splits","maker",{"shares":[{"to":"tax","amount_minor":1000}]},uuid.uuid4().hex,status=201)
+assert int(req("GET",p+"/balances","owner")["simulated_payable_minor"])==balance-1100
+undo=req("POST",p+"/ledger/requests","maker",{"kind":"reversal","entry_id":shared["id"],"reason":"smoke test"},uuid.uuid4().hex,status=201)
+req("POST",p+"/ledger/requests/"+undo["id"]+"/approve","maker",{"reason":"test"},status=403)
+assert req("POST",p+"/ledger/requests/"+undo["id"]+"/approve","checker",{"reason":"ok"})["state"]=="approved"
+assert int(req("GET",p+"/balances","owner")["simulated_payable_minor"])==balance-100
+books=req("GET",p+"/ledger/accounts","owner")["items"]
+assert sum(int(x["debits_minor"])-int(x["credits_minor"]) for x in books)==0, "the books do not balance"
 assert req("GET","/v1/capabilities")["live_enabled"] is False
-print("PASS: authentication, cross-tenant isolation, idempotency and concurrent requests, balanced sandbox posting, approvals, refund execution, live guard, registry")
+print("PASS: authentication, cross-tenant isolation, idempotency and concurrent requests, balanced sandbox posting, approvals, refund execution, split and reversal, live guard, registry")

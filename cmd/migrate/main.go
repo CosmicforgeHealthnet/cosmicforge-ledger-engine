@@ -117,7 +117,7 @@ func run() error {
  cufs.team_members(text,uuid),cufs.team_invitations(text,uuid),cufs.invite_member(text,uuid,text,text),cufs.cancel_invitation(text,uuid,uuid),
  cufs.change_member(text,uuid,uuid,text),cufs.open_invitation(text),cufs.accept_invitation(text,text),
  cufs.name_session(text,text),cufs.my_sessions(text),cufs.close_other_sessions(text),cufs.api_key_principal(text,uuid),
- cufs.add_checkout_link(text,uuid,uuid),cufs.checkout_link(text) TO cufs_api;
+ cufs.add_checkout_link(text,uuid,uuid),cufs.checkout_link(text),cufs.close_period(date,text) TO cufs_api;
  GRANT EXECUTE ON FUNCTION cufs.notify_event(uuid,uuid),cufs.account_notice(uuid),cufs.email_password_code(uuid,text),cufs.notify_account(uuid),
  cufs.notification_mail(uuid),cufs.finish_mail(uuid,boolean),cufs.clean_up(),
  cufs.sign_up_notice(uuid),cufs.email_sign_up_code(uuid,text),cufs.challenge_mail(uuid),
@@ -150,6 +150,9 @@ func run() error {
  GRANT SELECT,INSERT ON cufs.saved_cards TO cufs_api;
  GRANT UPDATE(state,removed_by,removed_at) ON cufs.saved_cards TO cufs_api;
  GRANT UPDATE(save_requested,card_exp_month,card_exp_year,saved_card_id) ON cufs.checkout_sessions TO cufs_api;
+ GRANT SELECT,INSERT ON cufs.ledger_requests,cufs.postings,cufs.posting_lines TO cufs_api;
+ GRANT UPDATE(state,checker,by_owner,decision_reason,decided_at) ON cufs.ledger_requests TO cufs_api;
+ GRANT SELECT ON cufs.ledger_lines,cufs.ledger_periods,cufs.ledger_period_balances TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

@@ -14,7 +14,7 @@ import (
 type Balance struct {
 	Currency     string `json:"currency"`
 	Mode         string `json:"mode"`
-	PayableMinor string `json:"simulated_payable_minor"` // all confirmed payments, after fees, less what was settled
+	PayableMinor string `json:"simulated_payable_minor"` // all confirmed payments, after fees and shares, less what was settled
 	Available    string `json:"available_minor"`
 	Pending      string `json:"pending_minor"` // confirmed, but usable from the next working day
 	Held         string `json:"held_minor"`    // refunds and transfers that wait for approval or did not finish yet, and open disputes
@@ -35,7 +35,7 @@ func AvailableOn(day time.Time) time.Time {
 	return day
 }
 
-// payable is the ledger of what the merchant has: a payment adds to it; its fee, a settlement, a lost dispute, and a refund or transfer that succeeded take away.
+// payable are the two-line entries of what the merchant has. Together with splits, moves and reversals they are the whole account: see money.
 const (
 	net     = "case when a.id=j.credit_account then j.amount_minor else -j.amount_minor end"
 	payable = `from cufs.journal j join cufs.ledger_accounts a on a.tenant_id=j.tenant_id and a.mode=j.mode and a.id in (j.credit_account,j.debit_account)
@@ -53,10 +53,10 @@ type funds struct {
 func (m funds) held() int64 { return m.refunds + m.transfers + m.disputes }
 
 func money(ctx context.Context, tx pgx.Tx, tenant string) (m funds, e error) {
-	if e = tx.QueryRow(ctx, "select coalesce(sum("+net+"),0)::bigint "+payable, tenant).Scan(&m.total); e != nil {
+	if e = tx.QueryRow(ctx, "select coalesce((select cufs.credit_of(tenant_id,mode,id) from cufs.ledger_accounts where tenant_id=$1 and mode='sandbox' and code='SIM_MERCHANT_PAYABLE'),0)", tenant).Scan(&m.total); e != nil {
 		return m, e
 	}
-	e = tx.QueryRow(ctx, `select coalesce(sum(amount_minor) filter (where kind='refund'),0)::bigint,coalesce(sum(amount_minor) filter (where kind='transfer'),0)::bigint,
+	e = tx.QueryRow(ctx, `select coalesce(sum(amount_minor) filter (where kind='refund'),0)::bigint,coalesce(sum(amount_minor) filter (where kind='transfer' and not from_shares),0)::bigint,
    count(*) filter (where kind='transfer' and state='approval_pending'),
    (select coalesce(sum(amount_minor),0)::bigint from cufs.disputes where tenant_id=$1 and mode='sandbox' and `+openDispute+`) from cufs.intents
    where tenant_id=$1 and mode='sandbox' and kind in ('refund','transfer') and state in `+held, tenant).Scan(&m.refunds, &m.transfers, &m.waiting, &m.disputes)
@@ -88,8 +88,8 @@ func balance(ctx context.Context, tx pgx.Tx, tenant string, at time.Time) (b Bal
 		return b, 0, e
 	}
 	// The longest wait is from Friday to Monday.
-	// A refund takes the money of its own payment first, so that much is not on its way any more.
-	rows, e := tx.Query(ctx, "select "+confirmedOn+",(sum("+net+")-coalesce(sum("+returned+") filter (where j.entry='payment'),0))::bigint "+payable+" and j.entry in ('payment','fee') and j.created_at>$2::timestamptz-interval '5 days' group by 1 order by 1", tenant, at)
+	// A refund or a share takes the money of its own payment first, so that much is not on its way any more.
+	rows, e := tx.Query(ctx, "select "+confirmedOn+",(sum("+net+")-coalesce(sum("+returned+") filter (where j.entry='payment'),0)-coalesce(sum("+shared("j", "intent_id")+") filter (where j.entry='payment'),0))::bigint "+payable+" and j.entry in ('payment','fee') and j.created_at>$2::timestamptz-interval '5 days' group by 1 order by 1", tenant, at)
 	if e != nil {
 		return b, 0, e
 	}
