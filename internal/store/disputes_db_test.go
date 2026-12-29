@@ -126,7 +126,7 @@ func TestSettlementsKeepDisputedMoney(t *testing.T) {
 	if len(list) != 1 || list[0].Gross != "1400" || list[0].Disputes != "400" || list[0].Amount != "1000" {
 		t.Fatalf("%+v", list)
 	}
-	paid, e := x.f.PaySettlement(ctx, owner, "1000")
+	paid, e := x.pays(owner, "1000")
 	if e != nil || paid.Disputes != "400" {
 		t.Fatalf("%+v %v", paid, e)
 	}
@@ -137,7 +137,7 @@ func TestSettlementsKeepDisputedMoney(t *testing.T) {
 
 	// Disputed after it was paid out: the next settlement makes up for it.
 	old := x.fund(700)
-	if _, e = x.f.PaySettlement(ctx, owner, "700"); e != nil {
+	if _, e = x.pays(owner, "700"); e != nil {
 		t.Fatal(e)
 	}
 	if d, e = x.dispute(old, 700); e != nil {
@@ -149,7 +149,7 @@ func TestSettlementsKeepDisputedMoney(t *testing.T) {
 	}
 	x.wantMoney("-700", "-700", "0")
 	x.fund(900)
-	if paid, e = x.f.PaySettlement(ctx, owner, "200"); e != nil || paid.Earlier != "-700" || paid.Gross != "900" {
+	if paid, e = x.pays(owner, "200"); e != nil || paid.Earlier != "-700" || paid.Gross != "900" {
 		t.Fatalf("%+v %v", paid, e)
 	}
 	x.wantMoney("0", "0", "0")

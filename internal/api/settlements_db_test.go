@@ -41,6 +41,14 @@ func TestSettlements(t *testing.T) {
 			continue
 		}
 		id := paid.Body["id"].(string)
+		if paid.Body["state"] != "processing" || paid.Body["paid_at"] != nil {
+			t.Fatal(paid.Body)
+		}
+		c.want(c.do(role, "POST", "/settlements/"+id+"/simulate-match", "{}"), 409, "conflict") // not paid yet
+		if r := c.do("auditor", "GET", "/settlements?status=processing", ""); r.Body["total"] != 1.0 {
+			t.Fatal(r)
+		}
+		testdb.Settle(t, c.ID, id)
 		for _, other := range testdb.Roles {
 			c.want(c.do(other, "GET", "/settlements/"+id, ""), 200, "")
 			c.want(c.do(other, "GET", "/settlements/"+id+"/payments", ""), 200, "")

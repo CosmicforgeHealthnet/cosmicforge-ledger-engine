@@ -126,7 +126,8 @@ func run() error {
  cufs.queue_webhooks(uuid,uuid),cufs.webhook_to_send(uuid,uuid),cufs.webhook_attempted(uuid,uuid,integer,text,integer,text,timestamptz),
  cufs.begin_execution(uuid,uuid,interval),cufs.delay_execution(uuid,uuid,interval),cufs.finish_execution(uuid,uuid,text,text,text,text),cufs.stalled_executions(interval,integer),
  cufs.advance_plan(uuid,uuid),cufs.begin_undo(uuid,uuid,integer,interval),cufs.delay_undo(uuid,uuid,integer,interval),cufs.finish_undo(uuid,uuid,integer,text,text,text,text),
- cufs.stalled_plans(interval,integer),cufs.notify_plan(uuid,uuid),cufs.recheck_execution(uuid,uuid),cufs.check_risk(uuid,uuid) TO cufs_worker;
+ cufs.stalled_plans(interval,integer),cufs.notify_plan(uuid,uuid),cufs.recheck_execution(uuid,uuid),cufs.check_risk(uuid,uuid),
+ cufs.begin_settlement(uuid,uuid,interval),cufs.delay_settlement(uuid,uuid,interval),cufs.finish_settlement(uuid,uuid,text,text,text,text),cufs.stalled_settlements(interval,integer) TO cufs_worker;
  GRANT SELECT,INSERT ON cufs.intents,cufs.idempotency,cufs.approvals,cufs.ledger_accounts,cufs.journal,cufs.audit_events,cufs.outbox,cufs.applications,cufs.customers TO cufs_api;
  GRANT UPDATE(state,updated_at,fee_minor,tariff,channel) ON cufs.intents TO cufs_api;
  GRANT SELECT ON cufs.tariffs,cufs.executions TO cufs_api;
@@ -160,7 +161,7 @@ func run() error {
  GRANT SELECT,INSERT ON cufs.plans,cufs.plan_steps TO cufs_api;
  GRANT UPDATE(state,updated_at,checker,by_owner,decision_reason,decided_at) ON cufs.plans TO cufs_api;
  GRANT UPDATE(state,posting_id,intent_id) ON cufs.plan_steps TO cufs_api;
- GRANT SELECT ON cufs.ledger_lines,cufs.ledger_periods,cufs.ledger_period_balances TO cufs_api;
+ GRANT SELECT ON cufs.settled_payments,cufs.ledger_lines,cufs.ledger_periods,cufs.ledger_period_balances TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

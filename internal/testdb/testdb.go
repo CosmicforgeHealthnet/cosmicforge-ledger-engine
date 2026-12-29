@@ -157,6 +157,23 @@ func Execute(t testing.TB, tenant, intent string) {
 	}
 }
 
+// Settle sends a settlement that was started as the worker does, with the simulated bank.
+func Settle(t testing.TB, tenant, id string) {
+	t.Helper()
+	ctx, x := context.Background(), Executions(t)
+	taken, e := x.BeginSettlement(ctx, tenant, id, time.Minute)
+	if e != nil {
+		t.Fatal(e)
+	}
+	answer, e := provider.Simulator{}.Execute(ctx, taken.Request)
+	if e == nil {
+		e = x.FinishSettlement(ctx, tenant, id, answer)
+	}
+	if e != nil {
+		t.Fatal(e)
+	}
+}
+
 func Hash(token string) string {
 	h := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(h[:])

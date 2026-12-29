@@ -22,10 +22,11 @@ var (
 // Settlement is a batch of payments that is paid out together. The amount is gross - fees - refunds - transfers - disputes +
 // adjustments + earlier.
 // Draft and ready batches are worked out on every request: their ID is the day they are due, and their figures can change.
+// Starting a ready one stores it: it is processing until the bank answers, then paid or failed. The payments of a failed one join the next.
 type Settlement struct {
 	ID        string `json:"id"`
 	Reference string `json:"reference"`
-	State     string `json:"state"` // draft, ready, paid or reconciled
+	State     string `json:"state"` // draft, ready, processing, paid, failed or reconciled
 	Due       string `json:"due"`
 	Gross     string `json:"gross_minor"`
 	Fees      string `json:"fees_minor"`
@@ -41,6 +42,8 @@ type Settlement struct {
 	Last4       string     `json:"last4"`
 	PaidAt      *time.Time `json:"paid_at"`
 	MatchedAt   *time.Time `json:"matched_at"`
+	StartedAt   *time.Time `json:"started_at"`
+	Failure     string     `json:"failure_reason,omitempty"`
 }
 type SettlementFilter struct {
 	Query, State, From, To string
@@ -66,10 +69,12 @@ const (
 	confirmedOn = "(j.created_at at time zone 'Africa/Lagos')::date"
 	unsettled   = `from cufs.intents join cufs.journal j on (j.tenant_id,j.mode,j.intent_id)=(intents.tenant_id,intents.mode,intents.id) and j.entry='payment'
   where intents.tenant_id=$1 and intents.mode='sandbox' and intents.state='sandbox_confirmed'
-  and not exists(select 1 from cufs.settlement_payments s where (s.tenant_id,s.mode,s.payment_id)=(intents.tenant_id,intents.mode,intents.id))`
+  and not exists(select 1 from cufs.settled_payments s where (s.tenant_id,s.mode,s.payment_id)=(intents.tenant_id,intents.mode,intents.id))`
 	settlement = `select s.id::text,s.reference,s.state,s.due::text,s.gross_minor::text,s.fees_minor::text,s.refunds_minor::text,s.transfers_minor::text,s.disputes_minor::text,s.adjustments_minor::text,s.earlier_minor::text,s.amount_minor::text,
-  s.payments,b.bank,b.last4,s.paid_at,s.matched_at from cufs.settlements s join cufs.bank_accounts b on (b.tenant_id,b.mode,b.id)=(s.tenant_id,s.mode,s.bank_account_id)
+  s.payments,b.bank,b.last4,s.paid_at,s.matched_at,coalesce(s.started_at,s.paid_at),coalesce(s.failure,'') from cufs.settlements s join cufs.bank_accounts b on (b.tenant_id,b.mode,b.id)=(s.tenant_id,s.mode,s.bank_account_id)
   where s.tenant_id=$1 and s.mode='sandbox'`
+	// lastSettled is when the figures of the last settlement were worked out. What happened later belongs to the next one.
+	lastSettled = `coalesce((select max(coalesce(s.started_at,s.paid_at)) from cufs.settlements s where s.tenant_id=$1 and s.mode='sandbox' and s.state<>'failed'),'-infinity')`
 )
 
 // payoutLock makes everything that takes money from a shop's balance take turns.
@@ -136,8 +141,8 @@ func openBatches(ctx context.Context, tx pgx.Tx, tenant string, at time.Time) (o
 	var refunds, transfers int64
 	if e = tx.QueryRow(ctx, `select coalesce(sum(i.amount_minor) filter (where i.kind='refund'),0)::bigint,coalesce(sum(i.amount_minor) filter (where i.kind='transfer'),0)::bigint
    from cufs.intents i left join cufs.executions x on (x.tenant_id,x.mode,x.intent_id)=(i.tenant_id,i.mode,i.id) where i.tenant_id=$1 and i.mode='sandbox' and i.kind in ('refund','transfer') and not i.from_shares
-   and (i.state in `+held+` or (i.state='succeeded' and x.finished_at>coalesce((select max(s.paid_at) from cufs.settlements s where s.tenant_id=$1 and s.mode='sandbox'),'-infinity')))
-   and (i.payment_id is null or exists(select 1 from cufs.settlement_payments s where (s.tenant_id,s.mode,s.payment_id)=(i.tenant_id,i.mode,i.payment_id)))`, tenant).Scan(&refunds, &transfers); e != nil {
+   and (i.state in `+held+` or (i.state='succeeded' and x.finished_at>`+lastSettled+`))
+   and (i.payment_id is null or exists(select 1 from cufs.settled_payments s where (s.tenant_id,s.mode,s.payment_id)=(i.tenant_id,i.mode,i.payment_id)))`, tenant).Scan(&refunds, &transfers); e != nil {
 		return nil, e
 	}
 	refunds += excess
@@ -145,8 +150,8 @@ func openBatches(ctx context.Context, tx pgx.Tx, tenant string, at time.Time) (o
 	var adjustments int64
 	if e = tx.QueryRow(ctx, `select coalesce(sum(case l.side when 'credit' then l.amount_minor else -l.amount_minor end),0)::bigint from cufs.postings p
    join cufs.posting_lines l on (l.tenant_id,l.mode,l.posting_id)=(p.tenant_id,p.mode,p.id) join cufs.ledger_accounts a on (a.tenant_id,a.mode,a.id)=(l.tenant_id,l.mode,l.account_id)
-   where p.tenant_id=$1 and p.mode='sandbox' and a.code='SIM_MERCHANT_PAYABLE' and p.created_at>coalesce((select max(s.paid_at) from cufs.settlements s where s.tenant_id=$1 and s.mode='sandbox'),'-infinity')
-   and (p.payment_id is null or exists(select 1 from cufs.settlement_payments s where (s.tenant_id,s.mode,s.payment_id)=(p.tenant_id,p.mode,p.payment_id)))`, tenant).Scan(&adjustments); e != nil {
+   where p.tenant_id=$1 and p.mode='sandbox' and a.code='SIM_MERCHANT_PAYABLE' and p.created_at>`+lastSettled+`
+   and (p.payment_id is null or exists(select 1 from cufs.settled_payments s where (s.tenant_id,s.mode,s.payment_id)=(p.tenant_id,p.mode,p.payment_id)))`, tenant).Scan(&adjustments); e != nil {
 		return nil, e
 	}
 	adjustments -= extra
@@ -200,7 +205,7 @@ func (f Financial) Settlements(ctx context.Context, p identity.Principal, filter
 		total += shown
 		from, to := min(filter.Offset, shown), min(filter.Offset+filter.Limit, shown)
 		out = out[from:to]
-		rows, e := tx.Query(ctx, settlement+where+" order by s.paid_at desc,s.id desc limit $6 offset $7", append(args, filter.Limit-len(out), max(0, filter.Offset-shown))...)
+		rows, e := tx.Query(ctx, settlement+where+" order by coalesce(s.started_at,s.paid_at) desc,s.id desc limit $6 offset $7", append(args, filter.Limit-len(out), max(0, filter.Offset-shown))...)
 		if e != nil {
 			return e
 		}
@@ -221,7 +226,7 @@ func storedSettlement(ctx context.Context, tx pgx.Tx, tenant, id string) (Settle
 	return out, e
 }
 
-// Settlement gives a paid batch.
+// Settlement gives a batch that was started.
 func (f Financial) Settlement(ctx context.Context, p identity.Principal, id string) (out Settlement, e error) {
 	if !p.Allows("read") {
 		return out, ErrForbidden
@@ -298,8 +303,8 @@ func defaultBank(ctx context.Context, tx pgx.Tx, tenant string) (bank, last4, id
 	return
 }
 
-// PaySettlement pretends that the batch that is due was paid to the shop's default bank account. Expected is the
-// amount that the person saw: if it changed meanwhile, nothing happens.
+// PaySettlement starts to pay the batch that is due to the shop's default bank account. Expected is the amount that the
+// person saw: if it changed meanwhile, nothing happens. The money is held, and the worker sends it.
 func (f Financial) PaySettlement(ctx context.Context, p identity.Principal, expected string) (out Settlement, e error) {
 	if !p.Allows("simulate") {
 		return out, ErrForbidden
@@ -328,23 +333,18 @@ func (f Financial) PaySettlement(ctx context.Context, p identity.Principal, expe
 			return e
 		}
 		var id string
-		if e = tx.QueryRow(ctx, `insert into cufs.settlements(tenant_id,mode,reference,due,gross_minor,fees_minor,refunds_minor,transfers_minor,disputes_minor,adjustments_minor,earlier_minor,amount_minor,payments,bank_account_id,paid_by)
-    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning id::text`,
+		if e = tx.QueryRow(ctx, `insert into cufs.settlements(tenant_id,mode,reference,due,state,paid_at,gross_minor,fees_minor,refunds_minor,transfers_minor,disputes_minor,adjustments_minor,earlier_minor,amount_minor,payments,bank_account_id,paid_by)
+    values($1,'sandbox',$2,$3,'processing',null,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning id::text`,
 			p.TenantID, reference(b.due), b.due, b.gross, b.fees, b.refunds, b.transfers, b.disputes, b.adjustments, b.earlier, b.amount(), b.payments, bank, Actor(p)).Scan(&id); e != nil {
 			return e
 		}
 		if _, e = tx.Exec(ctx, "insert into cufs.settlement_payments(tenant_id,mode,payment_id,settlement_id) select $1,'sandbox',intents.id,$2 "+unsettled+" and "+confirmedOn+"<=$3", p.TenantID, id, paidBy(lagosDate(now))); e != nil {
 			return e
 		}
-		if _, e = tx.Exec(ctx, `insert into cufs.journal(tenant_id,mode,settlement_id,debit_account,credit_account,amount_minor,currency,evidence_type,entry)
-    select $1,'sandbox',$2,d.id,c.id,$3,'NGN','sandbox_simulation','settlement' from cufs.ledger_accounts d cross join cufs.ledger_accounts c
-    where d.tenant_id=$1 and d.mode='sandbox' and d.code='SIM_MERCHANT_PAYABLE' and c.tenant_id=$1 and c.mode='sandbox' and c.code='SIM_CLEARING'`, p.TenantID, id, b.amount()); e != nil {
-			return e
-		}
 		if out, e = storedSettlement(ctx, tx, p.TenantID, id); e != nil {
 			return e
 		}
-		return f.event(ctx, tx, p, "settlement.paid", id)
+		return f.event(ctx, tx, p, "settlement.processing", id)
 	})
 	return
 }
@@ -359,8 +359,14 @@ func (f Financial) MatchSettlement(ctx context.Context, p identity.Principal, id
 		if e != nil {
 			return e
 		}
-		if out, e = storedSettlement(ctx, tx, p.TenantID, id); e != nil || changed.RowsAffected() == 0 {
+		if out, e = storedSettlement(ctx, tx, p.TenantID, id); e != nil {
 			return e
+		}
+		if changed.RowsAffected() == 0 {
+			if out.State != "reconciled" { // not paid yet, or never
+				return ErrConflict
+			}
+			return nil
 		}
 		return f.event(ctx, tx, p, "settlement.reconciled", id)
 	})

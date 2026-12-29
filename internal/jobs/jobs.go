@@ -60,6 +60,10 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 				return e
 			}
 		}
+		if ev.Type == "settlement.processing" {
+			_, e = w.Queue.InsertTx(ctx, tx, Settle{TenantID: ev.TenantID, SettlementID: ev.AggregateID}, nil)
+			return e
+		}
 		// The next step of a plan waits for the one before it.
 		switch ev.Type {
 		case "plan." + financial.Approved, "intent." + financial.Succeeded, "intent." + financial.Failed:
@@ -150,6 +154,7 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	}
 	executions := store.Executions{Pool: pool, Queue: Publisher{Client: queue}.Queue}
 	river.AddWorker(reg, &ExecuteWorker{Executions: executions, Provider: o.Provider, Log: o.Log})
+	river.AddWorker(reg, &SettleWorker{Executions: executions, Provider: o.Provider, Log: o.Log})
 	river.AddWorker(reg, &UndoWorker{Executions: executions, Client: queue, Provider: o.Provider, Log: o.Log})
 	river.AddWorker(reg, &ResumeWorker{Executions: executions})
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{

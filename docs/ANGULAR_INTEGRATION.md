@@ -12,7 +12,7 @@ Connected screens: Overview, Balances, Settlements, Settlement accounts, Dispute
 | Refunds | POST intents kind refund with payment_id, capped at the payment, checker approval, simulated execution with ledger posting | A real provider |
 | Customers | GET/POST customers with search and totals | Privacy-safe verified customer identity |
 | Balances | GET balances: available, pending until the next working day, held; GET intents for the activity | Public holidays |
-| Settlements | GET settlements and their payments; simulate-pay and simulate-match | Real payouts and bank statements, smallest payout, automatic payout |
+| Settlements | GET settlements and their payments; simulate-pay (processing, then paid or failed with failure_reason) and simulate-match | Real payouts and bank statements, smallest payout, automatic payout |
 | Transfers | POST intents kind transfer, checker approval, simulated execution with ledger posting | Beneficiary verification, a real provider |
 | Settlement accounts | GET/POST settlement-accounts, request a default, approve or reject | Ownership check with the bank, cooling-off period |
 | Disputes | GET disputes, files and statement, submit, accept; simulate-open and simulate-outcome | Cases and deadlines from a real bank, deadline reminders, file storage outside the database, virus scan |

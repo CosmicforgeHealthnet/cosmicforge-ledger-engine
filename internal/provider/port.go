@@ -1,4 +1,4 @@
-// Package provider is the only way from CUFS to whoever carries out a refund or transfer. The rest of CUFS knows
+// Package provider is the only way from CUFS to whoever carries out a refund, transfer or settlement. The rest of CUFS knows
 // nothing about a particular bank: another Adapter can take over without a change to the ledger or the worker.
 package provider
 
@@ -22,17 +22,21 @@ const (
 // Return asks for the money of a payout that succeeded. The bank of the recipient may refuse.
 const Return = "return"
 
+// Settle pays a shop's own money to its bank account.
+const Settle = "settlement"
+
 var ErrDisabled = errors.New("regulated execution is disabled in this release")
 
-// Request asks for one refund or transfer. The key is the same on every try, and a provider must act on it only once.
+// Request asks for one refund, transfer or settlement. The key is the same on every try, and a provider must act on it only once.
 type Request struct {
-	IntentID       string
+	IntentID       string // or the settlement
 	IdempotencyKey string
-	Capability     string // refund, transfer or return
+	Capability     string // refund, transfer, settlement or return
 	Currency       string
 	AmountMinor    int64
 	PaymentID      string // the payment that a refund gives back
 	RecipientID    string // who a payout goes to, or a return comes from
+	BankAccountID  string // the shop's own account, for a settlement
 	Returns        string // the provider's own reference of the payout that a return brings back
 }
 

@@ -86,13 +86,14 @@ func TestSettlementNotifications(t *testing.T) {
 		t.Fatal(e)
 	}
 	paid, e := w.finance.PaySettlement(w.ctx, w.as(owner, "owner"), "125050")
-	if e == nil {
-		_, e = w.finance.MatchSettlement(w.ctx, w.as(owner, "owner"), paid.ID)
-	}
 	if e != nil {
 		t.Fatal(e)
 	}
 	w.run()
+	w.wait("the settlement is paid", func() bool { return w.settlement(paid.ID).State == "paid" })
+	if _, e = w.finance.MatchSettlement(w.ctx, w.as(owner, "owner"), paid.ID); e != nil {
+		t.Fatal(e)
+	}
 	w.settled()
 	n := w.topic(second, "payments")
 	if len(n) != 1 || n[0].Title != "Settlement paid" || n[0].Link != "/finance/settlements?record="+paid.ID+"&shop="+w.shop || !strings.HasPrefix(n[0].Body, "₦1,250.50 was paid out to Example Bank ···· 4821 for ") {

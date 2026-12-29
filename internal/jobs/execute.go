@@ -59,26 +59,74 @@ func (w *ExecuteWorker) Work(ctx context.Context, j *river.Job[Execute]) error {
 		return river.JobCancel(telemetry.SafeError("invalid execution"))
 	}
 	x, e := w.Executions.Begin(ctx, a.TenantID, a.IntentID, executionLease)
-	if errors.Is(e, store.ErrNotFound) {
+	return try(ctx, w.Provider, w.Log, x, e,
+		func(answer provider.Evidence) error {
+			return w.Executions.Finish(ctx, a.TenantID, a.IntentID, answer)
+		},
+		func(wait time.Duration) error { return w.Executions.Delay(ctx, a.TenantID, a.IntentID, wait) },
+		"no final answer from the provider", "intent", a.IntentID)
+}
+
+// try has one go at what was begun, whatever kind it is: a final answer finishes it, anything else means to ask again later.
+func try(ctx context.Context, bank provider.Adapter, log *slog.Logger, x store.Execution, begun error,
+	finish func(provider.Evidence) error, delay func(time.Duration) error, warning string, about ...any) error {
+	if errors.Is(begun, store.ErrNotFound) {
 		return nil // finished already
 	}
-	if e != nil {
-		return e
+	if begun != nil {
+		return begun
 	}
 	if x.Wait > 0 {
 		return river.JobSnooze(x.Wait)
 	}
-	if answer := ask(ctx, w.Provider, x); answer.Final() {
-		return w.Executions.Finish(ctx, a.TenantID, a.IntentID, answer)
+	if answer := ask(ctx, bank, x); answer.Final() {
+		return finish(answer)
 	}
 	wait := asks[min(x.Attempts, len(asks))-1]
-	if e = w.Executions.Delay(ctx, a.TenantID, a.IntentID, wait); e != nil {
+	if e := delay(wait); e != nil {
 		return e
 	}
-	if x.Attempts >= worthALook && w.Log != nil {
-		w.Log.Warn("no final answer from the provider", "intent", a.IntentID, "attempts", x.Attempts)
+	if x.Attempts >= worthALook && log != nil {
+		log.Warn(warning, append(about, "attempts", x.Attempts)...)
 	}
 	return river.JobSnooze(wait)
+}
+
+// Settle pays one settlement to the shop's bank account. It carries only the IDs.
+type Settle struct {
+	TenantID     string `json:"tenant_id" river:"unique"`
+	SettlementID string `json:"settlement_id" river:"unique"`
+}
+
+func (Settle) Kind() string { return "settle_v1" }
+func (Settle) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 8, Queue: executionQueue, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+}
+
+// SettleWorker works by the same rules as ExecuteWorker: never twice, and never given up on.
+type SettleWorker struct {
+	river.WorkerDefaults[Settle]
+	Executions store.Executions
+	Provider   provider.Adapter
+	Log        *slog.Logger
+}
+
+func (w *SettleWorker) Timeout(*river.Job[Settle]) time.Duration { return askFor + 20*time.Second }
+
+func (w *SettleWorker) Work(ctx context.Context, j *river.Job[Settle]) error {
+	a := j.Args
+	if !financial.ValidID(a.TenantID) || !financial.ValidID(a.SettlementID) {
+		return river.JobCancel(telemetry.SafeError("invalid settlement"))
+	}
+	x, e := w.Executions.BeginSettlement(ctx, a.TenantID, a.SettlementID, executionLease)
+	return try(ctx, w.Provider, w.Log, x, e,
+		func(answer provider.Evidence) error {
+			return w.Executions.FinishSettlement(ctx, a.TenantID, a.SettlementID, answer)
+		},
+		func(wait time.Duration) error {
+			return w.Executions.DelaySettlement(ctx, a.TenantID, a.SettlementID, wait)
+		},
+		"no final answer about a settlement from the provider", "settlement", a.SettlementID)
 }
 
 // ask sends the request the first time. Later it only asks what became of it, and sends it again only when the
@@ -114,7 +162,7 @@ func complete(e provider.Evidence) provider.Evidence {
 	return e
 }
 
-// Resume looks for approved requests and open plans that no job works on, and queues them again.
+// Resume looks for approved requests, settlements and open plans that no job works on, and queues them again.
 type Resume struct{}
 
 func (Resume) Kind() string                 { return "resume_executions_v1" }
@@ -130,16 +178,22 @@ func (w *ResumeWorker) Work(ctx context.Context, _ *river.Job[Resume]) error {
 	if e != nil {
 		return e
 	}
-	queue := river.ClientFromContext[pgx.Tx](ctx)
-	if len(stalled) == 0 {
-		return w.plans(ctx, queue)
-	}
-	batch := make([]river.InsertManyParams, len(stalled))
-	for i, s := range stalled {
-		batch[i] = river.InsertManyParams{Args: Execute{TenantID: s.TenantID, IntentID: s.IntentID}}
-	}
-	if _, e = queue.InsertMany(ctx, batch); e != nil {
+	settlements, e := w.Executions.StalledSettlements(ctx, stalledAfter, resumeAtOnce)
+	if e != nil {
 		return e
+	}
+	queue := river.ClientFromContext[pgx.Tx](ctx)
+	var batch []river.InsertManyParams
+	for _, s := range stalled {
+		batch = append(batch, river.InsertManyParams{Args: Execute{TenantID: s.TenantID, IntentID: s.IntentID}})
+	}
+	for _, s := range settlements {
+		batch = append(batch, river.InsertManyParams{Args: Settle{TenantID: s.TenantID, SettlementID: s.SettlementID}})
+	}
+	if len(batch) > 0 {
+		if _, e = queue.InsertMany(ctx, batch); e != nil {
+			return e
+		}
 	}
 	return w.plans(ctx, queue)
 }

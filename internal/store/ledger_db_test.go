@@ -147,7 +147,7 @@ func TestASplitPaymentFromStartToEnd(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 
-	done, e := x.f.PaySettlement(ctx, x.As("owner"), "85000")
+	done, e := x.pays(x.As("owner"), "85000")
 	if e != nil || done.Gross != "1000000" || done.Fees != "15000" || done.Adjustments != "-900000" || done.Earlier != "0" || done.Transfers != "0" {
 		t.Fatalf("%+v %v", done, e)
 	}
@@ -314,7 +314,7 @@ func TestReversingWhatOthersDid(t *testing.T) {
 	// Without a fee there is nothing that a refund may leave the shop short of.
 	_, e = x.refund(pay.ID, 500_001)
 	wantErr(t, e, store.ErrNotEnoughFunds)
-	done, e := x.f.PaySettlement(ctx, x.As("owner"), "500000")
+	done, e := x.pays(x.As("owner"), "500000")
 	if e != nil || done.Adjustments != "-485000" || done.Earlier != "0" { // 15000 back, 500000 to the doctor
 		t.Fatalf("%+v %v", done, e)
 	}
@@ -382,7 +382,7 @@ func TestSettlementsCountShares(t *testing.T) {
 	if len(list) != 2 || list[0].Amount != "185000" || list[0].Adjustments != "-800000" || list[1].Amount != "1000000" || list[1].Earlier != "0" {
 		t.Fatalf("%+v", list)
 	}
-	done, e := x.f.PaySettlement(ctx, x.As("owner"), "1000000")
+	done, e := x.pays(x.As("owner"), "1000000")
 	if e != nil || done.Adjustments != "0" {
 		t.Fatalf("%+v %v", done, e)
 	}
@@ -395,7 +395,7 @@ func TestSettlementsCountShares(t *testing.T) {
 	if len(list) != 1 || list[0].Amount != "184000" || list[0].Adjustments != "-801000" || list[0].Earlier != "0" {
 		t.Fatalf("%+v", list)
 	}
-	if _, e = x.f.PaySettlement(ctx, x.As("owner"), "184000"); e != nil {
+	if _, e = x.pays(x.As("owner"), "184000"); e != nil {
 		t.Fatal(e)
 	}
 	x.wantMoney("0", "0", "0")

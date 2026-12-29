@@ -169,6 +169,63 @@ func (x Executions) FinishUndo(ctx context.Context, tx pgx.Tx, tenant, plan stri
 	return e
 }
 
+// BeginSettlement takes a settlement for one try, as Begin does.
+func (x Executions) BeginSettlement(ctx context.Context, tenant, id string, lease time.Duration) (out Execution, e error) {
+	r := provider.Request{Capability: provider.Settle, IntentID: id, IdempotencyKey: id}
+	var stopped *string
+	e = Scoped(ctx, x.Pool, tenant, func(tx pgx.Tx) error {
+		var wait int
+		e := tx.QueryRow(ctx, "select amount_minor,currency,bank_account_id::text,attempts,wait_seconds,stopped::text from cufs.begin_settlement($1,$2,$3)", tenant, id, lease).
+			Scan(&r.AmountMinor, &r.Currency, &r.BankAccountID, &out.Attempts, &wait, &stopped)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if e != nil {
+			return e
+		}
+		out.Request, out.Wait = r, time.Duration(wait)*time.Second
+		return x.tell(ctx, tx, tenant, id, "settlement.failed", stopped)
+	})
+	if e == nil && stopped != nil {
+		e = ErrNotFound
+	}
+	return
+}
+
+func (x Executions) DelaySettlement(ctx context.Context, tenant, id string, wait time.Duration) error {
+	_, e := x.Pool.Exec(ctx, "select cufs.delay_settlement($1,$2,$3)", tenant, id, wait)
+	return e
+}
+
+// FinishSettlement writes down a final answer, as Finish does.
+func (x Executions) FinishSettlement(ctx context.Context, tenant, id string, answer provider.Evidence) error {
+	if !answer.Final() {
+		return ErrConflict
+	}
+	typ := "settlement.paid"
+	if answer.Outcome == provider.Failed {
+		typ = "settlement.failed"
+	}
+	return Scoped(ctx, x.Pool, tenant, func(tx pgx.Tx) error {
+		var event *string
+		if e := tx.QueryRow(ctx, "select cufs.finish_settlement($1,$2,$3,$4,$5,$6)::text", tenant, id, string(answer.Outcome), answer.Provider, answer.Reference, answer.Reason).Scan(&event); e != nil {
+			return e
+		}
+		return x.tell(ctx, tx, tenant, id, typ, event)
+	})
+}
+
+// StalledSettlement is a settlement that no job seems to be working on.
+type StalledSettlement struct{ TenantID, SettlementID string }
+
+func (x Executions) StalledSettlements(ctx context.Context, age time.Duration, limit int) ([]StalledSettlement, error) {
+	rows, e := x.Pool.Query(ctx, "select tenant::text,settlement::text from cufs.stalled_settlements($1,$2)", age, limit)
+	if e != nil {
+		return nil, e
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[StalledSettlement])
+}
+
 // StalledPlan is a plan that nobody moved for a while.
 type StalledPlan struct{ TenantID, PlanID string }
 
