@@ -229,51 +229,56 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 		if e != nil {
 			return e
 		}
-		if in.Kind == "refund" {
-			if e = checkRefund(ctx, tx, p.TenantID, in); e != nil {
-				return e
-			}
-		}
-		if in.Kind == "transfer" {
-			if e = payoutLock(ctx, tx, p.TenantID); e != nil {
-				return e
-			}
-			if e = activeRecipient(ctx, tx, p.TenantID, in.RecipientID); e != nil {
-				return e
-			}
-			_, available, e := balance(ctx, tx, p.TenantID, f.now())
-			if e == nil && in.FromShares {
-				var a Aside
-				a, e = receiverHas(ctx, tx, p.TenantID, in.RecipientID, f.now())
-				available = a.available()
-			}
-			if e != nil {
-				return e
-			}
-			if in.AmountMinor > available {
-				return ErrNotEnoughFunds
-			}
-		}
-		// The hash above keeps the empty reference, so a replay of the same request still matches.
-		reference := in.Reference
-		if reference == "" {
-			reference = financial.SystemReference(in.Kind, id)
-		}
-		out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason,recipient_id,from_shares)
-    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,''),nullif($14,'')::uuid,$15) returning `+intentColumns,
-			p.TenantID, id, in.Kind, in.AmountMinor, in.Currency, reference, financial.InitialState(in.Kind), Actor(p), in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason, in.RecipientID, in.FromShares))
-		if isMissing(e) { // an application or customer that this merchant does not have
-			return ErrNotFound
-		}
-		if isUnique(e) {
-			return ErrConflict
-		}
-		if e != nil {
+		if out, e = f.request(ctx, tx, p.TenantID, Actor(p), id, in); e != nil {
 			return e
 		}
 		return f.event(ctx, tx, p, "intent.created", id)
 	})
 	return
+}
+
+// request writes down what actor asks for, after checking that there is money for it.
+func (f Financial) request(ctx context.Context, tx pgx.Tx, tenant, actor, id string, in financial.CreateIntent) (out financial.Intent, e error) {
+	if in.Kind == "refund" {
+		if e = checkRefund(ctx, tx, tenant, in); e != nil {
+			return out, e
+		}
+	}
+	if in.Kind == "transfer" {
+		if e = payoutLock(ctx, tx, tenant); e != nil {
+			return out, e
+		}
+		if e = activeRecipient(ctx, tx, tenant, in.RecipientID); e != nil {
+			return out, e
+		}
+		_, available, e := balance(ctx, tx, tenant, f.now())
+		if e == nil && in.FromShares {
+			var a Aside
+			a, e = receiverHas(ctx, tx, tenant, in.RecipientID, f.now())
+			available = a.available()
+		}
+		if e != nil {
+			return out, e
+		}
+		if in.AmountMinor > available {
+			return out, ErrNotEnoughFunds
+		}
+	}
+	// The hash above keeps the empty reference, so a replay of the same request still matches.
+	reference := in.Reference
+	if reference == "" {
+		reference = financial.SystemReference(in.Kind, id)
+	}
+	out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason,recipient_id,from_shares)
+    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,''),nullif($14,'')::uuid,$15) returning `+intentColumns,
+		tenant, id, in.Kind, in.AmountMinor, in.Currency, reference, financial.InitialState(in.Kind), actor, in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason, in.RecipientID, in.FromShares))
+	if isMissing(e) { // an application or customer that this merchant does not have
+		return out, ErrNotFound
+	}
+	if isUnique(e) {
+		return out, ErrConflict
+	}
+	return out, e
 }
 func (f Financial) Get(ctx context.Context, p identity.Principal, id string) (out financial.Intent, e error) {
 	if !p.Allows("read") {

@@ -61,7 +61,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
 	})
 	mux.HandleFunc("GET /v1/openapi.json", openAPI)
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
@@ -153,6 +153,11 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("GET "+base+"/recipients/{id}/balance", s.auth("read", s.receiverBalance))
 	mux.Handle("GET "+base+"/intents/{id}/splits", s.auth("read", s.paymentSplits))
 	mux.Handle("POST "+base+"/intents/{id}/splits", s.auth("create", s.splitPayment))
+	mux.Handle("GET "+base+"/plans", s.auth("read", s.plans))
+	mux.Handle("POST "+base+"/plans", s.auth("create", s.createPlan))
+	mux.Handle("GET "+base+"/plans/{id}", s.auth("read", s.plan))
+	mux.Handle("POST "+base+"/plans/{id}/approve", s.auth("approve", s.decidePlan("approved")))
+	mux.Handle("POST "+base+"/plans/{id}/reject", s.auth("approve", s.decidePlan("rejected")))
 	books := base + "/ledger"
 	mux.Handle("GET "+books+"/accounts", s.auth("read", s.ledgerAccounts))
 	mux.Handle("GET "+books+"/entries", s.auth("read", s.ledgerEntries))

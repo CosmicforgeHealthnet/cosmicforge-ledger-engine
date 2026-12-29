@@ -68,7 +68,7 @@ func (w *ExecuteWorker) Work(ctx context.Context, j *river.Job[Execute]) error {
 	if x.Wait > 0 {
 		return river.JobSnooze(x.Wait)
 	}
-	if answer := w.ask(ctx, x); answer.Final() {
+	if answer := ask(ctx, w.Provider, x); answer.Final() {
 		return w.Executions.Finish(ctx, a.TenantID, a.IntentID, answer)
 	}
 	wait := asks[min(x.Attempts, len(asks))-1]
@@ -83,11 +83,11 @@ func (w *ExecuteWorker) Work(ctx context.Context, j *river.Job[Execute]) error {
 
 // ask sends the request the first time. Later it only asks what became of it, and sends it again only when the
 // provider never received it: the worker may have stopped between writing "processing" and sending.
-func (w *ExecuteWorker) ask(ctx context.Context, x store.Execution) provider.Evidence {
+func ask(ctx context.Context, bank provider.Adapter, x store.Execution) provider.Evidence {
 	ctx, cancel := context.WithTimeout(ctx, askFor)
 	defer cancel()
 	if x.Attempts > 1 {
-		answer, e := w.Provider.Verify(ctx, x.Request)
+		answer, e := bank.Verify(ctx, x.Request)
 		if e != nil {
 			return provider.Evidence{Outcome: provider.Unknown}
 		}
@@ -95,7 +95,7 @@ func (w *ExecuteWorker) ask(ctx context.Context, x store.Execution) provider.Evi
 			return complete(answer)
 		}
 	}
-	answer, e := w.Provider.Execute(ctx, x.Request)
+	answer, e := bank.Execute(ctx, x.Request)
 	if e != nil {
 		return provider.Evidence{Outcome: provider.Unknown}
 	}
@@ -114,7 +114,7 @@ func complete(e provider.Evidence) provider.Evidence {
 	return e
 }
 
-// Resume looks for approved requests that no job works on, and queues them again.
+// Resume looks for approved requests and open plans that no job works on, and queues them again.
 type Resume struct{}
 
 func (Resume) Kind() string                 { return "resume_executions_v1" }
@@ -127,13 +127,34 @@ type ResumeWorker struct {
 
 func (w *ResumeWorker) Work(ctx context.Context, _ *river.Job[Resume]) error {
 	stalled, e := w.Executions.Stalled(ctx, stalledAfter, resumeAtOnce)
-	if e != nil || len(stalled) == 0 {
+	if e != nil {
 		return e
+	}
+	queue := river.ClientFromContext[pgx.Tx](ctx)
+	if len(stalled) == 0 {
+		return w.plans(ctx, queue)
 	}
 	batch := make([]river.InsertManyParams, len(stalled))
 	for i, s := range stalled {
 		batch[i] = river.InsertManyParams{Args: Execute{TenantID: s.TenantID, IntentID: s.IntentID}}
 	}
-	_, e = river.ClientFromContext[pgx.Tx](ctx).InsertMany(ctx, batch)
-	return e
+	if _, e = queue.InsertMany(ctx, batch); e != nil {
+		return e
+	}
+	return w.plans(ctx, queue)
+}
+
+// plans moves every plan on that stood still. One that cannot move does not hold up the others.
+func (w *ResumeWorker) plans(ctx context.Context, queue *river.Client[pgx.Tx]) error {
+	stalled, e := w.Executions.StalledPlans(ctx, stalledAfter, resumeAtOnce)
+	if e != nil {
+		return e
+	}
+	var problems []error
+	for _, s := range stalled {
+		problems = append(problems, store.Scoped(ctx, w.Executions.Pool, s.TenantID, func(tx pgx.Tx) error {
+			return advance(ctx, tx, w.Executions, queue, s.TenantID, s.PlanID)
+		}))
+	}
+	return errors.Join(problems...)
 }

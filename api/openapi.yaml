@@ -3514,6 +3514,183 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/plans:
+    get:
+      operationId: listPlans
+      description: >-
+        Plans, the newest first, each with its steps. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: progress
+        in: query
+        schema: {type: string, enum: [approval_pending, rejected, running, undoing, succeeded, undone, needs_attention]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Plan'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createPlan
+      description: >-
+        Asks for steps that belong together - splits, then payouts, then at most one refund. All of them happen, or the ones that did are undone. Everything is checked now, but no money is held until an owner or checker approves the plan. Owner or maker with a recent second step, or a secret key; counts towards the 300 payouts an hour per shop. Errors - invalid_plan (422), not_enough_available, shares_exceed_payment, payment_not_splittable, payment_not_refundable, refund_exceeds_payment, and conflict when the reference is taken (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPlan'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/plans/{id}:
+    get:
+      operationId: getPlan
+      description: >-
+        One plan with the state of every step. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/plans/{id}/approve:
+    post:
+      operationId: approvePlan
+      description: >-
+        Approves every step of a plan, and undoing them. The splits happen at once, the money of all other steps is held, and they are sent one after the other. Owner or checker with a recent second step; only an owner may decide on their own plan. Errors - conflict, and the errors of createPlan when the money is not there any more (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/plans/{id}/reject:
+    post:
+      operationId: rejectPlan
+      description: >-
+        Turns a plan down; nothing happens. Owner or checker with a recent second step; only an owner may decide on their own plan. Errors - conflict (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/ledger/accounts:
     get:
       operationId: listLedgerAccounts
@@ -3942,6 +4119,65 @@ components:
               debits_minor: {type: string}
               credits_minor: {type: string}
               closing_minor: {type: string}
+    NewPlan:
+      type: object
+      required: [reason, steps]
+      properties:
+        reference: {type: string, pattern: '^[A-Za-z0-9._:-]{1,100}$', description: The shop's own name for the plan. Made by the system when empty}
+        reason: {type: string, minLength: 1, maxLength: 200}
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: Splits first, then payouts, then at most one refund
+          items:
+            type: object
+            required: [type]
+            properties:
+              type: {type: string, enum: [split, payout, refund]}
+              payment_id: {type: string, format: uuid, description: Of a split or refund}
+              shares:
+                type: array
+                description: Of a split, as in splitPayment
+                items:
+                  type: object
+                  required: [to, amount_minor]
+                  properties:
+                    to: {type: string, enum: [recipient, tax, reserve]}
+                    recipient_id: {type: string, format: uuid}
+                    amount_minor: {type: integer, format: int64, minimum: 1, maximum: 100000000000}
+              recipient_id: {type: string, format: uuid, description: Of a payout}
+              from_shares: {type: boolean, description: The payout uses what the recipient got from splits}
+              amount_minor: {type: integer, format: int64, minimum: 1, maximum: 100000000000, description: Of a payout or refund}
+    Plan:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        reference: {type: string}
+        reason: {type: string}
+        state: {type: string, enum: [approval_pending, rejected, running, undoing, succeeded, undone, needs_attention], description: 'undone: a step failed and the ones before it were taken back. needs_attention: something could not be taken back'}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        decision_reason: {type: [string, 'null']}
+        decided_at: {type: [string, 'null'], format: date-time}
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              step: {type: integer}
+              type: {type: string, enum: [split, payout, refund]}
+              state: {type: string, enum: [waiting, running, done, failed, skipped, undoing, undone, undo_failed]}
+              amount_minor: {type: integer, format: int64}
+              payment_id: {type: string, format: uuid}
+              recipient_id: {type: string, format: uuid}
+              from_shares: {type: boolean}
+              shares: {type: array, items: {type: object}}
+              entry_id: {type: string, format: uuid, description: The ledger entry of a split}
+              intent_id: {type: string, format: uuid, description: The payout or refund}
+              failure_reason: {type: string}
+              undo_failure: {type: string}
     NewLedgerRequest:
       type: object
       required: [kind, reason]
@@ -4095,7 +4331,7 @@ components:
         id: {type: string, format: uuid}
         url: {type: string, example: "https://shop.example/webhooks/cosmicforge"}
         description: {type: string, nullable: true}
-        events: {type: array, items: {type: string, enum: [payment.succeeded, payment.failed, refund.succeeded, refund.failed, payout.succeeded, payout.failed, settlement.paid, settlement.reconciled, dispute.updated, checkout.completed, checkout.expired]}}
+        events: {type: array, items: {type: string, enum: [payment.succeeded, payment.failed, refund.succeeded, refund.failed, payout.succeeded, payout.failed, plan.succeeded, plan.failed, settlement.paid, settlement.reconciled, dispute.updated, checkout.completed, checkout.expired]}}
         enabled: {type: boolean}
         created_by: {type: string}
         created_at: {type: string, format: date-time}

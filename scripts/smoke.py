@@ -86,7 +86,17 @@ undo=req("POST",p+"/ledger/requests","maker",{"kind":"reversal","entry_id":share
 req("POST",p+"/ledger/requests/"+undo["id"]+"/approve","maker",{"reason":"test"},status=403)
 assert req("POST",p+"/ledger/requests/"+undo["id"]+"/approve","checker",{"reason":"ok"})["state"]=="approved"
 assert int(req("GET",p+"/balances","owner")["simulated_payable_minor"])==balance-100
+# A plan happens as a whole: the worker sends its refund after the split.
+before=int(req("GET",p+"/balances","owner")["simulated_payable_minor"])
+plan=req("POST",p+"/plans","maker",{"reason":"smoke test","steps":[{"type":"split","payment_id":id,"shares":[{"to":"reserve","amount_minor":300}]},{"type":"refund","payment_id":id,"amount_minor":200}]},uuid.uuid4().hex,status=201)
+assert req("POST",p+"/plans/"+plan["id"]+"/approve","checker",{"reason":"ok"})["state"]=="running"
+for i in range(60):
+    plan=req("GET",p+"/plans/"+plan["id"],"owner")
+    if plan["state"]!="running": break
+    time.sleep(1)
+assert plan["state"]=="succeeded", plan
+assert int(req("GET",p+"/balances","owner")["simulated_payable_minor"])==before-500
 books=req("GET",p+"/ledger/accounts","owner")["items"]
 assert sum(int(x["debits_minor"])-int(x["credits_minor"]) for x in books)==0, "the books do not balance"
 assert req("GET","/v1/capabilities")["live_enabled"] is False
-print("PASS: authentication, cross-tenant isolation, idempotency and concurrent requests, balanced sandbox posting, approvals, refund execution, split and reversal, live guard, registry")
+print("PASS: authentication, cross-tenant isolation, idempotency and concurrent requests, balanced sandbox posting, approvals, refund execution, split and reversal, plan, live guard, registry")

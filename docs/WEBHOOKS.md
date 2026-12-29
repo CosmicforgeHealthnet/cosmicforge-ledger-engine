@@ -22,6 +22,8 @@ needs a recent security code. A shop can have up to 10 endpoints.
 | `refund.failed` | A refund was rejected or could not be sent |
 | `payout.succeeded` | A payout reached the recipient. Approval alone sends nothing |
 | `payout.failed` | A payout to a recipient was rejected or could not be sent |
+| `plan.succeeded` | Every step of a plan was carried out |
+| `plan.failed` | A plan was rejected, or a step failed. `status` says whether it was `undone` or `needs_attention` |
 | `settlement.paid` | Money was paid out to your bank account |
 | `settlement.reconciled` | A settlement was matched with the bank statement |
 | `dispute.updated` | A dispute was opened or changed |
