@@ -61,7 +61,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "risk_checks", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
 	})
 	mux.HandleFunc("GET /v1/openapi.json", openAPI)
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
@@ -438,6 +438,10 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 409, "refund_exceeds_payment")
 	case errors.Is(e, store.ErrNotEnoughFunds):
 		fail(w, r, 409, "not_enough_available")
+	case errors.Is(e, store.ErrStoppedByRisk):
+		fail(w, r, 409, "stopped_by_risk_check")
+	case errors.Is(e, store.ErrBankAccountNew):
+		fail(w, r, 409, "bank_account_too_new")
 	case errors.Is(e, store.ErrOverPaymentLimit):
 		fail(w, r, 409, "over_payment_limit")
 	case errors.Is(e, store.ErrOverDailyLimit):

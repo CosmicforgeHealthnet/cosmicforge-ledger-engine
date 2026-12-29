@@ -324,6 +324,9 @@ func (f Financial) PaySettlement(ctx context.Context, p identity.Principal, expe
 		if e != nil {
 			return e
 		}
+		if e = settlementAllowed(ctx, tx, p.TenantID); e != nil {
+			return e
+		}
 		var id string
 		if e = tx.QueryRow(ctx, `insert into cufs.settlements(tenant_id,mode,reference,due,gross_minor,fees_minor,refunds_minor,transfers_minor,disputes_minor,adjustments_minor,earlier_minor,amount_minor,payments,bank_account_id,paid_by)
     values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning id::text`,
