@@ -229,7 +229,7 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 		if e != nil {
 			return e
 		}
-		if out, e = f.request(ctx, tx, p.TenantID, Actor(p), id, in); e != nil {
+		if out, e = f.request(ctx, tx, p.TenantID, Actor(p), p.Role, id, in); e != nil {
 			return e
 		}
 		return f.event(ctx, tx, p, "intent.created", id)
@@ -238,7 +238,7 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 }
 
 // request writes down what actor asks for, after checking that there is money for it.
-func (f Financial) request(ctx context.Context, tx pgx.Tx, tenant, actor, id string, in financial.CreateIntent) (out financial.Intent, e error) {
+func (f Financial) request(ctx context.Context, tx pgx.Tx, tenant, actor, role, id string, in financial.CreateIntent) (out financial.Intent, e error) {
 	if in.Kind == "refund" {
 		if e = checkRefund(ctx, tx, tenant, in); e != nil {
 			return out, e
@@ -264,14 +264,19 @@ func (f Financial) request(ctx context.Context, tx pgx.Tx, tenant, actor, id str
 			return out, ErrNotEnoughFunds
 		}
 	}
-	// The hash above keeps the empty reference, so a replay of the same request still matches.
+	if in.Kind != "payment" { // both kinds have the payoutLock by now
+		if e = withinLimits(ctx, tx, tenant, actor, role, in.Kind, in.AmountMinor); e != nil {
+			return out, e
+		}
+	}
+	// The stored hash keeps the empty reference, so a replay of the same request still matches.
 	reference := in.Reference
 	if reference == "" {
 		reference = financial.SystemReference(in.Kind, id)
 	}
-	out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason,recipient_id,from_shares)
-    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,''),nullif($14,'')::uuid,$15) returning `+intentColumns,
-		tenant, id, in.Kind, in.AmountMinor, in.Currency, reference, financial.InitialState(in.Kind), actor, in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason, in.RecipientID, in.FromShares))
+	out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason,recipient_id,from_shares,maker_role)
+    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,''),nullif($14,'')::uuid,$15,nullif($16,'')) returning `+intentColumns,
+		tenant, id, in.Kind, in.AmountMinor, in.Currency, reference, financial.InitialState(in.Kind), actor, in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason, in.RecipientID, in.FromShares, role))
 	if isMissing(e) { // an application or customer that this merchant does not have
 		return out, ErrNotFound
 	}
@@ -324,6 +329,11 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 		// A payout to a recipient that was disabled while it waited can only be rejected.
 		if decision == "approved" && i.Recipient != nil {
 			if e = activeRecipient(ctx, tx, p.TenantID, i.Recipient.ID); e != nil {
+				return e
+			}
+		}
+		if decision == "approved" {
+			if e = stillWithinLimits(ctx, tx, p.TenantID, id); e != nil {
 				return e
 			}
 		}

@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/cosmicforge-fintech/cufs/internal/config"
+	"github.com/cosmicforge-fintech/cufs/internal/financial"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 )
 
@@ -23,7 +25,11 @@ const usage = `Usage:
   merchant create -name "Shop name" -owner <email>
   merchant set    -merchant <merchant ID> -user <email> -role <role>
   merchant remove -merchant <merchant ID> -user <email>
+  merchant maximum -merchant <merchant ID, or all> -kind <refund or transfer> -payment <kobo> -day <kobo> -month <kobo> -reason <text>
   merchant list
+
+A maximum is the most that may leave a shop, whatever limits it sets itself. Write none for no maximum of that sort.
+What is set for one shop replaces, for that shop, what is set for all.
 
 Give the code from invite to that person only. It works once, for 24 hours.
 Before reset-second-step, make sure who is asking: speak to the person, do not trust an email.
@@ -45,15 +51,29 @@ func run(args []string, out io.Writer) error {
 	f.SetOutput(io.Discard)
 	name, owner, email := f.String("name", "", ""), f.String("owner", "", ""), f.String("email", "", "")
 	merchant, user, role := f.String("merchant", "", ""), f.String("user", "", ""), f.String("role", "", "")
+	kind, payment, day, month, reason := f.String("kind", "", ""), f.String("payment", "", ""), f.String("day", "", ""), f.String("month", "", ""), f.String("reason", "", "")
 	if f.Parse(args[1:]) != nil || f.NArg() > 0 {
 		return help
 	}
 	given := []string{}
 	f.Visit(func(x *flag.Flag) { given = append(given, x.Name) })
 	// Visit returns the options in alphabetical order.
-	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
+	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
 	if !known || strings.Join(given, " ") != want {
 		return help
+	}
+	maximum := financial.Maximum{Kind: *kind}
+	if args[0] == "maximum" {
+		for text, to := range map[*string]**int64{payment: &maximum.PerPayment, day: &maximum.PerDay, month: &maximum.PerMonth} {
+			if *text == "none" {
+				continue
+			}
+			n, e := strconv.ParseInt(*text, 10, 64)
+			if e != nil {
+				return errors.New("write amounts in kobo, in digits only, or none")
+			}
+			*to = &n
+		}
 	}
 
 	c, e := config.LoadRuntime("merchant")
@@ -89,6 +109,9 @@ func run(args []string, out io.Writer) error {
 	case "reset-second-step":
 		e = store.ResetSecondStep(ctx, p, *email)
 		result = map[string]string{"reset": *email}
+	case "maximum":
+		e = m.SetMaximum(ctx, *merchant, maximum, *reason)
+		result = map[string]any{"merchant_id": *merchant, "maximum": maximum}
 	case "list":
 		result, e = m.List(ctx)
 	}

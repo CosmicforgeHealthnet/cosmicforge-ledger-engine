@@ -140,6 +140,20 @@ be undone, `undo_failure` says why, and a person must sort it out. The owners an
 To try it: a payout of ₦101.01 (`10101`) is refused, so the plan is undone. A payout of ₦105.05 (`10505`) succeeds, but its
 bank does not give it back: put it before a payout of ₦101.01, and the plan ends as `needs_attention`.
 
+## Limits on money that leaves
+
+A shop can limit its refunds and its transfers (payouts are transfers). Limits count once an owner or checker approves them. Leave out what should have no limit; a new request replaces all three numbers.
+
+    GET  /v1/merchants/{tenant}/limits
+    POST /v1/merchants/{tenant}/limits/requests   {"applies_to":"shop","kind":"transfer","per_payment_minor":5000000,"per_day_minor":50000000,"reason":"Start small"}
+    POST /v1/merchants/{tenant}/limits/requests/{id}/approve   {"reason":"..."}      or /reject
+
+`applies_to` is `shop` (everybody together) or `owner`, `maker` or `api_key` (each person or key on their own). A request over a limit is refused with `over_payment_limit`, `over_daily_limit` or `over_monthly_limit`.
+
+CosmicForge can set a maximum above these, which no shop can change. Amounts are in kobo:
+
+    merchant maximum -merchant all -kind transfer -payment 100000000 -day 500000000 -month none -reason "First maximum"
+
 # Saved cards
 
     POST /v1/merchants/{tenant}/checkout-sessions   {"amount_minor":500000,"return_url":"…","customer_id":"…","save_card":true}

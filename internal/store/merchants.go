@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cosmicforge-fintech/cufs/internal/financial"
 	"github.com/cosmicforge-fintech/cufs/internal/identity"
 	"github.com/cosmicforge-fintech/cufs/internal/telemetry"
 	"github.com/jackc/pgx/v5"
@@ -178,6 +179,29 @@ func (m Merchants) change(ctx context.Context, merchant string, fn func(pgx.Tx) 
 		return e
 	}
 	return failed("change members", e)
+}
+
+// SetMaximum says how much may leave a shop at most, or every shop that has no maximum of its own when merchant is "all".
+// Shops cannot change it. It counts at once, also for requests that were not sent yet.
+func (m Merchants) SetMaximum(ctx context.Context, merchant string, in financial.Maximum, reason string) error {
+	limit := financial.NewLimit{Limit: financial.Limit{AppliesTo: "shop", Kind: in.Kind, PerPayment: in.PerPayment, PerDay: in.PerDay, PerMonth: in.PerMonth}, Reason: reason}
+	if e := limit.Validate(); e != nil {
+		return e
+	}
+	const insert = "insert into cufs.limit_maximums(tenant_id,kind,per_payment_minor,per_day_minor,per_month_minor,reason) values($1,$2,$3,$4,$5,$6)"
+	if merchant == "all" {
+		if _, e := m.Pool.Exec(ctx, insert, nil, in.Kind, in.PerPayment, in.PerDay, in.PerMonth, reason); e != nil {
+			return failed("set the maximum", e)
+		}
+		return nil
+	}
+	return m.change(ctx, merchant, func(tx pgx.Tx) error {
+		if e := audit(ctx, tx, merchant, "limit.maximum"); e != nil { // also scopes to the merchant
+			return e
+		}
+		_, e := tx.Exec(ctx, insert, merchant, in.Kind, in.PerPayment, in.PerDay, in.PerMonth, reason)
+		return e
+	})
 }
 
 func keepOwner(ctx context.Context, tx pgx.Tx, merchant string, who identity.Principal) error {

@@ -28,8 +28,18 @@ type Execution struct {
 }
 
 // Begin takes a request for one try, and keeps others away for the lease. ErrNotFound: there is nothing left to do.
+//
+// Permission is checked again first. If the money may not leave any more, the request fails, and nothing is left to do.
 func (x Executions) Begin(ctx context.Context, tenant, intent string, lease time.Duration) (out Execution, e error) {
+	stopped := false
 	e = Scoped(ctx, x.Pool, tenant, func(tx pgx.Tx) error {
+		var failed *string
+		if e := tx.QueryRow(ctx, "select cufs.recheck_execution($1,$2)::text", tenant, intent).Scan(&failed); e != nil {
+			return e
+		}
+		if stopped = failed != nil; stopped {
+			return x.tell(ctx, tx, tenant, intent, "intent.failed", failed)
+		}
 		var payment, recipient, event *string
 		var wait int
 		r := provider.Request{IntentID: intent, IdempotencyKey: intent}
@@ -50,6 +60,9 @@ func (x Executions) Begin(ctx context.Context, tenant, intent string, lease time
 		out.Request, out.Wait = r, time.Duration(wait)*time.Second
 		return x.tell(ctx, tx, tenant, intent, "intent.processing", event)
 	})
+	if e == nil && stopped {
+		e = ErrNotFound
+	}
 	return
 }
 

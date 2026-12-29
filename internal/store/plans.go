@@ -97,14 +97,14 @@ func (f Financial) CreatePlan(ctx context.Context, p identity.Principal, in fina
 		if e = tx.QueryRow(ctx, "select gen_random_uuid()::text").Scan(&id); e != nil {
 			return e
 		}
-		if e = f.rehearse(ctx, tx, p.TenantID, Actor(p), id, in.Reason, in.Steps); e != nil {
+		if e = f.rehearse(ctx, tx, p.TenantID, Actor(p), p.Role, id, in.Reason, in.Steps); e != nil {
 			return e
 		}
 		reference := in.Reference
 		if reference == "" {
 			reference = "PLN-" + strings.ToUpper(strings.ReplaceAll(id, "-", ""))
 		}
-		_, e = tx.Exec(ctx, "insert into cufs.plans(tenant_id,mode,id,reference,reason,maker,request_key,request_hash) values($1,'sandbox',$2,$3,$4,$5,$6,$7)", p.TenantID, id, reference, in.Reason, Actor(p), key, hash)
+		_, e = tx.Exec(ctx, "insert into cufs.plans(tenant_id,mode,id,reference,reason,maker,maker_role,request_key,request_hash) values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8)", p.TenantID, id, reference, in.Reason, Actor(p), p.Role, key, hash)
 		if isUnique(e) {
 			return ErrConflict
 		}
@@ -131,12 +131,12 @@ func (f Financial) CreatePlan(ctx context.Context, p identity.Principal, in fina
 }
 
 // rehearse does every step and takes it all back, so that a plan which cannot work is refused before anybody approves it.
-func (f Financial) rehearse(ctx context.Context, tx pgx.Tx, tenant, maker, plan, reason string, steps []financial.PlanStep) error {
+func (f Financial) rehearse(ctx context.Context, tx pgx.Tx, tenant, maker, role, plan, reason string, steps []financial.PlanStep) error {
 	stage, e := tx.Begin(ctx)
 	if e != nil {
 		return e
 	}
-	_, e = f.prepare(ctx, stage, tenant, maker, plan, reason, steps)
+	_, e = f.prepare(ctx, stage, tenant, maker, role, plan, reason, steps)
 	if back := stage.Rollback(ctx); e == nil {
 		e = back
 	}
@@ -145,7 +145,7 @@ func (f Financial) rehearse(ctx context.Context, tx pgx.Tx, tenant, maker, plan,
 
 // prepare posts the splits and asks for the payouts and the refund, which holds their money. It gives the number of the
 // entry or request of each step. Together, or not at all: the caller holds the payoutLock.
-func (f Financial) prepare(ctx context.Context, tx pgx.Tx, tenant, maker, plan, reason string, steps []financial.PlanStep) (made []string, e error) {
+func (f Financial) prepare(ctx context.Context, tx pgx.Tx, tenant, maker, role, plan, reason string, steps []financial.PlanStep) (made []string, e error) {
 	made = make([]string, len(steps))
 	for i, s := range steps {
 		if s.Type == "split" {
@@ -161,7 +161,7 @@ func (f Financial) prepare(ctx context.Context, tx pgx.Tx, tenant, maker, plan, 
 		if e = tx.QueryRow(ctx, "select gen_random_uuid()::text").Scan(&made[i]); e != nil {
 			return nil, e
 		}
-		if _, e = f.request(ctx, tx, tenant, maker, made[i], s.Request(reason)); e != nil {
+		if _, e = f.request(ctx, tx, tenant, maker, role, made[i], s.Request(reason)); e != nil {
 			return nil, e
 		}
 	}
@@ -234,7 +234,11 @@ func (f Financial) start(ctx context.Context, tx pgx.Tx, p identity.Principal, q
 	if e = json.Unmarshal(q.Steps, &steps); e != nil {
 		return 0, e
 	}
-	made, e := f.prepare(ctx, tx, p.TenantID, q.CreatedBy, q.ID, q.Reason, steps)
+	var role string
+	if e = tx.QueryRow(ctx, "select coalesce(maker_role,'') from cufs.plans where tenant_id=$1 and mode='sandbox' and id=$2", p.TenantID, q.ID).Scan(&role); e != nil {
+		return 0, e
+	}
+	made, e := f.prepare(ctx, tx, p.TenantID, q.CreatedBy, role, q.ID, q.Reason, steps)
 	if e != nil {
 		return 0, e
 	}
