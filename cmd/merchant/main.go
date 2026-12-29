@@ -26,10 +26,17 @@ const usage = `Usage:
   merchant set    -merchant <merchant ID> -user <email> -role <role>
   merchant remove -merchant <merchant ID> -user <email>
   merchant maximum -merchant <merchant ID, or all> -kind <refund or transfer> -payment <kobo> -day <kobo> -month <kobo> -reason <text>
+  merchant risk    -merchant <merchant ID, or all> -kind <payment, refund, transfer or settlement> -stop <kobo> -review <kobo> -count <number> -wait <hours> -reason <text>
+  merchant cases
+  merchant decide  -merchant <merchant ID> -request <request ID> -decision <allow or stop> -by <your name> -reason <text>
   merchant list
 
 A maximum is the most that may leave a shop, whatever limits it sets itself. Write none for no maximum of that sort.
 What is set for one shop replaces, for that shop, what is set for all.
+
+A risk rule works the same way. Above -stop nothing runs. Above -review, or after -count requests in 24 hours, each one waits
+until a person decides it here; cases lists them. -wait is how long a new recipient, or a changed settlement account, waits.
+A payment can only be stopped, and a settlement can only wait: write none for the rest.
 
 Give the code from invite to that person only. It works once, for 24 hours.
 Before reset-second-step, make sure who is asking: speak to the person, do not trust an email.
@@ -52,25 +59,30 @@ func run(args []string, out io.Writer) error {
 	name, owner, email := f.String("name", "", ""), f.String("owner", "", ""), f.String("email", "", "")
 	merchant, user, role := f.String("merchant", "", ""), f.String("user", "", ""), f.String("role", "", "")
 	kind, payment, day, month, reason := f.String("kind", "", ""), f.String("payment", "", ""), f.String("day", "", ""), f.String("month", "", ""), f.String("reason", "", "")
+	stop, review, count, wait := f.String("stop", "", ""), f.String("review", "", ""), f.String("count", "", ""), f.String("wait", "", "")
+	request, decision, by := f.String("request", "", ""), f.String("decision", "", ""), f.String("by", "", "")
 	if f.Parse(args[1:]) != nil || f.NArg() > 0 {
 		return help
 	}
 	given := []string{}
 	f.Visit(func(x *flag.Flag) { given = append(given, x.Name) })
 	// Visit returns the options in alphabetical order.
-	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
+	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "cases": "", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
 	if !known || strings.Join(given, " ") != want {
 		return help
 	}
-	maximum := financial.Maximum{Kind: *kind}
-	if args[0] == "maximum" {
-		for text, to := range map[*string]**int64{payment: &maximum.PerPayment, day: &maximum.PerDay, month: &maximum.PerMonth} {
+	maximum, rule := financial.Maximum{Kind: *kind}, financial.RiskRule{Kind: *kind}
+	if numbers := map[string]map[*string]**int64{
+		"maximum": {payment: &maximum.PerPayment, day: &maximum.PerDay, month: &maximum.PerMonth},
+		"risk":    {stop: &rule.StopOver, review: &rule.ReviewOver, count: &rule.ReviewCount, wait: &rule.WaitHours},
+	}[args[0]]; numbers != nil {
+		for text, to := range numbers {
 			if *text == "none" {
 				continue
 			}
 			n, e := strconv.ParseInt(*text, 10, 64)
 			if e != nil {
-				return errors.New("write amounts in kobo, in digits only, or none")
+				return errors.New("write whole numbers in digits only (amounts in kobo), or none")
 			}
 			*to = &n
 		}
@@ -112,6 +124,14 @@ func run(args []string, out io.Writer) error {
 	case "maximum":
 		e = m.SetMaximum(ctx, *merchant, maximum, *reason)
 		result = map[string]any{"merchant_id": *merchant, "maximum": maximum}
+	case "risk":
+		e = m.SetRiskRule(ctx, *merchant, rule, *reason)
+		result = map[string]any{"merchant_id": *merchant, "rule": rule}
+	case "cases":
+		result, e = m.RiskCases(ctx)
+	case "decide":
+		e = m.DecideRisk(ctx, *merchant, *request, *decision, *by, *reason)
+		result = map[string]string{"merchant_id": *merchant, "request_id": *request, "decision": *decision}
 	case "list":
 		result, e = m.List(ctx)
 	}

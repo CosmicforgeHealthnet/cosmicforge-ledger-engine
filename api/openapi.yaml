@@ -4521,7 +4521,9 @@ components:
         state: {type: string, enum: [approval_pending, approved, rejected, processing, succeeded, failed], description: Only succeeded means paid. approved and processing are on their way.}
         reason: {type: string}
         decision_reason: {type: string}
-        failure_reason: {type: string, description: Why the bank did not carry it out. Only with failed.}
+        failure_reason: {type: string, description: Why it was not carried out. Only with failed.}
+        hold: {type: string, enum: [waiting, in_review], description: 'Only with approved, when it is not sent yet. waiting - its recipient is new, see hold_until. in_review - CosmicForge looks at it first. Left out otherwise.'}
+        hold_until: {type: string, format: date-time, description: Until when a new recipient waits}
         from_shares: {type: boolean, description: Paid from what its recipient got from split payments. Left out when false.}
         created_by: {type: string}
         created_at: {type: string, format: date-time}

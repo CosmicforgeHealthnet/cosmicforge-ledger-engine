@@ -154,6 +154,16 @@ CosmicForge can set a maximum above these, which no shop can change. Amounts are
 
     merchant maximum -merchant all -kind transfer -payment 100000000 -day 500000000 -month none -reason "First maximum"
 
+## Risk checks
+
+CosmicForge can have large, frequent or stopped amounts held back, and make new recipients wait. No rule is set at first. Amounts are in kobo:
+
+    merchant risk -merchant all -kind transfer -stop none -review 100000000 -count 50 -wait 24 -reason "First rule"
+    merchant cases
+    merchant decide -merchant <merchant ID> -request <request ID> -decision allow -by "Ada" -reason "Called the shop"
+
+An approved payout that is held shows `"hold":"waiting"` with `hold_until`, or `"hold":"in_review"`. A stopped one fails with "Stopped by a risk check" and its money is free again. A payment above `-stop` is refused with `stopped_by_risk_check`, and a settlement soon after a change of the default account with `bank_account_too_new`.
+
 # Saved cards
 
     POST /v1/merchants/{tenant}/checkout-sessions   {"amount_minor":500000,"return_url":"…","customer_id":"…","save_card":true}

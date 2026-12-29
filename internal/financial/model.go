@@ -143,6 +143,10 @@ type Intent struct {
 	DecisionReason string `json:"decision_reason,omitempty"`
 	// FailureReason says why an approved refund or transfer could not be sent.
 	FailureReason string `json:"failure_reason,omitempty"`
+	// Hold says why an approved refund or transfer is not sent yet: waiting, because its recipient is new, or in_review,
+	// because CosmicForge looks at it first.
+	Hold      string `json:"hold,omitempty"`
+	HoldUntil string `json:"hold_until,omitempty"`
 	// Refunds of a payment that were given back, and those still under way. Together they can never exceed it.
 	RefundedMinor      int64 `json:"refunded_minor,omitempty"`
 	RefundPendingMinor int64 `json:"refund_pending_minor,omitempty"`

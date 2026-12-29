@@ -86,16 +86,17 @@ const (
 )
 
 // intentColumns is every column of an intent.
-var intentColumns = columns + ",intents.from_shares,case intents.kind when 'payment' then " + shared("intents", "id") + " else 0 end"
+var intentColumns = columns + ",intents.from_shares,case intents.kind when 'payment' then " + shared("intents", "id") + ` else 0 end,(select array[c.state,to_char(c.wait_until at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')] from cufs.risk_checks c
+  where (c.tenant_id,c.mode,c.intent_id)=(intents.tenant_id,intents.mode,intents.id) and c.state<>'allowed' and intents.state='approved')`
 
 func scan(row pgx.Row) (financial.Intent, error) {
 	var i financial.Intent
 	var at, changed time.Time
 	var recipient string
-	var payee []*string
+	var payee, hold []*string
 	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
 		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FailureReason, &i.FeeMinor, &i.Tariff, &i.Settlement,
-		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail, &i.FromShares, &i.SharedMinor)
+		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail, &i.FromShares, &i.SharedMinor, &hold)
 	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound
@@ -108,6 +109,12 @@ func scan(row pgx.Row) (financial.Intent, error) {
 			}
 		}
 		i.Recipient = &p
+	}
+	// A case that was just stopped still counts as looked at, until the worker acts on it.
+	if e == nil && len(hold) == 2 {
+		if i.Hold = "in_review"; hold[1] != nil {
+			i.Hold, i.HoldUntil = "waiting", *hold[1]
+		}
 	}
 	if i.State == "sandbox_confirmed" { // its last change
 		i.SettlesOn = AvailableOn(lagosDate(changed)).Format(time.DateOnly)
@@ -264,7 +271,11 @@ func (f Financial) request(ctx context.Context, tx pgx.Tx, tenant, actor, role, 
 			return out, ErrNotEnoughFunds
 		}
 	}
-	if in.Kind != "payment" { // both kinds have the payoutLock by now
+	if in.Kind == "payment" {
+		if e = paymentAllowed(ctx, tx, tenant, in.AmountMinor); e != nil {
+			return out, e
+		}
+	} else { // both kinds have the payoutLock by now
 		if e = withinLimits(ctx, tx, tenant, actor, role, in.Kind, in.AmountMinor); e != nil {
 			return out, e
 		}

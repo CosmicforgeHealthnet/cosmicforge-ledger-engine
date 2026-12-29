@@ -187,6 +187,9 @@ func (f Financial) ChargeSavedCard(ctx context.Context, p identity.Principal, ca
 		if reference == "" {
 			reference = financial.SystemReference("payment", id)
 		}
+		if e = paymentAllowed(ctx, tx, p.TenantID, in.AmountMinor); e != nil {
+			return e
+		}
 		_, e = tx.Exec(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,application_id,customer_id,channel,card_id)
     values($1,'sandbox',$2,'payment',$3,$4,$5,'created',$6,nullif($7,'')::uuid,$8::uuid,'card',$9::uuid)`,
 			p.TenantID, id, in.AmountMinor, in.Currency, reference, Actor(p), in.ApplicationID, c.CustomerID, card)
