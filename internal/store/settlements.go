@@ -28,8 +28,8 @@ type Settlement struct {
 	Due       string     `json:"due"`
 	Gross     string     `json:"gross_minor"`
 	Fees      string     `json:"fees_minor"`
-	Refunds   string     `json:"refunds_minor"`   // held for refunds
-	Transfers string     `json:"transfers_minor"` // held for transfers
+	Refunds   string     `json:"refunds_minor"`   // given back, or held for it, of this batch's payments and since the last settlement
+	Transfers string     `json:"transfers_minor"` // sent since the last settlement, or held for it
 	Disputes  string     `json:"disputes_minor"`  // held for open disputes
 	Earlier   string     `json:"earlier_minor"`   // left from before; below zero when it must first make up for a shortfall or a lost dispute
 	Amount    string     `json:"amount_minor"`
@@ -89,16 +89,17 @@ func (b batch) amount() int64 {
 // openBatches gives the batches that are not paid yet, the first one due first. Everything already due is one batch.
 func openBatches(ctx context.Context, tx pgx.Tx, tenant string, at time.Time) (out []batch, e error) {
 	today := lagosDate(at)
-	rows, e := tx.Query(ctx, "select "+confirmedOn+",count(*),sum(intents.amount_minor)::bigint,coalesce(sum(intents.fee_minor),0)::bigint "+unsettled+" group by 1 order by 1", tenant)
+	rows, e := tx.Query(ctx, "select "+confirmedOn+",count(*),sum(intents.amount_minor)::bigint,coalesce(sum(intents.fee_minor),0)::bigint,coalesce(sum("+returned+"),0)::bigint "+unsettled+" group by 1 order by 1", tenant)
 	if e != nil {
 		return nil, e
 	}
 	defer rows.Close()
-	var open int64 // what the unpaid payments brought in
+	var returns int64      // what refunds take back of the unpaid payments
+	var open, excess int64 // what the unpaid payments brought in; what refunds take beyond that
 	for rows.Next() {
 		var day time.Time
-		var n, gross, fees int64
-		if e = rows.Scan(&day, &n, &gross, &fees); e != nil {
+		var n, gross, fees, back int64
+		if e = rows.Scan(&day, &n, &gross, &fees, &back); e != nil {
 			return nil, e
 		}
 		due := AvailableOn(day)
@@ -108,6 +109,12 @@ func openBatches(ctx context.Context, tx pgx.Tx, tenant string, at time.Time) (o
 		}
 		b := &out[len(out)-1]
 		b.gross, b.fees, b.payments = b.gross+gross, b.fees+fees, b.payments+n
+		if !ready { // a later day never owes; the first batch makes up for it
+			over := max(0, back-(gross-fees))
+			back, excess = back-over, excess+over
+		}
+		b.refunds += back
+		returns += back
 		open += gross - fees
 	}
 	if e = rows.Err(); e != nil || len(out) == 0 {
@@ -117,8 +124,19 @@ func openBatches(ctx context.Context, tx pgx.Tx, tenant string, at time.Time) (o
 	if e != nil {
 		return nil, e
 	}
-	// The first batch carries what is held and what is left from before. A shortfall moves on to the next.
-	out[0].refunds, out[0].transfers, out[0].disputes, out[0].earlier = m.refunds, m.transfers, m.disputes, m.total-open
+	// What else went out since the last settlement, or waits to: transfers, and refunds of payments that were settled before.
+	var refunds, transfers int64
+	if e = tx.QueryRow(ctx, `select coalesce(sum(i.amount_minor) filter (where i.kind='refund'),0)::bigint,coalesce(sum(i.amount_minor) filter (where i.kind='transfer'),0)::bigint
+   from cufs.intents i left join cufs.executions x on (x.tenant_id,x.mode,x.intent_id)=(i.tenant_id,i.mode,i.id) where i.tenant_id=$1 and i.mode='sandbox' and i.kind in ('refund','transfer')
+   and (i.state in `+held+` or (i.state='succeeded' and x.finished_at>coalesce((select max(s.paid_at) from cufs.settlements s where s.tenant_id=$1 and s.mode='sandbox'),'-infinity')))
+   and (i.payment_id is null or exists(select 1 from cufs.settlement_payments s where (s.tenant_id,s.mode,s.payment_id)=(i.tenant_id,i.mode,i.payment_id)))`, tenant).Scan(&refunds, &transfers); e != nil {
+		return nil, e
+	}
+	refunds += excess
+	// The first batch carries those, what is held and what is left from before. A shortfall moves on to the next.
+	out[0].refunds, out[0].transfers, out[0].disputes = out[0].refunds+refunds, transfers, m.disputes
+	// All batches together are exactly the money that is not held.
+	out[0].earlier = m.total - m.held() - (open - returns - refunds - transfers - m.disputes)
 	for i := 1; i < len(out); i++ {
 		out[i].earlier = min(0, out[i-1].amount())
 	}

@@ -10,7 +10,7 @@ server would, then checks that CUFS did what it promises. No money moves.
 | Timeout, then verified success | The simulated bank does not answer; verification then says succeeded; the confirmation comes twice | Succeeded once, no duplicate charge |
 | Duplicate request / idempotency | The same request twice with one `Idempotency-Key` | The first payment again, marked as a replay |
 | Amount or currency mismatch | The key reused for another amount, and a payment in USD | Both refused; one payment exists |
-| Partial refund | ₦4,000.00 of a ₦10,000.00 payment, approved by a second test person | Approved, ₦6,000.00 still refundable, `refund.succeeded` |
+| Partial refund | ₦4,000.00 of a ₦10,000.00 payment, approved by a second test person | Approved, ₦6,000.00 still refundable, then `refund.succeeded` |
 | Settlement mismatch | A simulated bank statement ₦1.00 short of what CUFS expects | Flagged; nothing paid or reconciled |
 
 The records stay: they show in Payments and Balances, join settlements, and their webhooks are sent, so you can
@@ -96,9 +96,27 @@ read. Checks are limited to 60 a minute and additions to 300 an hour per shop.
 A payout is a transfer to a recipient. A shop's server asks for it with its secret key and an `Idempotency-Key`;
 owners and makers can ask too, with a recent second step. It takes money that is available now and holds it.
 Then an owner or checker approves or rejects it on the Transfers page (or `POST /intents/{id}/approve`), and is
-told by email that one is waiting. Approved, it counts as paid in the sandbox and `payout.succeeded` is sent;
-rejected, `payout.failed`. The webhook carries the recipient with its reference, so the shop knows whose
+told by email that one is waiting. Approved is not paid yet: the simulated bank carries it out, normally within
+seconds, and then its state is `succeeded` and `payout.succeeded` is sent. When it was rejected, or the bank refused
+it, `payout.failed` is sent; `decision_reason` or `failure_reason` says why. The webhook carries the recipient with its reference, so the shop knows whose
 withdrawal it was. A recipient that was disabled gets no new payout, and a waiting one can then only be rejected.
+
+# Results of refunds and transfers
+
+An approved refund or transfer goes `approved`, `processing`, then `succeeded` or `failed`. The balance changes only
+on `succeeded`; until then the money is held, and after `failed` it is free again. These exact amounts give special
+results:
+
+| Amount | Result |
+|---|---|
+| ₦101.01 (`10101`) | The bank refuses it: `failed` |
+| ₦102.02 (`10202`) | No answer at first, then `succeeded` |
+| ₦103.03 (`10303`) | No answer at first, then `failed` |
+| ₦104.04 (`10404`) | Never an answer: it stays `processing` with its money held, and is asked about again and again |
+| anything else | `succeeded` |
+
+A refund or transfer needs money in the balance (`not_enough_available`, 409). The fee of a payment is not given back, so
+a full refund may take the balance below zero by that fee; the next payments make up for it.
 
 # Saved cards
 

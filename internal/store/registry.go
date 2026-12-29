@@ -54,7 +54,7 @@ func (f Financial) RegistryList(ctx context.Context, p identity.Principal, kind,
 		}
 		rows, e := tx.Query(ctx, fmt.Sprintf(`select y.id::text,y.name,y.created_at,s.last,coalesce(s.paid,0)::int,coalesce(s.collected,0)::text,
    (select coalesce(sum(i.amount_minor),0)::text from cufs.intents i join cufs.intents o on (o.tenant_id,o.mode,o.id)=(i.tenant_id,i.mode,i.payment_id)
-    where i.tenant_id=$1 and i.mode='sandbox' and i.state='approved' and o.%[1]s=y.id),y.email
+    where i.tenant_id=$1 and i.mode='sandbox' and i.state='succeeded' and o.%[1]s=y.id),y.email
    from (select x.id,x.%[2]s as name,x.created_at,%[4]s as email%[3]s) y
    left join (select %[1]s as id,max(created_at) as last,count(*) filter (where state='sandbox_confirmed') as paid,sum(amount_minor) filter (where state='sandbox_confirmed') as collected
     from cufs.intents where tenant_id=$1 and mode='sandbox' and %[1]s is not null group by 1) s on s.id=y.id

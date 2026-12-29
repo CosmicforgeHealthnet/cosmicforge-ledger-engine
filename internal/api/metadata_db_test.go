@@ -45,7 +45,8 @@ func TestCheckoutMetadata(t *testing.T) {
 	refund := c.do("maker", "POST", "/intents", refundBody(payment, "1000"))
 	c.want(refund, 201, "")
 	c.want(c.do("checker", "POST", "/intents/"+refund.Body["id"].(string)+"/approve", `{"reason":"ok"}`), 200, "")
-	if _, data := c.hook(refund.Body["id"].(string), "intent.approved"); data["metadata"].(map[string]any)["type"] != "booking" {
+	testdb.Execute(t, c.ID, refund.Body["id"].(string))
+	if _, data := c.hook(refund.Body["id"].(string), "intent.succeeded"); data["metadata"].(map[string]any)["type"] != "booking" {
 		t.Fatal(data)
 	}
 

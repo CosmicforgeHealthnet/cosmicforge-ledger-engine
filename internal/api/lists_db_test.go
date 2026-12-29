@@ -70,6 +70,7 @@ func TestRecordsAreFilteredAndAddedUp(t *testing.T) {
 	part, full := refund("REF-PART", a, 300), refund("REF-FULL", b, 500)
 	refund("REF-WAIT", a, 100)
 	c.made("checker", "/intents/"+part+"/approve", `{"reason":"Checked"}`)
+	testdb.Execute(t, c.ID, part)
 	c.made("checker", "/intents/"+full+"/reject", `{"reason":"No"}`)
 	testdb.Fund(t, testdb.Migrator(t), c.ID, 60100)
 	c.made("maker", "/intents", `{"kind":"transfer","amount_minor":100,"currency":"NGN","reference":"TRF-1","reason":"Rent"}`)

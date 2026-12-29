@@ -68,6 +68,16 @@ assert batches and batches[0]["state"]=="draft" and req("GET",p+"/settlements/"+
 req("POST",p+"/settlements/simulate-pay","maker",{"amount_minor":"1"},status=403)
 req("POST",p+"/applications","developer",{"value":"Synthetic application "+uuid.uuid4().hex},status=201)
 req("POST",p+"/customers","owner",{"value":"SYN-"+uuid.uuid4().hex},status=201)
-assert int(req("GET",p+"/balances","owner")["simulated_payable_minor"])==balance
+# The worker carries out the approved refund: the money leaves the balance once, and only then.
+for i in range(60):
+    done=req("GET",p+"/intents/"+refund["id"],"owner")
+    if done["state"]=="succeeded": break
+    assert done["state"] in ("approved","processing"), done
+    time.sleep(1)
+assert done["state"]=="succeeded", "the worker did not carry out the refund"
+paid=req("GET",p+"/intents/"+id,"owner")
+assert paid["refunded_minor"]==100 and paid.get("refund_pending_minor",0)==0
+after=req("GET",p+"/balances","owner")
+assert int(after["simulated_payable_minor"])==balance-100, "the refund did not leave the balance once"
 assert req("GET","/v1/capabilities")["live_enabled"] is False
-print("PASS: authentication, cross-tenant isolation, idempotency and concurrent requests, balanced sandbox posting, approvals, live guard, registry")
+print("PASS: authentication, cross-tenant isolation, idempotency and concurrent requests, balanced sandbox posting, approvals, refund execution, live guard, registry")

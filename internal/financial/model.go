@@ -86,16 +86,27 @@ func validReason(v string) bool {
 
 // Fee is the part of an amount that a rate takes, in whole kobo. Half a kobo is rounded up.
 func Fee(amountMinor, basisPoints int64) int64 { return (amountMinor*basisPoints + 5000) / 10000 }
+
+// The states of a refund or transfer. Approved is only permission: the money has left when it succeeded.
+const (
+	ApprovalPending = "approval_pending"
+	Approved        = "approved"
+	Rejected        = "rejected"
+	Processing      = "processing" // the provider was asked, and its answer is not final yet
+	Succeeded       = "succeeded"
+	Failed          = "failed"
+)
+
 func InitialState(kind string) string {
 	if kind == "payment" {
 		return "created"
 	}
-	return "approval_pending"
+	return ApprovalPending
 }
 
 // CanDecide keeps people from approving what they asked for themselves. Only an owner may do that.
 func CanDecide(state, maker, checker string, owner bool) bool {
-	return state == "approval_pending" && maker != "" && checker != "" && (maker != checker || owner)
+	return state == ApprovalPending && maker != "" && checker != "" && (maker != checker || owner)
 }
 func ActionKey(s string) bool {
 	return strings.EqualFold(s, "approve") || strings.EqualFold(s, "reject")
@@ -125,7 +136,9 @@ type Intent struct {
 	Channel        string `json:"channel,omitempty"`
 	Reason         string `json:"reason,omitempty"`
 	DecisionReason string `json:"decision_reason,omitempty"`
-	// Approved and waiting refunds of a payment. Together they can never exceed it.
+	// FailureReason says why an approved refund or transfer could not be sent.
+	FailureReason string `json:"failure_reason,omitempty"`
+	// Refunds of a payment that were given back, and those still under way. Together they can never exceed it.
 	RefundedMinor      int64 `json:"refunded_minor,omitempty"`
 	RefundPendingMinor int64 `json:"refund_pending_minor,omitempty"`
 	// FeeMinor is what CosmicForge Pay takes, by the price list named in Tariff. No tariff: confirmed before there were fees.

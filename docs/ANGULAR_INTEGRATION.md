@@ -9,11 +9,11 @@ Connected screens: Overview, Balances, Settlements, Settlement accounts, Dispute
 | Overview | GET summary, balances and intents | Fees, available and pending funds |
 | Transactions | GET intents with search, filters and pages; simulate-confirm and simulate-fail | Payment legs |
 | Transaction details | GET intents/{id}, truth | Evidence timeline |
-| Refunds | POST intents kind refund with payment_id, capped at the payment, checker approval | Refund execution and ledger posting |
+| Refunds | POST intents kind refund with payment_id, capped at the payment, checker approval, simulated execution with ledger posting | A real provider |
 | Customers | GET/POST customers with search and totals | Privacy-safe verified customer identity |
 | Balances | GET balances: available, pending until the next working day, held; GET intents for the activity | Public holidays |
 | Settlements | GET settlements and their payments; simulate-pay and simulate-match | Real payouts and bank statements, smallest payout, automatic payout |
-| Transfers | POST intents kind transfer, checker approval | Beneficiary verification, reserves, dispatch |
+| Transfers | POST intents kind transfer, checker approval, simulated execution with ledger posting | Beneficiary verification, a real provider |
 | Settlement accounts | GET/POST settlement-accounts, request a default, approve or reject | Ownership check with the bank, cooling-off period |
 | Disputes | GET disputes, files and statement, submit, accept; simulate-open and simulate-outcome | Cases and deadlines from a real bank, deadline reminders, file storage outside the database, virus scan |
 | Reports | None | Async jobs and authorisation |
@@ -28,4 +28,4 @@ Connected screens: Overview, Balances, Settlements, Settlement accounts, Dispute
 | Security/notifications | Second step, sessions, notifications and email choices | SMS, push |
 | Pricing/policy | GET pricing; fee_minor and tariff on each confirmed payment | Approved live prices, caps, taxes, agreements |
 
-All UI mutations use genuine authorisation and validated contracts. Only synthetic payment confirmation is available. Refund/transfer approved status MUST NOT present "paid/refunded/settled". No raw PAN, CVV or real identity evidence. Bank accounts are test details: only the bank, the account name and the last four digits are kept. Use application-level scoping, issuer-specific login and server-side membership endpoints before connecting the UI to real merchants.
+All UI mutations use genuine authorisation and validated contracts. Only synthetic payment confirmation is available. Refund/transfer approved or processing status MUST NOT present "paid/refunded/settled"; only succeeded does, as a sandbox result. No raw PAN, CVV or real identity evidence. Bank accounts are test details: only the bank, the account name and the last four digits are kept. Use application-level scoping, issuer-specific login and server-side membership endpoints before connecting the UI to real merchants.

@@ -21,13 +21,16 @@ func TestRefundWebhooks(t *testing.T) {
 	c.state(c.pay(token, "card", card("4111111111111111")), "paid")
 
 	for _, x := range []struct{ decision, event, typ, status string }{
-		{"approve", "intent.approved", "refund.succeeded", "succeeded"},
+		{"approve", "intent.succeeded", "refund.succeeded", "succeeded"},
 		{"reject", "intent.rejected", "refund.failed", "failed"},
 	} {
 		asked := c.with(secret, "POST", "/intents", `{"kind":"refund","amount_minor":1000,"currency":"NGN","payment_id":"`+payment+`","reason":"Appointment cancelled"}`, "Idempotency-Key", testdb.Key())
 		c.want(asked, 201, "")
 		id := asked.Body["id"].(string)
 		c.want(c.do("checker", "POST", "/intents/"+id+"/"+x.decision, `{"reason":"Checked with the customer"}`), 200, "")
+		if x.decision == "approve" {
+			testdb.Execute(t, c.ID, id)
+		}
 		typ, data := c.hook(id, x.event)
 		if typ != x.typ || data["object"] != "refund" || data["id"] != id || data["status"] != x.status || data["amount_minor"] != float64(1000) ||
 			data["payment_id"] != payment || data["payment_reference"] != order || data["application_id"] != app || data["customer_id"] != customer ||

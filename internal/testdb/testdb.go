@@ -9,10 +9,12 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/cosmicforge-fintech/cufs/internal/config"
 	"github.com/cosmicforge-fintech/cufs/internal/identity"
 	"github.com/cosmicforge-fintech/cufs/internal/jobs"
+	"github.com/cosmicforge-fintech/cufs/internal/provider"
 	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/jackc/pgx/v5"
@@ -129,6 +131,30 @@ func Fund(t testing.TB, migrator *pgxpool.Pool, tenant string, amount int64) (pa
 		t.Fatal(e)
 	}
 	return payment
+}
+
+// Executions builds the worker's side of refunds and transfers, with the worker's own database rights.
+func Executions(t testing.TB) store.Executions {
+	t.Helper()
+	pool := Worker(t)
+	return store.Executions{Pool: pool, Queue: publisher(t, pool).Queue}
+}
+
+// Execute carries out an approved refund or transfer as the worker does, with the simulated bank.
+func Execute(t testing.TB, tenant, intent string) {
+	t.Helper()
+	ctx, x := context.Background(), Executions(t)
+	taken, e := x.Begin(ctx, tenant, intent, time.Minute)
+	if e != nil {
+		t.Fatal(e)
+	}
+	answer, e := provider.Simulator{}.Execute(ctx, taken.Request)
+	if e == nil {
+		e = x.Finish(ctx, tenant, intent, answer)
+	}
+	if e != nil {
+		t.Fatal(e)
+	}
 }
 
 func Hash(token string) string {

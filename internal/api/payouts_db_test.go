@@ -87,13 +87,17 @@ func TestPayoutsFromAShopServer(t *testing.T) {
 	if done.Body["state"] != "approved" || done.Body["decision_reason"] != "Earnings checked" {
 		t.Fatal(done.Body)
 	}
-	typ, data := c.hook(id, "intent.approved")
+	testdb.Execute(t, c.ID, id)
+	if sent := c.with(secret, "GET", "/payouts/"+id, ""); sent.Body["state"] != "succeeded" {
+		t.Fatal(sent.Body)
+	}
+	typ, data := c.hook(id, "intent.succeeded")
 	if typ != "payout.succeeded" || data["object"] != "payout" || data["status"] != "succeeded" || data["amount_minor"] != float64(4000) ||
 		data["recipient"].(map[string]any)["reference"] != "seller:42" || data["recipient"].(map[string]any)["account_name"] == "" {
 		t.Fatal(typ, data)
 	}
 	if b := c.do("owner", "GET", "/balances", ""); b.Body["available_minor"] != "6000" {
-		t.Fatal("an approved payout leaves the balance", b.Body)
+		t.Fatal("a payout leaves the balance", b.Body)
 	}
 }
 
