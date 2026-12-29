@@ -205,6 +205,6 @@ func (s Service) decideLedgerChange(decision string) http.HandlerFunc {
 			return
 		}
 		out, e := s.Finance.DecideLedgerChange(r.Context(), principal(r), id, decision, reason)
-		s.books(w, r, 200, out, e)
+		s.compared(w, r, 200, out, e)
 	}
 }

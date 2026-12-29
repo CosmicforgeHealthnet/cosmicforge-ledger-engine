@@ -3864,6 +3864,230 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/bank-statements:
+    get:
+      operationId: listBankStatements
+      description: >-
+        The statements of the bank that were imported, the newest first, and how many of their lines were found in the ledger. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/BankStatement'}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: importBankStatement
+      description: >-
+        Imports a statement for finished days and matches every line whose reference and amount are in the ledger. A paid settlement that is found becomes reconciled. The first statement may start on any day; each later one starts the day after the last one, with its closing balance. A statement cannot be taken back. Owner or sandbox_operator with a recent second step. Errors - invalid_bank_statement (422, also when the lines do not add up), day_not_over, statement_does_not_follow (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewBankStatement'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BankStatement'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/bank-statements/sample:
+    get:
+      operationId: sampleBankStatement
+      description: >-
+        What the test bank would send for the days without a statement - exactly what the ledger expects. Change a line and import it to see a difference. Owner or sandbox_operator. Error - no_new_days (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NewBankStatement'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/bank-statements/{id}/lines:
+    get:
+      operationId: listBankLines
+      description: >-
+        The lines of a statement, each with the ledger entries it stands for. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/BankLine'}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/bank-statements/{id}/lines/{line}/match:
+    post:
+      operationId: matchBankLine
+      description: >-
+        Says by hand which ledger entries a line stands for. The ledger does not change, so together they must have the amount of the line. Owner or sandbox_operator with a recent second step. Errors - invalid_match (422), different_amount, already_matched, correction_waiting (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      - name: line
+        in: path
+        required: true
+        schema: {type: integer, minimum: 1, maximum: 1000}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewBankMatch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {statement_id: {type: string, format: uuid}, line: {type: integer}, entry_ids: {type: array, items: {type: string, format: uuid}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/bank-statements/{id}/lines/{line}/correct:
+    post:
+      operationId: correctBankLine
+      description: >-
+        Asks to correct the ledger by what is missing from entry_ids to the amount of the line. It changes nothing until an owner or checker approves the ledger request; then the correction and the entries are matched with the line. Owner or sandbox_operator with a recent second step. Errors - invalid_match (422), wrong_direction, already_matched, correction_waiting, not_enough_available (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      - name: line
+        in: path
+        required: true
+        schema: {type: integer, minimum: 1, maximum: 1000}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewBankCorrection'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LedgerRequest'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/bank-differences:
+    get:
+      operationId: listBankDifferences
+      description: >-
+        The balance of the bank and of the ledger up to the last statement, and everything that explains why they are not the same, the oldest first. bank_minor - ledger_minor = opening_difference_minor + every difference_minor. Something only the ledger has is corrected with a reversal (requestLedgerChange), or waits for the bank. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BankComparison'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/ledger/accounts:
     get:
       operationId: listLedgerAccounts
@@ -4123,7 +4347,7 @@ paths:
     post:
       operationId: approveLedgerChange
       description: >-
-        Approves a request and posts it at the same moment. Owner or checker with a recent second step; only an owner may decide on their own request. Errors - conflict, not_enough_available (409).
+        Approves a request and posts it at the same moment. Owner or checker with a recent second step; only an owner may decide on their own request. Errors - conflict, not_enough_available, already_matched (409).
       security: *id002
       parameters:
       - name: tenant
@@ -4414,6 +4638,89 @@ components:
               intent_id: {type: string, format: uuid, description: The payout or refund}
               failure_reason: {type: string}
               undo_failure: {type: string}
+    NewBankStatement:
+      type: object
+      required: [from, to, opening_minor, closing_minor, lines]
+      properties:
+        from: {type: string, format: date}
+        to: {type: string, format: date, description: The last day. It must be over in Lagos}
+        opening_minor: {type: integer, format: int64}
+        closing_minor: {type: integer, format: int64, description: opening_minor and all lines together}
+        lines:
+          type: array
+          maxItems: 1000
+          items:
+            type: object
+            required: [day, amount_minor]
+            properties:
+              day: {type: string, format: date}
+              amount_minor: {type: integer, format: int64, description: Above zero the money came in. Below zero it went out}
+              reference: {type: string, maxLength: 200}
+              description: {type: string, maxLength: 200}
+    BankStatement:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        opening_minor: {type: integer, format: int64}
+        closing_minor: {type: integer, format: int64}
+        lines: {type: integer}
+        matched: {type: integer, description: Lines that were found in the ledger}
+        imported_by: {type: string}
+        imported_at: {type: string, format: date-time}
+    BankLine:
+      type: object
+      properties:
+        line: {type: integer}
+        day: {type: string, format: date}
+        amount_minor: {type: integer, format: int64}
+        reference: {type: string}
+        description: {type: string}
+        entry_ids: {type: array, items: {type: string, format: uuid}}
+        matched_how: {type: [string, 'null'], enum: [reference, person, correction, null]}
+        request_id: {type: [string, 'null'], format: uuid, description: A correction that waits for approval}
+    NewBankMatch:
+      type: object
+      required: [entry_ids, reason]
+      properties:
+        entry_ids: {type: array, minItems: 1, maxItems: 50, items: {type: string, format: uuid}}
+        reason: {type: string, minLength: 1, maxLength: 200}
+    NewBankCorrection:
+      type: object
+      required: [kind, reason]
+      properties:
+        kind: {type: string, enum: [money_found, provider_fee, money_returned, pay_tax], description: 'money_found when the bank has more, one of the others when it has less'}
+        entry_ids: {type: array, maxItems: 50, items: {type: string, format: uuid}, description: Empty when the ledger has nothing of the line}
+        reason: {type: string, minLength: 1, maxLength: 200}
+    BankComparison:
+      type: object
+      properties:
+        until: {type: [string, 'null'], format: date, description: The last day with a statement}
+        bank_minor: {type: string}
+        ledger_minor: {type: string}
+        opening_difference_minor: {type: string, description: What was different before the first statement}
+        items: {type: array, items: {$ref: '#/components/schemas/BankDifference'}}
+        total: {type: integer}
+        limit: {type: integer}
+        offset: {type: integer}
+    BankDifference:
+      type: object
+      description: >-
+        not_in_ledger - only the bank has it. wrong_amount - both have it, with another amount. seen_twice - the bank shows it a second time. can_be_matched - the ledger has it by now, and the next import matches it. not_at_bank - only the ledger has it.
+      properties:
+        kind: {type: string, enum: [not_in_ledger, wrong_amount, seen_twice, can_be_matched, not_at_bank]}
+        day: {type: string, format: date}
+        statement_id: {type: [string, 'null'], format: uuid}
+        line: {type: [integer, 'null']}
+        entry_id: {type: [string, 'null'], format: uuid}
+        entry_kind: {type: [string, 'null']}
+        bank_minor: {type: [integer, 'null'], format: int64}
+        ledger_minor: {type: [integer, 'null'], format: int64, description: Empty for an entry outside the days with statements}
+        difference_minor: {type: integer, format: int64, description: Bank less ledger}
+        reference: {type: string}
+        description: {type: string}
+        request_id: {type: [string, 'null'], format: uuid, description: A correction that waits for approval}
     NewLedgerRequest:
       type: object
       required: [kind, reason]
@@ -4437,6 +4744,9 @@ components:
         decision_reason: {type: [string, 'null']}
         decided_at: {type: [string, 'null'], format: date-time}
         posting_id: {type: [string, 'null'], format: uuid, description: The ledger entry that carried it out}
+        statement_id: {type: [string, 'null'], format: uuid, description: The bank statement whose line it corrects}
+        line: {type: [integer, 'null']}
+        entry_ids: {type: array, items: {type: string, format: uuid}, description: The entries that it completes to the amount of that line}
     Problem:
       type: object
       required:

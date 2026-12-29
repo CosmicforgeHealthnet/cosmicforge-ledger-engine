@@ -161,7 +161,8 @@ func run() error {
  GRANT SELECT,INSERT ON cufs.plans,cufs.plan_steps TO cufs_api;
  GRANT UPDATE(state,updated_at,checker,by_owner,decision_reason,decided_at) ON cufs.plans TO cufs_api;
  GRANT UPDATE(state,posting_id,intent_id) ON cufs.plan_steps TO cufs_api;
- GRANT SELECT ON cufs.settled_payments,cufs.ledger_lines,cufs.ledger_periods,cufs.ledger_period_balances TO cufs_api;
+ GRANT SELECT,INSERT ON cufs.bank_statements,cufs.bank_lines,cufs.bank_matches TO cufs_api;
+ GRANT SELECT ON cufs.clearing_entries,cufs.settled_payments,cufs.ledger_lines,cufs.ledger_periods,cufs.ledger_period_balances TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

@@ -303,11 +303,15 @@ type LedgerRequest struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	DecisionReason *string    `json:"decision_reason"`
 	DecidedAt      *time.Time `json:"decided_at"`
-	PostingID      *string    `json:"posting_id"` // the entry that carried it out
+	PostingID      *string    `json:"posting_id"`   // the entry that carried it out
+	StatementID    *string    `json:"statement_id"` // the bank statement whose line it corrects
+	Line           *int       `json:"line"`
+	EntryIDs       []string   `json:"entry_ids"` // the entries that it completes to the amount of that line
 }
 
 const ledgerRequests = `select q.id::text,q.kind,q.reverses::text,q.amount_minor,q.currency,q.reason,q.state,q.maker,q.created_at,q.decision_reason,q.decided_at,
-  (select p.id::text from cufs.postings p where (p.tenant_id,p.mode,p.request_id)=(q.tenant_id,q.mode,q.id)) from cufs.ledger_requests q where q.tenant_id=$1 and q.mode='sandbox'`
+  (select p.id::text from cufs.postings p where (p.tenant_id,p.mode,p.request_id)=(q.tenant_id,q.mode,q.id)),
+  q.statement_id::text,q.line,coalesce(q.entry_ids::text[],'{}') from cufs.ledger_requests q where q.tenant_id=$1 and q.mode='sandbox'`
 
 func readLedgerRequests(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]LedgerRequest, error) {
 	rows, e := tx.Query(ctx, ledgerRequests+where, args...)
@@ -423,14 +427,22 @@ func plan(ctx context.Context, tx pgx.Tx, tenant, kind, entry string, amount int
 // RequestLedgerChange asks for a correction or a move. Undoing what the shop did itself (a split or a move) is asked for by
 // whoever may ask for payouts; what the provider, bank or CosmicForge Pay did, only by who plays them in the sandbox.
 func (f Financial) RequestLedgerChange(ctx context.Context, p identity.Principal, in financial.LedgerRequest, key string) (out LedgerRequest, replay bool, e error) {
+	if in.Validate() != nil {
+		return out, false, ErrInvalid
+	}
+	return f.askLedger(ctx, p, in, nil, key)
+}
+
+// askLedger writes a request down. For a line of a bank statement, the line says the amount.
+func (f Financial) askLedger(ctx context.Context, p identity.Principal, in financial.LedgerRequest, of *lineLink, key string) (out LedgerRequest, replay bool, e error) {
 	// A shop's server never corrects the books: that is for people.
 	if p.Role == identity.KeyRole || (!p.Allows("create") && !p.Allows("simulate")) {
 		return out, false, ErrForbidden
 	}
-	if in.Validate() != nil {
-		return out, false, ErrInvalid
-	}
 	hash := fingerprint(in)
+	if of != nil {
+		hash = fingerprint([]any{in, of})
+	}
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
 		if e := payoutLock(ctx, tx, p.TenantID); e != nil {
 			return e
@@ -446,6 +458,16 @@ func (f Financial) RequestLedgerChange(ctx context.Context, p identity.Principal
 		}
 		if !errors.Is(e, pgx.ErrNoRows) {
 			return e
+		}
+		if of != nil {
+			if in.AmountMinor, e = of.correction(ctx, tx, p.TenantID, in.Kind); e != nil {
+				return e
+			}
+			if e = notWaiting(ctx, tx, p.TenantID, of.Statement, of.Line); e != nil {
+				return e
+			}
+		} else {
+			of = &lineLink{}
 		}
 		lines, payment, own, e := plan(ctx, tx, p.TenantID, in.Kind, in.EntryID, in.AmountMinor)
 		if e != nil {
@@ -472,8 +494,8 @@ func (f Financial) RequestLedgerChange(ctx context.Context, p identity.Principal
 				amount += l.amount
 			}
 		}
-		if e = tx.QueryRow(ctx, "insert into cufs.ledger_requests(tenant_id,mode,kind,reverses,amount_minor,reason,maker,request_key,request_hash) values($1,'sandbox',$2,nullif($3,'')::uuid,$4,$5,$6,$7,$8) returning id::text",
-			p.TenantID, in.Kind, in.EntryID, amount, in.Reason, Actor(p), key, hash).Scan(&id); e != nil {
+		if e = tx.QueryRow(ctx, "insert into cufs.ledger_requests(tenant_id,mode,kind,reverses,amount_minor,reason,maker,request_key,request_hash,statement_id,line,entry_ids) values($1,'sandbox',$2,nullif($3,'')::uuid,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,0),$11::uuid[]) returning id::text",
+			p.TenantID, in.Kind, in.EntryID, amount, in.Reason, Actor(p), key, hash, of.Statement, of.Line, of.Entries).Scan(&id); e != nil {
 			return e
 		}
 		if e = one(&out)(readLedgerRequests(ctx, tx, " and q.id=$2", p.TenantID, id)); e != nil {
@@ -524,6 +546,12 @@ func (f Financial) DecideLedgerChange(ctx context.Context, p identity.Principal,
 			if q.Kind == financial.Reversal {
 				kind, entry = financial.Reversal, *q.EntryID
 			}
+			if q.StatementID != nil { // the line or its entries may have been matched meanwhile
+				of := lineLink{*q.StatementID, *q.Line, q.EntryIDs}
+				if _, e := of.correction(ctx, tx, p.TenantID, q.Kind); e != nil {
+					return e
+				}
+			}
 			lines, payment, _, e := plan(ctx, tx, p.TenantID, q.Kind, entry, q.Amount)
 			if e != nil {
 				return e
@@ -538,6 +566,11 @@ func (f Financial) DecideLedgerChange(ctx context.Context, p identity.Principal,
 			}
 			if e = addLines(ctx, tx, p.TenantID, posting, lines); e != nil {
 				return e
+			}
+			if q.StatementID != nil {
+				if e = f.match(ctx, tx, p, *q.StatementID, *q.Line, append(q.EntryIDs, posting), "correction", q.Reason); e != nil {
+					return e
+				}
 			}
 		}
 		if e := one(&out)(readLedgerRequests(ctx, tx, " and q.id=$2", p.TenantID, id)); e != nil {
