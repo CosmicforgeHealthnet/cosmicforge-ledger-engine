@@ -164,6 +164,22 @@ CosmicForge can have large, frequent or stopped amounts held back, and make new 
 
 An approved payout that is held shows `"hold":"waiting"` with `hold_until`, or `"hold":"in_review"`. A stopped one fails with "Stopped by a risk check" and its money is free again. A payment above `-stop` is refused with `stopped_by_risk_check`, and a settlement soon after a change of the default account with `bank_account_too_new`.
 
+## Comparing with the bank statement
+
+An owner or sandbox operator plays the bank. `GET bank-statements/sample` gives what the test bank would send for all
+finished days, up to yesterday. Send it to `POST bank-statements` as it is, and every line is found. Or change it first,
+together with `closing_minor`, and look at `GET bank-differences`:
+
+| Change | Listed as |
+|---|---|
+| Lower or raise an amount | `wrong_amount` |
+| Add a line with a new reference | `not_in_ledger` |
+| Copy a line | `seen_twice` |
+| Take a line out | `not_at_bank` |
+
+`POST bank-statements/{id}/lines/{line}/correct` asks for a correction, for example `provider_fee` when the bank paid
+less. Nothing changes until a checker or owner approves it under `ledger/requests`.
+
 # Saved cards
 
     POST /v1/merchants/{tenant}/checkout-sessions   {"amount_minor":500000,"return_url":"…","customer_id":"…","save_card":true}
