@@ -29,6 +29,7 @@ No real customer information or funds are accepted. Access log includes method/s
 
 Personal details are kept apart from the money records, so they can go while the books stay. Every request to give, correct or erase them is written down with who asked and why, never with the details.
 Compliance can put a legal hold on a shop, a customer or a payment; somebody else of compliance ends it. The shop is only told that the details must be kept.
+A person changes their email or closes their account only with a recent second step. The old address is told of a change, and the answer never shows whether a new address has an account. Whose account a closed one was is out of reach of every program.
 Still open: the owner and a lawyer decide how long details are kept (nothing goes by itself until then), and which law asks for what in each country.
 Backups made before an erasure still have the details until they are deleted. After a restore, look at what was erased since that backup and erase it again (docs/RUNBOOK.md).
 

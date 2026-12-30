@@ -71,7 +71,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "approval_rules", "risk_checks", "bank_statements", "event_receipt", "financial_accounts", "currency_list", "connected_apps", "app_events", "staff_cases", "consents", "customer_data_requests", "legal_holds"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "approval_rules", "risk_checks", "bank_statements", "event_receipt", "financial_accounts", "currency_list", "connected_apps", "app_events", "staff_cases", "consents", "customer_data_requests", "legal_holds", "own_data", "proofs"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
 	})
 	mux.HandleFunc("GET /v1/openapi.json", openAPI)
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
@@ -109,6 +109,10 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/oauth/userinfo", s.passHolder)
 	mux.HandleFunc("GET /v1/me/apps", s.myApps)
 	mux.HandleFunc("POST /v1/me/apps/{app}/disconnect", s.disconnectApp)
+	mux.HandleFunc("POST /v1/me/data", s.myData)
+	mux.HandleFunc("POST /v1/me/email", s.changeEmail)
+	mux.HandleFunc("POST /v1/me/email/confirm", s.confirmEmail)
+	mux.HandleFunc("POST /v1/me/close", s.closeAccount)
 	// CosmicForge's own staff. A session of a shop opens nothing here.
 	mux.HandleFunc("GET /v1/staff/me", s.staff(s.staffMe))
 	mux.HandleFunc("GET /v1/staff/cases", s.staff(s.staffCases))
@@ -127,6 +131,10 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/staff/holds", s.staff(s.holds))
 	mux.HandleFunc("POST /v1/staff/holds", s.staff(s.setHold))
 	mux.HandleFunc("POST /v1/staff/holds/{id}/end", s.staff(s.endHold))
+	mux.HandleFunc("GET /v1/staff/proofs", s.staff(s.staffProofs))
+	mux.HandleFunc("POST /v1/staff/proofs", s.staff(s.recordProof))
+	mux.HandleFunc("POST /v1/staff/proofs/{id}/confirm", s.staff(s.confirmProof))
+	mux.HandleFunc("POST /v1/staff/proofs/{id}/withdraw", s.staff(s.withdrawProof))
 	mux.HandleFunc("GET /v1/staff/log", s.staff(s.staffLog))
 	base := "/v1/merchants/{tenant}"
 	mux.Handle("POST "+base+"/people", s.auth("people", s.putPerson))
@@ -267,6 +275,7 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("POST "+base+"/customers/{id}/correct", s.auth("privacy", s.correctCustomer))
 	mux.Handle("POST "+base+"/customers/{id}/erase", s.auth("privacy", s.eraseCustomer))
 	mux.Handle("POST "+base+"/checkout-sessions/{id}/erase", s.auth("privacy", s.eraseCheckout))
+	mux.Handle("GET "+base+"/proofs", s.auth("see_privacy", s.shopProofs))
 	mux.Handle("GET "+base+"/privacy-requests", s.auth("see_privacy", s.privacyRequests))
 	mux.Handle("GET "+base+"/cards", s.auth("read", s.savedCards))
 	mux.Handle("GET "+base+"/cards/{id}", s.auth("read", s.savedCard))

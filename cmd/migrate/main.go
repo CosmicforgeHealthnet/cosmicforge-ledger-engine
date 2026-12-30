@@ -196,7 +196,9 @@ func run() error {
  GRANT UPDATE(withdrawn_at,withdrawn_by) ON cufs.consents TO cufs_api;
  GRANT EXECUTE ON FUNCTION cufs.erase_customer(uuid,uuid,text,text),cufs.erase_checkout(uuid,uuid,text,text),cufs.correct_customer(uuid,uuid,text,text,text,text),
  cufs.staff_holds(text,boolean),cufs.staff_hold(text,uuid,uuid,uuid,text),cufs.staff_hold_end(text,uuid,text) TO cufs_api;
- GRANT EXECUTE ON FUNCTION cufs.forget_old(integer) TO cufs_worker;
+ GRANT EXECUTE ON FUNCTION cufs.my_data(text),cufs.request_email_change(text,text),cufs.confirm_email_change(text,text),cufs.close_account(text,text),
+ cufs.staff_proofs(text,uuid,text),cufs.staff_proof_add(text,uuid,text,uuid,text,text,text,text,date,date),cufs.staff_proof_act(text,uuid,text,text),cufs.shop_proofs(uuid) TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.forget_old(integer),cufs.account_mail(uuid),cufs.email_change_code(uuid,text) TO cufs_worker;
  GRANT EXECUTE ON FUNCTION cufs.handle_message(uuid) TO cufs_worker;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
