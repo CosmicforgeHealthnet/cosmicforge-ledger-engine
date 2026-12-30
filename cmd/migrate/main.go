@@ -185,6 +185,10 @@ func run() error {
  GRANT EXECUTE ON FUNCTION cufs.staff_me(text),cufs.staff_cases(text),cufs.staff_case(text,uuid,uuid),cufs.staff_case_history(text,uuid,uuid),cufs.staff_case_act(text,uuid,uuid,text,text),
  cufs.staff_list(text),cufs.staff_put(text,text,text,text,text),cufs.staff_stop(text,uuid,text),cufs.staff_lend(text,uuid,text,integer,text),cufs.staff_lend_end(text,uuid),
  cufs.staff_lend_review(text,uuid,text),cufs.staff_lends(text),cufs.staff_log(text,uuid,uuid,uuid,timestamptz,timestamptz,integer,integer) TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.take_provider(uuid,text,text,text,bigint,uuid,text,text[],boolean,text,jsonb),cufs.note_answer(uuid,text,text,boolean,boolean,text,text,text,text) TO cufs_api,cufs_worker;
+ GRANT EXECUTE ON FUNCTION cufs.provider_of(uuid,text,text,text,bigint,uuid,text) TO cufs_worker;
+ GRANT EXECUTE ON FUNCTION cufs.usable_providers(text,text,bigint,text[],text),cufs.note_health(text,text,boolean,boolean),cufs.resume_charge(uuid,uuid),cufs.abandon_charge(uuid,uuid),
+ cufs.payment_pending(uuid,uuid),cufs.due_charges(integer),cufs.staff_providers(text) TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

@@ -2332,7 +2332,7 @@ paths:
     post:
       operationId: payCheckoutByCard
       description: >-
-        Only sandbox test cards (test_card_required, counted as a failure). Errors never say which detail was wrong: invalid_card (form), card_declined (402), temporarily_blocked (423, after 3 failures on the session, or too many tries from a network or with a card), email_required, already_paid, checkout_closed. state authorising means the bank asks for a code. The number is never stored.
+        Only sandbox test cards (test_card_required, counted as a failure). Errors never say which detail was wrong: invalid_card (form), card_declined (402), temporarily_blocked (423, after 3 failures on the session, or too many tries from a network or with a card), email_required, already_paid, checkout_closed. state authorising means the bank asks for a code. The number is never stored. When the bank does not answer the result is 202 with payment_pending, and nobody can pay again until it is known. provider_unavailable (503) means that nothing was sent.
       security: []
       parameters:
       - name: token
@@ -2357,6 +2357,12 @@ paths:
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutView'
+        '202':
+          description: Nobody knows yet whether the money was taken
           content:
             application/json:
               schema:
@@ -2391,6 +2397,12 @@ paths:
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutView'
+        '202':
+          description: Nobody knows yet whether the money was taken
           content:
             application/json:
               schema:
@@ -4992,6 +5004,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/staff/providers:
+    get:
+      operationId: staffProviders
+      description: >-
+        Who carries out payments and payouts, how each is doing, what it costs and how much is with it. For compliance, the treasury roles, auditors and security admins. Needs an authenticator app (authenticator_required) and its code in this session (second_step_required).
+      security: [{sessionCookie: []}]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {code: {type: string}, name: {type: string}, state: {type: string, enum: [active, draining, stopped]}, rank: {type: integer}, country: {type: string}, answers_within_seconds: {type: [integer, 'null']}, settles_after_days: {type: [integer, 'null']}, open_requests: {type: integer}, open_minor: {type: string}, taken_minor: {type: string}, sent_minor: {type: string}, capabilities: {type: array, items: {type: object, properties: {capability: {type: string}, currency: {type: string}, max_minor: {type: [string, 'null']}, cost_minor: {type: string}, cost_bps: {type: integer}, health: {type: string, enum: [ok, resting, trying_again]}, failures_in_a_row: {type: integer}, last_ok_at: {type: [string, 'null'], format: date-time}, last_problem_at: {type: [string, 'null'], format: date-time}}}}}}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/staff/log:
     get:
       operationId: staffLog
@@ -7095,6 +7125,7 @@ components:
         customer_id: {type: string, format: uuid}
         save_card: {type: boolean}
         saved_card_id: {type: string, format: uuid, description: The card the customer chose to keep.}
+        payment_pending: {type: boolean, description: The card's bank has not answered about a try yet. The session cannot be paid again or cancelled until it has.}
         metadata: {type: object, additionalProperties: true}
     CheckoutView:
       type: object
@@ -7115,6 +7146,7 @@ components:
         card: {type: object, properties: {brand: {type: string}, last4: {type: string}}}
         can_save_card: {type: boolean, description: Show the unticked "Save this card" box.}
         card_saved: {type: boolean}
+        payment_pending: {type: boolean, description: The card's bank has not answered yet. Ask for the view again every few seconds; until then every other step is refused with payment_pending (409).}
         transfer:
           type: object
           properties:

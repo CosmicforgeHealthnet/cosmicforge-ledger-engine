@@ -43,7 +43,7 @@ func (s Service) account(w http.ResponseWriter, r *http.Request, code, number st
 	if !s.allowedAt(w, r, "bank-resolve:"+principal(r).TenantID, resolvesPerMinute, time.Minute) {
 		return bank, "", false
 	}
-	holder, e := banks.Resolve(bank, number)
+	holder, e := s.Finance.AccountHolder(r.Context(), bank, number)
 	switch {
 	case errors.Is(e, banks.ErrNotFound):
 		fail(w, r, 422, "account_not_found")

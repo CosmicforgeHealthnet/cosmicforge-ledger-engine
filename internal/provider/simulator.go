@@ -12,7 +12,11 @@ const (
 )
 
 // Simulator is the sandbox's bank. It moves no money, reaches no network and remembers nothing: the amount decides.
-type Simulator struct{}
+// Code is its name in the list of providers; there are two, so that one can stand in for the other.
+type Simulator struct{ Code string }
+
+// Standby is the second test bank.
+const Standby = "standby"
 
 func (s Simulator) Execute(_ context.Context, r Request) (Evidence, error) {
 	if r.Capability == Return && r.AmountMinor == AmountKept {
@@ -40,8 +44,14 @@ func (s Simulator) Verify(_ context.Context, r Request) (Evidence, error) {
 	return s.answer(r, Succeeded), nil
 }
 
-func (Simulator) answer(r Request, o Outcome) Evidence {
-	e := Evidence{Provider: "simulator", Reference: "SIM-" + r.IdempotencyKey, Outcome: o}
+func (s Simulator) signed(key string, o Outcome) Evidence {
+	if s.Code == Standby {
+		return Evidence{Provider: Standby, Reference: "SBY-" + key, Outcome: o}
+	}
+	return Evidence{Provider: "simulator", Reference: "SIM-" + key, Outcome: o}
+}
+func (s Simulator) answer(r Request, o Outcome) Evidence {
+	e := s.signed(r.IdempotencyKey, o)
 	if o == Failed {
 		e.Reason = "The simulated bank refused it"
 	}
