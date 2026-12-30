@@ -454,7 +454,7 @@ func TestTheDatabaseProtectsPostings(t *testing.T) {
 	id := map[string]string{}
 	list, _ := x.f.LedgerAccounts(ctx, x.As("auditor"))
 	for _, a := range list {
-		id[a.Code] = a.ID
+		id[a.Code] = *a.ID
 	}
 	type l struct {
 		code, side string

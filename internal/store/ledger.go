@@ -57,7 +57,7 @@ func ledgerAccount(ctx context.Context, tx pgx.Tx, tenant, code, recipient strin
 }
 func addLines(ctx context.Context, tx pgx.Tx, tenant, posting string, lines []line) error {
 	for i, l := range lines {
-		if _, e := tx.Exec(ctx, "insert into cufs.posting_lines(tenant_id,mode,posting_id,line,account_id,side,amount_minor) values($1,'sandbox',$2,$3,$4,$5,$6)", tenant, posting, i+1, l.account, l.side, l.amount); e != nil {
+		if _, e := tx.Exec(ctx, "insert into cufs.posting_lines(tenant_id,mode,posting_id,line,account_id,side,amount_minor,currency) select $1,'sandbox',$2,$3,id,$5,$6,currency from cufs.ledger_accounts where tenant_id=$1 and mode='sandbox' and id=$4", tenant, posting, i+1, l.account, l.side, l.amount); e != nil {
 			return e
 		}
 	}
@@ -362,7 +362,7 @@ func mirror(ctx context.Context, tx pgx.Tx, tenant, entry string) (lines []line,
 	case kind == financial.Reversal:
 		e = ErrNotReversible
 	}
-	return lines, payment, kind == "split" || kind == "move", e
+	return lines, payment, kind == "split" || kind == "move" || kind == "account_transfer", e
 }
 
 // covered checks that every account that a posting takes money from has enough that can be used. Clearing and the
@@ -377,12 +377,32 @@ func (f Financial) covered(ctx context.Context, tx pgx.Tx, tenant string, lines 
 		pending = pay.SettlesOn > lagosDate(f.now()).Format(time.DateOnly)
 	}
 	for _, l := range lines {
-		if l.side != "debit" {
+		var code string
+		var account *string
+		if e := tx.QueryRow(ctx, "select code,account_id::text from cufs.ledger_accounts where tenant_id=$1 and mode='sandbox' and id=$2", tenant, l.account).Scan(&code, &account); e != nil {
+			return e
+		}
+		if account != nil { // a frozen or closed account stays as it is, on both sides
+			a, e := oneAccount(ctx, tx, tenant, *account)
+			if e == nil {
+				e = usable(a.State)
+			}
+			if e != nil {
+				return e
+			}
+			if l.side == "debit" && a.Type != financial.Settlement {
+				var has int64
+				if e = json.Unmarshal([]byte(a.Available), &has); e != nil {
+					return e
+				}
+				if l.amount > has {
+					return ErrNotEnoughFunds
+				}
+			}
 			continue
 		}
-		var code string
-		if e := tx.QueryRow(ctx, "select code from cufs.ledger_accounts where tenant_id=$1 and mode='sandbox' and id=$2", tenant, l.account).Scan(&code); e != nil {
-			return e
+		if l.side != "debit" {
+			continue
 		}
 		var has int64
 		switch code {
@@ -494,8 +514,8 @@ func (f Financial) askLedger(ctx context.Context, p identity.Principal, in finan
 				amount += l.amount
 			}
 		}
-		if e = tx.QueryRow(ctx, "insert into cufs.ledger_requests(tenant_id,mode,kind,reverses,amount_minor,reason,maker,request_key,request_hash,statement_id,line,entry_ids) values($1,'sandbox',$2,nullif($3,'')::uuid,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,0),$11::uuid[]) returning id::text",
-			p.TenantID, in.Kind, in.EntryID, amount, in.Reason, Actor(p), key, hash, of.Statement, of.Line, of.Entries).Scan(&id); e != nil {
+		if e = tx.QueryRow(ctx, "insert into cufs.ledger_requests(tenant_id,mode,kind,reverses,amount_minor,reason,maker,request_key,request_hash,statement_id,line,entry_ids,currency) select $1,'sandbox',$2,nullif($3,'')::uuid,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,0),$11::uuid[],currency from cufs.ledger_accounts where tenant_id=$1 and mode='sandbox' and id=$12 returning id::text",
+			p.TenantID, in.Kind, in.EntryID, amount, in.Reason, Actor(p), key, hash, of.Statement, of.Line, of.Entries, lines[0].account).Scan(&id); e != nil {
 			return e
 		}
 		if e = one(&out)(readLedgerRequests(ctx, tx, " and q.id=$2", p.TenantID, id)); e != nil {
@@ -560,8 +580,8 @@ func (f Financial) DecideLedgerChange(ctx context.Context, p identity.Principal,
 				return e
 			}
 			var posting string
-			if e = tx.QueryRow(ctx, "insert into cufs.postings(tenant_id,mode,kind,payment_id,request_id,reverses,created_by) values($1,'sandbox',$2,$3,$4,nullif($5,'')::uuid,$6) returning id::text",
-				p.TenantID, kind, payment, id, entry, q.CreatedBy).Scan(&posting); e != nil {
+			if e = tx.QueryRow(ctx, "insert into cufs.postings(tenant_id,mode,kind,payment_id,request_id,reverses,created_by,currency) values($1,'sandbox',$2,$3,$4,nullif($5,'')::uuid,$6,$7) returning id::text",
+				p.TenantID, kind, payment, id, entry, q.CreatedBy, q.Currency).Scan(&posting); e != nil {
 				return e
 			}
 			if e = addLines(ctx, tx, p.TenantID, posting, lines); e != nil {

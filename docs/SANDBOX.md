@@ -218,6 +218,35 @@ stays `approval_pending`, and `approvals` says how many are `needed` and `given`
 
 Settlements to the shop's own bank account, ledger corrections and limits still need one person.
 
+## Accounts for people, businesses and agents
+
+An app that keeps money for its own customers opens an account for each. The account's `id` is its permanent CUFS Account ID: it stays the same when a bank or an account number changes.
+
+    GET  /v1/merchants/{tenant}/currencies
+    POST /v1/merchants/{tenant}/accounts                    {"type":"personal","currency":"NGN","name":"Ada Test","reference":"patient-7","reason":"New patient"}
+    POST /v1/merchants/{tenant}/accounts/{id}/freeze        {"reason":"Lost phone"}      or /unfreeze, /close
+    GET  /v1/merchants/{tenant}/account-changes
+    POST /v1/merchants/{tenant}/account-moves               {"from_account_id":"…","to_account_id":"…","amount_minor":150000,"currency":"NGN","reason":"Visit"}
+    GET  /v1/merchants/{tenant}/account-positions
+
+| Type | Whose money | Who opens it |
+|---|---|---|
+| `personal`, `business`, `agent` | A customer's | A secret key, maker or owner, at once |
+| `treasury` | The company's own | Maker or owner; a second person approves |
+| `settlement` | Where the money lies: needs `institution`, and `holds` (`customer` or `company`) | Maker or owner; a second person approves |
+
+- Freezing works at once. Nothing goes out, and only money that really arrived at the bank comes in. A second person lets the account go again.
+- An account closes only when it is empty and nothing waits, and for good.
+- A secret key moves its customers' money at once, because the customer asked the app. A person of the team needs a second person, and so does every move of treasury money; the money is held until then.
+- Customers' money and the company's never mix (`accounts_do_not_mix`).
+- `account-positions` shows what the institutions hold next to what is owed from it. The difference is always zero.
+
+To play money that arrives, open a settlement account and send `POST account-moves/simulate-funding` as an owner or sandbox operator, from the settlement account to the customer's. `reference` is the bank's own number of the credit; it counts once.
+
+Naira is the only approved currency. `XTS`, the code that ISO 4217 keeps for tests, has three decimals and shows that currencies never mix. Others are refused with `currency_not_approved`. Payments, payouts and settlements stay in naira.
+
+These accounts are pretend money and are not connected to the shop's own balance, checkout or payouts to a bank.
+
 ## Risk checks
 
 CosmicForge can have large, frequent or stopped amounts held back, and make new recipients wait. No rule is set at first. Amounts are in kobo:

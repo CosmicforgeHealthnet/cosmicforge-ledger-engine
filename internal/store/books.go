@@ -10,11 +10,15 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// LedgerAccount is an account with everything that was ever posted to it. Its balance is on its normal side.
+// LedgerAccount is an account with everything that was ever posted to it. Its balance is on its normal side. The financial
+// accounts of one type and currency are one row together, without an id: a shop can have thousands.
 type LedgerAccount struct {
-	ID          string  `json:"id"`
+	ID          *string `json:"id"`
 	Code        string  `json:"code"`
 	Name        string  `json:"name"`
+	Class       string  `json:"class"`
+	Currency    string  `json:"currency"`
+	Accounts    int     `json:"accounts"` // how many the row adds up
 	RecipientID *string `json:"recipient_id"`
 	AccountName *string `json:"account_name"` // of the receiver
 	Normal      string  `json:"normal_side"`
@@ -23,22 +27,23 @@ type LedgerAccount struct {
 	Balance     string  `json:"balance_minor"`
 }
 
-// LedgerAccounts is the trial balance: all debits together are all credits together.
+// LedgerAccounts is the trial balance: in every currency, all debits together are all credits together.
 func (f Financial) LedgerAccounts(ctx context.Context, p identity.Principal) (out []LedgerAccount, e error) {
 	if !p.Allows("read") {
 		return nil, ErrForbidden
 	}
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
-		rows, e := tx.Query(ctx, `select a.id::text,a.code,'',a.recipient_id::text,r.holder,a.normal_side,coalesce(t.debits,0)::text,coalesce(t.credits,0)::text,
-    (case a.normal_side when 'debit' then 1 else -1 end*(coalesce(t.debits,0)-coalesce(t.credits,0)))::text from cufs.ledger_accounts a left join cufs.recipients r on (r.tenant_id,r.mode,r.id)=(a.tenant_id,a.mode,a.recipient_id)
+		rows, e := tx.Query(ctx, `select g.id::text,a.code,'','',a.currency,count(*)::integer,a.recipient_id::text,r.holder,a.normal_side,coalesce(sum(t.debits),0)::text,coalesce(sum(t.credits),0)::text,
+    (case a.normal_side when 'debit' then 1 else -1 end*(coalesce(sum(t.debits),0)-coalesce(sum(t.credits),0)))::text from cufs.ledger_accounts a left join cufs.recipients r on (r.tenant_id,r.mode,r.id)=(a.tenant_id,a.mode,a.recipient_id)
     left join (select l.account_id,sum(l.amount_minor) filter (where l.side='debit') as debits,sum(l.amount_minor) filter (where l.side='credit') as credits from cufs.ledger_lines l where l.tenant_id=$1 and l.mode='sandbox' group by 1) t on t.account_id=a.id
-    where a.tenant_id=$1 and a.mode='sandbox' order by a.recipient_id is not null,a.code,r.holder,a.id`, p.TenantID)
+    cross join lateral (select case when a.account_id is null then a.id end as id) g
+    where a.tenant_id=$1 and a.mode='sandbox' group by g.id,a.code,a.currency,a.recipient_id,r.holder,a.normal_side order by g.id is null,a.recipient_id is not null,a.code,a.currency,r.holder,g.id`, p.TenantID)
 		if e != nil {
 			return e
 		}
 		out, e = pgx.AppendRows([]LedgerAccount{}, rows, pgx.RowToStructByPos[LedgerAccount])
 		for i := range out {
-			out[i].Name = financial.AccountNames[out[i].Code]
+			out[i].Name, out[i].Class = financial.AccountNames[out[i].Code], financial.AccountClass(out[i].Code)
 		}
 		return e
 	})
@@ -73,7 +78,7 @@ func (f Financial) LedgerEntries(ctx context.Context, p identity.Principal, in L
 			return e
 		}
 		rows, e := tx.Query(ctx, `select h.entry_id::text,h.kind,h.created_at,h.source_id::text,h.reverses::text,(select v.id::text from cufs.postings v where v.tenant_id=$1 and v.mode='sandbox' and v.reverses=h.entry_id),
-    (select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('account_id',a.id,'code',a.code,'recipient_id',a.recipient_id,'side',x.side,'amount_minor',x.amount_minor)) order by x.line) from cufs.ledger_lines x
+    (select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('account_id',a.id,'code',a.code,'recipient_id',a.recipient_id,'financial_account_id',a.account_id,'side',x.side,'amount_minor',x.amount_minor,'currency',x.currency)) order by x.line) from cufs.ledger_lines x
      join cufs.ledger_accounts a on a.tenant_id=x.tenant_id and a.mode=x.mode and a.id=x.account_id where x.tenant_id=$1 and x.mode='sandbox' and x.entry_id=h.entry_id)
     from (select l.*`+heads+` order by l.created_at desc,l.entry_id desc limit $5 offset $6) h order by h.created_at desc,h.entry_id desc`, p.TenantID, in.From, in.To, in.Kind, in.Limit, in.Offset)
 		if e != nil {
@@ -127,9 +132,10 @@ type LedgerPeriod struct {
 	Balances json.RawMessage `json:"balances"`
 }
 
-const ledgerPeriods = `select p.id::text,p.from_day::text,p.to_day::text,p.entries,p.closed_by,p.closed_at,(select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('account_id',a.id,'code',a.code,'recipient_id',a.recipient_id,
-  'opening_minor',b.opening_minor::text,'debits_minor',b.debits_minor::text,'credits_minor',b.credits_minor::text,'closing_minor',b.closing_minor::text)) order by a.recipient_id is not null,a.code,a.id),'[]')
-  from cufs.ledger_period_balances b join cufs.ledger_accounts a on (a.tenant_id,a.mode,a.id)=(b.tenant_id,b.mode,b.account_id) where (b.tenant_id,b.mode,b.period_id)=(p.tenant_id,p.mode,p.id)) from cufs.ledger_periods p where p.tenant_id=$1 and p.mode='sandbox'`
+const ledgerPeriods = `select p.id::text,p.from_day::text,p.to_day::text,p.entries,p.closed_by,p.closed_at,(select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('account_id',s.id,'code',s.code,'currency',s.currency,'recipient_id',s.recipient_id,
+  'opening_minor',s.opening::text,'debits_minor',s.debits::text,'credits_minor',s.credits::text,'closing_minor',s.closing::text)) order by s.id is null,s.recipient_id is not null,s.code,s.currency,s.id),'[]')
+  from (select case when a.account_id is null then a.id end as id,a.code,a.currency,a.recipient_id,sum(b.opening_minor) as opening,sum(b.debits_minor) as debits,sum(b.credits_minor) as credits,sum(b.closing_minor) as closing
+   from cufs.ledger_period_balances b join cufs.ledger_accounts a on (a.tenant_id,a.mode,a.id)=(b.tenant_id,b.mode,b.account_id) where (b.tenant_id,b.mode,b.period_id)=(p.tenant_id,p.mode,p.id) group by 1,2,3,4) s) from cufs.ledger_periods p where p.tenant_id=$1 and p.mode='sandbox'`
 
 func readPeriods(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]LedgerPeriod, error) {
 	rows, e := tx.Query(ctx, ledgerPeriods+where, args...)

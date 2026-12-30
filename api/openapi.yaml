@@ -4520,11 +4520,611 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/currencies:
+    get:
+      operationId: listCurrencies
+      description: >-
+        Every currency that is known, with its decimals. Only approved and test ones can be used, and payments, payouts and settlements stay in NGN. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Currency'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/accounts:
+    get:
+      operationId: listAccounts
+      description: >-
+        Financial accounts with what they have now, the newest first. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: type
+        in: query
+        schema: {type: string, enum: [personal, business, agent, treasury, settlement]}
+      - name: account_state
+        in: query
+        schema: {type: string, enum: [approval_pending, active, frozen, closed, rejected]}
+      - name: currency
+        in: query
+        schema: {type: string, minLength: 3, maxLength: 3}
+      - name: reference
+        in: query
+        schema: {type: string, maxLength: 100}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FinancialAccount'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: openAccount
+      description: >-
+        Opens an account. Its id is its permanent CUFS Account ID. Personal, business and agent accounts are open at once, also for a secret key. Treasury and settlement accounts wait for a second person and are never for a secret key. Owner or maker with a recent second step, or a secret key. Errors - invalid_account, currency_not_approved (422), conflict when the reference has an account of this type and currency already (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewAccount'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialAccount'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/accounts/{id}:
+    get:
+      operationId: getAccount
+      description: >-
+        One account. Any role, or a secret key. Errors - account_not_found (404).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialAccount'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/accounts/{id}/freeze:
+    post:
+      operationId: freezeAccount
+      description: >-
+        Freezes an account at once. Nothing goes out any more, and only money that really arrived at the bank comes in. Owner, maker or checker with a recent second step, or a secret key for a customer's account. Errors - account_not_found (404), account_frozen, wrong_account_state, account_not_empty, conflict when another change waits (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 200}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialAccount'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/accounts/{id}/unfreeze:
+    post:
+      operationId: unfreezeAccount
+      description: >-
+        Asks to let a frozen account go again, which a second person approves. Owner or maker with a recent second step, or a secret key for a customer's account. Errors - account_not_found (404), account_frozen, wrong_account_state, account_not_empty, conflict when another change waits (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 200}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialAccount'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/accounts/{id}/close:
+    post:
+      operationId: closeAccount
+      description: >-
+        Closes an account for good. It must be empty, not frozen, and without a move that waits. A treasury or settlement account waits for a second person. Owner or maker with a recent second step, or a secret key for a customer's account. Errors - account_not_found (404), account_frozen, wrong_account_state, account_not_empty, conflict when another change waits (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 200}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialAccount'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/account-changes:
+    get:
+      operationId: listAccountChanges
+      description: >-
+        Why accounts have their state - every opening, freeze and closing, the newest first. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: account
+        in: query
+        schema: {type: string, format: uuid}
+      - name: decision
+        in: query
+        schema: {type: string, enum: [approval_pending, approved, rejected]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AccountChange'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/account-changes/{id}/approve:
+    post:
+      operationId: approveAccountChange
+      description: >-
+        Approves a change that waits, and makes it. Owner or checker with a recent second step; only an owner may decide on their own. Errors - conflict, account_frozen, wrong_account_state, account_not_empty (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountChange'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/account-changes/{id}/reject:
+    post:
+      operationId: rejectAccountChange
+      description: >-
+        Turns a change down. A new account is then rejected; another one stays as it is. Owner or checker with a recent second step; only an owner may decide on their own. Errors - conflict, account_frozen, wrong_account_state, account_not_empty (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountChange'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/account-positions:
+    get:
+      operationId: listAccountPositions
+      description: >-
+        The money that institutions hold next to the money that is owed from it, for customers and for the company, in every currency. The difference is always zero; otherwise no period can be closed. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AccountPosition'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/account-moves:
+    get:
+      operationId: listAccountMoves
+      description: >-
+        Money that moved, or waits to move, between accounts, the newest first. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: account
+        in: query
+        schema: {type: string, format: uuid}
+      - name: move_state
+        in: query
+        schema: {type: string, enum: [approval_pending, succeeded, rejected]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AccountMove'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: moveBetweenAccounts
+      description: >-
+        Moves money between two accounts inside the ledger; no bank is involved. With a secret key it happens at once, because the customer asked the app. Asked by a person, or between treasury accounts, it waits for a second person and the money is held. Customers' money and the company's never mix, and both accounts have the currency of the move. Owner or maker with a recent second step, or a secret key. Errors - invalid_account_move (422), account_not_found (404), not_enough_available, accounts_do_not_mix, account_frozen, account_not_open (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewAccountMove'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountMove'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/account-moves/simulate-funding:
+    post:
+      operationId: simulateAccountFunding
+      description: >-
+        Plays money that arrived at the institution of a settlement account, for one account. reference is the bank's own number of the credit and counts once. For a treasury account it waits for a second person. Owner or sandbox operator with a recent second step. Errors - invalid_account_move (422), account_not_found (404), credit_already_counted, accounts_do_not_mix, account_frozen, account_not_open (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewAccountMove'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountMove'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/account-moves/{id}/approve:
+    post:
+      operationId: approveAccountMove
+      description: >-
+        Approves a move that waits. The money moves at the same moment. Owner or checker with a recent second step; only an owner may decide on their own. Errors - conflict, not_enough_available, account_frozen, account_not_open (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountMove'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/account-moves/{id}/reject:
+    post:
+      operationId: rejectAccountMove
+      description: >-
+        Turns a move down. Its money is free again. Owner or checker with a recent second step; only an owner may decide on their own. Errors - conflict, not_enough_available, account_frozen, account_not_open (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountMove'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/ledger/accounts:
     get:
       operationId: listLedgerAccounts
       description: >-
-        Every account of the shop with all that was posted to it. All debits together are all credits together. Any role, or a secret key.
+        Every account of the shop with all that was posted to it. In every currency, all debits together are all credits together. Any role, or a secret key.
       security: *id002
       parameters:
       - name: tenant
@@ -4569,7 +5169,7 @@ paths:
         schema: {type: string, format: date}
       - name: entry
         in: query
-        schema: {type: string, enum: [payment, fee, refund, transfer, settlement, dispute, split, move, reversal]}
+        schema: {type: string, enum: [payment, fee, refund, transfer, settlement, dispute, split, move, reversal, account_transfer, account_funding]}
       - name: limit
         in: query
         schema: {type: integer, minimum: 1, maximum: 100, default: 50}
@@ -4895,12 +5495,111 @@ components:
         available_minor: {type: string}
         pending_minor: {type: string, description: From payments that are not available yet}
         held_minor: {type: string, description: Payouts that wait for approval or did not finish yet}
-    LedgerAccount:
+    Currency:
+      type: object
+      properties:
+        code: {type: string}
+        name: {type: string}
+        decimals: {type: integer, description: Amounts are whole numbers of the smallest unit}
+        state: {type: string, enum: [approved, test, not_approved]}
+    NewAccount:
+      type: object
+      additionalProperties: false
+      required: [type, currency, name, reason]
+      properties:
+        type: {type: string, enum: [personal, business, agent, treasury, settlement]}
+        currency: {type: string, minLength: 3, maxLength: 3}
+        name: {type: string, minLength: 1, maxLength: 100}
+        reference: {type: string, maxLength: 100, description: The app's own number of the owner}
+        institution: {type: string, maxLength: 100, description: 'Only for a settlement account, where it is required - who has the money'}
+        holds: {type: string, enum: [customer, company], description: 'Only for a settlement account, where it is required - whose money it is'}
+        reason: {type: string, minLength: 1, maxLength: 200}
+    FinancialAccount:
+      type: object
+      properties:
+        id: {type: string, format: uuid, description: The permanent CUFS Account ID}
+        type: {type: string, enum: [personal, business, agent, treasury, settlement]}
+        currency: {type: string}
+        decimals: {type: integer}
+        name: {type: string}
+        reference: {type: [string, 'null']}
+        institution: {type: [string, 'null']}
+        holds: {type: [string, 'null']}
+        state: {type: string, enum: [approval_pending, active, frozen, closed, rejected]}
+        balance_minor: {type: string, description: Worked out from the ledger}
+        available_minor: {type: string, description: Nothing while the account is not active}
+        held_minor: {type: string, description: Moves that wait for approval}
+        waiting:
+          type: [object, 'null']
+          description: The change that waits for a second person
+          properties:
+            id: {type: string, format: uuid}
+            kind: {type: string, enum: [open, unfreeze, close]}
+            reason: {type: string}
+            created_by: {type: string}
+            created_at: {type: string, format: date-time}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    AccountChange:
       type: object
       properties:
         id: {type: string, format: uuid}
-        code: {type: string, enum: [SIM_CLEARING, SIM_MERCHANT_PAYABLE, SIM_FEE_INCOME, SIM_RECEIVER_PAYABLE, SIM_TAX_PAYABLE, SIM_RESERVE, SIM_PROVIDER_FEES, SIM_UNEXPLAINED]}
+        account_id: {type: string, format: uuid}
+        kind: {type: string, enum: [open, freeze, unfreeze, close]}
+        reason: {type: string}
+        state: {type: string, enum: [approval_pending, approved, rejected]}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        decided_by: {type: [string, 'null'], description: Empty when it needed no second person}
+        decision_reason: {type: [string, 'null']}
+        decided_at: {type: [string, 'null'], format: date-time}
+    AccountPosition:
+      type: object
+      properties:
+        currency: {type: string}
+        money: {type: string, enum: [customer, company]}
+        held_minor: {type: string}
+        owed_minor: {type: string}
+        difference_minor: {type: string}
+    NewAccountMove:
+      type: object
+      additionalProperties: false
+      required: [from_account_id, to_account_id, amount_minor, currency, reason]
+      properties:
+        from_account_id: {type: string, format: uuid}
+        to_account_id: {type: string, format: uuid}
+        amount_minor: {type: integer, format: int64, minimum: 1, maximum: 100000000000}
+        currency: {type: string, minLength: 3, maxLength: 3}
+        reference: {type: string, maxLength: 100, description: Required for a funding}
+        reason: {type: string, minLength: 1, maxLength: 200}
+    AccountMove:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [transfer, funding]}
+        from_account_id: {type: string, format: uuid}
+        to_account_id: {type: string, format: uuid}
+        amount_minor: {type: integer, format: int64}
+        currency: {type: string}
+        reference: {type: [string, 'null']}
+        reason: {type: string}
+        state: {type: string, enum: [approval_pending, succeeded, rejected]}
+        entry_id: {type: [string, 'null'], format: uuid, description: The entry in the ledger}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        decided_by: {type: [string, 'null']}
+        decision_reason: {type: [string, 'null']}
+        decided_at: {type: [string, 'null'], format: date-time}
+    LedgerAccount:
+      type: object
+      properties:
+        id: {type: [string, 'null'], format: uuid, description: 'Empty for the financial accounts of one type and currency, which are one row together'}
+        code: {type: string, enum: [SIM_CLEARING, SIM_MERCHANT_PAYABLE, SIM_FEE_INCOME, SIM_RECEIVER_PAYABLE, SIM_TAX_PAYABLE, SIM_RESERVE, SIM_PROVIDER_FEES, SIM_UNEXPLAINED, SIM_PERSONAL_ACCOUNT, SIM_BUSINESS_ACCOUNT, SIM_AGENT_ACCOUNT, SIM_TREASURY_ACCOUNT, SIM_SETTLEMENT_ACCOUNT]}
         name: {type: string}
+        class: {type: string, enum: [provider, merchant, corporate, payable, statutory, protected, suspense, customer, agent, treasury, custody], description: Whose position it is}
+        currency: {type: string}
+        accounts: {type: integer, description: How many accounts the row adds up}
         recipient_id: {type: [string, 'null'], format: uuid}
         account_name: {type: [string, 'null']}
         normal_side: {type: string, enum: [debit, credit]}
@@ -4913,7 +5612,7 @@ components:
         id: {type: string, format: uuid}
         kind: {type: string}
         created_at: {type: string, format: date-time}
-        source_id: {type: [string, 'null'], format: uuid, description: 'The payment, refund, transfer, settlement, dispute or ledger request behind it'}
+        source_id: {type: [string, 'null'], format: uuid, description: 'The payment, refund, transfer, settlement, dispute, ledger request or account move behind it'}
         reverses: {type: [string, 'null'], format: uuid}
         reversed_by: {type: [string, 'null'], format: uuid}
         lines:
@@ -4924,8 +5623,10 @@ components:
               account_id: {type: string, format: uuid}
               code: {type: string}
               recipient_id: {type: string, format: uuid}
+              financial_account_id: {type: string, format: uuid}
               side: {type: string, enum: [debit, credit]}
               amount_minor: {type: integer, format: int64}
+              currency: {type: string}
     LedgerPeriod:
       type: object
       properties:
@@ -4943,6 +5644,7 @@ components:
             properties:
               account_id: {type: string, format: uuid}
               code: {type: string}
+              currency: {type: string}
               recipient_id: {type: string, format: uuid}
               opening_minor: {type: string}
               debits_minor: {type: string}

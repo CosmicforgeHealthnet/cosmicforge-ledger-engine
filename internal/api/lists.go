@@ -36,10 +36,14 @@ var listRules = map[string]func(string) bool{
 	"channel": financial.ValidChannel, "application": financial.ValidID, "customer": financial.ValidID,
 	"size": oneOf("full", "partial"), "from": day, "to": day,
 	"delivery": oneOf("pending", "retrying", "delivered", "failed"), "endpoint": financial.ValidID,
-	"entry":     oneOf("payment", "fee", "refund", "transfer", "settlement", "dispute", "split", "move", "reversal"),
-	"progress":  oneOf("approval_pending", "rejected", "running", "undoing", "succeeded", "undone", "needs_attention"),
-	"batch":     oneOf("approval_pending", "rejected", "approved", "finished", "cancelled"),
-	"decision":  oneOf("approval_pending", "approved", "rejected"),
+	"entry":         oneOf("payment", "fee", "refund", "transfer", "settlement", "dispute", "split", "move", "reversal", "account_transfer", "account_funding"),
+	"progress":      oneOf("approval_pending", "rejected", "running", "undoing", "succeeded", "undone", "needs_attention"),
+	"batch":         oneOf("approval_pending", "rejected", "approved", "finished", "cancelled"),
+	"decision":      oneOf("approval_pending", "approved", "rejected"),
+	"type":          oneOf(financial.AccountTypes...),
+	"account_state": oneOf("approval_pending", "active", "frozen", "closed", "rejected"),
+	"move_state":    oneOf("approval_pending", "succeeded", "rejected"),
+	"currency":      func(v string) bool { return len(v) == 3 && strings.ToUpper(v) == v }, "account": financial.ValidID,
 	"recipient": financial.ValidID, "reference": text, "min": between(1, financial.MaxAmountMinor), "max": between(1, financial.MaxAmountMinor),
 }
 
