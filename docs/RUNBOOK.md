@@ -30,6 +30,12 @@ To bring a backup back on staging, with the commands in docs/VPS.md:
 
 This is practised: every daily backup is restored and compared, and CI runs `scripts/check-backup.sh` for every change.
 
+### Details that were erased since the backup
+
+A restored backup brings back details that were erased after it was made. If the old database can still be read, list them there before it goes, for each shop:
+`select kind, customer_id, session_id from cufs.privacy_requests where kind in ('erasure') and outcome='done' and created_at > '<time of the backup>'`.
+Ask each shop's owner to erase those again. A retention rule does its own part again at the next daily clean-up.
+
 ## Observability
 Private Prometheus-compatible metrics: request count, failed count and rate-limit denials. Request logs include request ID, status and latency. Track River retry/discard backlog, DB connections/locks, latency, errors, synthetic journal-to-intent mismatches and consumer receipt lag via secured DBA monitoring. Add OTel tracing with PII-redaction before live.
 

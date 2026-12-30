@@ -191,6 +191,12 @@ func run() error {
  cufs.payment_pending(uuid,uuid),cufs.due_charges(integer),cufs.staff_providers(text) TO cufs_api;
  GRANT EXECUTE ON FUNCTION cufs.receive_message(text,text,text,text,text,bigint,text,timestamptz,timestamptz,text),cufs.end_message(uuid,text,uuid),cufs.due_credits(integer),
  cufs.credit_target(text,text),cufs.book_credit(uuid,uuid,uuid,bigint,text),cufs.staff_messages(text,text) TO cufs_api;
+ GRANT SELECT ON cufs.consent_purposes,cufs.consents,cufs.privacy_requests TO cufs_api;
+ GRANT INSERT ON cufs.consents,cufs.privacy_requests TO cufs_api;
+ GRANT UPDATE(withdrawn_at,withdrawn_by) ON cufs.consents TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.erase_customer(uuid,uuid,text,text),cufs.erase_checkout(uuid,uuid,text,text),cufs.correct_customer(uuid,uuid,text,text,text,text),
+ cufs.staff_holds(text,boolean),cufs.staff_hold(text,uuid,uuid,uuid,text),cufs.staff_hold_end(text,uuid,text) TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.forget_old(integer) TO cufs_worker;
  GRANT EXECUTE ON FUNCTION cufs.handle_message(uuid) TO cufs_worker;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;

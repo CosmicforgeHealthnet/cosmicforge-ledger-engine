@@ -57,9 +57,10 @@ func isMissing(e error) bool {
 
 type Intent = financial.Intent
 
-// intentEmail is the email of the payment's own checkout, else of the customer's latest checkout that has one.
+// intentEmail is the email of the payment's own checkout, else the customer's corrected one, else of their latest checkout that has one.
 const intentEmail = `coalesce((select cs.customer_email from cufs.checkout_sessions cs
    where (cs.tenant_id,cs.mode,cs.payment_id)=(intents.tenant_id,intents.mode,coalesce(intents.payment_id,intents.id))),
+ (select cu.email from cufs.customers cu where (cu.tenant_id,cu.mode,cu.id)=(intents.tenant_id,intents.mode,intents.customer_id)),
  (select c.customer_email from cufs.checkout_sessions c join cufs.intents ci on (ci.tenant_id,ci.mode,ci.id)=(c.tenant_id,c.mode,c.payment_id)
    where c.tenant_id=intents.tenant_id and c.mode=intents.mode and intents.customer_id is not null and ci.customer_id=intents.customer_id
    and c.customer_email is not null order by c.created_at desc,c.id desc limit 1),'')`

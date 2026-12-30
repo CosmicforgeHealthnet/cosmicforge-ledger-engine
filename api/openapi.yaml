@@ -2547,7 +2547,7 @@ paths:
       operationId: listCustomers
       description: >-
         The shop's customer records, most recently paid first, with what their payments add up to. Each has an email
-        (null if none): the one given at the customer's latest checkout that has one. It is not stored on the record. q
+        (null if none): the one the shop corrected, else the one given at the customer's latest checkout that has one. q
         finds the reference or that email.
       security: *id002
       parameters:
@@ -3383,6 +3383,225 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CardPayment'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/consent-purposes:
+    get:
+      operationId: listConsentPurposes
+      description: >-
+        What a customer can agree to.
+      security: *id002
+      parameters:
+      - {name: tenant, in: path, required: true, schema: *id003}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {code: {type: string}, about: {type: string}}}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/customers/{id}/consents:
+    get:
+      operationId: listConsents
+      description: >-
+        What a customer agreed to, the newest first. A saved card has its own consent, given on the checkout page and ending with the card.
+      security: *id002
+      parameters:
+      - {name: tenant, in: path, required: true, schema: *id003}
+      - {name: id, in: path, required: true, schema: *id003}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Consent'}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: recordConsent
+      description: >-
+        Writes down that a customer agreed to something with the shop, for how long, and which version of the words they saw. Keep the words yourself. Owner, maker or developer, or a secret key. saved_card is refused here: only the customer gives that one, on the checkout page.
+      security: *id002
+      parameters:
+      - {name: tenant, in: path, required: true, schema: *id003}
+      - {name: id, in: path, required: true, schema: *id003}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [purpose, notice, ends_at], additionalProperties: false, properties: {purpose: {type: string, enum: [contact, share_data, identity_check]}, notice: {type: string, pattern: '^[A-Za-z0-9._:-]{1,100}$'}, ends_at: {type: string, format: date-time, description: Less than five years from now}}}
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Consent'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/consents/{id}/withdraw:
+    post:
+      operationId: withdrawConsent
+      description: >-
+        Ends a consent now, and every other active one of the same customer for the same purpose. With the consent of a card, the card is removed. Same roles, with a recent second step for a person; for a card, only who may remove it. Withdrawing it again changes nothing.
+      security: *id002
+      parameters:
+      - {name: tenant, in: path, required: true, schema: *id003}
+      - {name: id, in: path, required: true, schema: *id003}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Consent'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/customers/{id}/export:
+    post:
+      operationId: exportCustomer
+      description: >-
+        Everything the shop has here about one customer, to hand to them: their record, checkouts, payments, refunds, disputes, cards and consents. Owner only, with a recent second step. That it was asked for is written down.
+      security: *id002
+      parameters:
+      - {name: tenant, in: path, required: true, schema: *id003}
+      - {name: id, in: path, required: true, schema: *id003}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [reason], additionalProperties: false, properties: {reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {customer: {type: object}, checkouts: {type: array, items: {type: object}}, payments: {type: array, items: {type: object}}, refunds: {type: array, items: {type: object}}, disputes: {type: array, items: {type: object}}, cards: {type: array, items: {type: object}}, consents: {type: array, items: {type: object}}, requests: {type: array, items: {type: object}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/customers/{id}/correct:
+    post:
+      operationId: correctCustomer
+      description: >-
+        Corrects a customer's reference or email. What is left out stays. The email of each past checkout stays what the customer typed there. Owner only, with a recent second step. must_be_kept (409) means that CosmicForge has to keep the details as they are for now.
+      security: *id002
+      parameters:
+      - {name: tenant, in: path, required: true, schema: *id003}
+      - {name: id, in: path, required: true, schema: *id003}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [reason], additionalProperties: false, properties: {reference: {type: [string, 'null'], minLength: 1, maxLength: 100}, email: {type: [string, 'null'], format: email}, reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivacyRequest'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/customers/{id}/erase:
+    post:
+      operationId: eraseCustomer
+      description: >-
+        Erases who a customer is: their reference, email and phone, what they ordered, your metadata, and the same details in the webhook log. Their cards are removed and their consents end. Payments, refunds, disputes with their files, and the ledger stay. It cannot be undone. Owner only, with a recent second step. still_in_use (409): a checkout, receipt, refund or dispute is not over. must_be_kept (409): CosmicForge has to keep the details for now. Both are written down.
+      security: *id002
+      parameters:
+      - {name: tenant, in: path, required: true, schema: *id003}
+      - {name: id, in: path, required: true, schema: *id003}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [reason], additionalProperties: false, properties: {reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivacyRequest'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/checkout-sessions/{id}/erase:
+    post:
+      operationId: eraseCheckout
+      description: >-
+        The same for one closed checkout, for somebody who paid without a customer record.
+      security: *id002
+      parameters:
+      - {name: tenant, in: path, required: true, schema: *id003}
+      - {name: id, in: path, required: true, schema: *id003}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [reason], additionalProperties: false, properties: {reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivacyRequest'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/privacy-requests:
+    get:
+      operationId: listPrivacyRequests
+      description: >-
+        What was asked about customers' details, by whom, why and what came of it, the newest first. Owner and auditor.
+      security: *id002
+      parameters:
+      - {name: tenant, in: path, required: true, schema: *id003}
+      - {name: customer, in: query, schema: {type: string, format: uuid}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 10000, default: 0}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/PrivacyRequest'}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}}}
         default:
           description: Error
           content:
@@ -5067,6 +5286,73 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/staff/holds:
+    get:
+      operationId: staffHolds
+      description: >-
+        Legal holds: details that must not be corrected or erased now. The newest 500 that are open, or with state=all also those that ended. For compliance and auditors, with the same second step as the rest of the staff area.
+      security: [{sessionCookie: []}]
+      parameters:
+      - {name: state, in: query, schema: {type: string, enum: [open, all]}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {id: {type: string, format: uuid}, merchant_id: {type: string, format: uuid}, shop: {type: string}, customer_id: {type: [string, 'null'], format: uuid}, payment_id: {type: [string, 'null'], format: uuid}, reason: {type: string}, set_by: {type: string}, set_at: {type: string, format: date-time}, ended_by: {type: [string, 'null']}, end_reason: {type: [string, 'null']}, ended_at: {type: [string, 'null'], format: date-time}}}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: setHold
+      description: >-
+        Holds the details of a whole shop, or of one of its customers or payments (not both). Compliance, with a recent second step. The shop is only told that the details must be kept, never why.
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [merchant_id, reason], additionalProperties: false, properties: {merchant_id: {type: string, format: uuid}, customer_id: {type: string}, payment_id: {type: string}, reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: string, format: uuid}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/holds/{id}/end:
+    post:
+      operationId: endHold
+      description: >-
+        Ends a hold. Somebody else of compliance than who set it (somebody_else_must, 409), with a recent second step.
+      security: [{sessionCookie: []}]
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [reason], additionalProperties: false, properties: {reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/staff/log:
     get:
       operationId: staffLog
@@ -6276,6 +6562,8 @@ components:
         A pass of a CosmicForge app (at_test_…, 15 minutes) works like a secret key, within the app's scopes.
         A publishable key (pk_test_…) is refused here (publishable_key). On a developer's computer, also a short-lived seeded token.
   schemas:
+    Consent: {type: object, properties: {id: {type: string, format: uuid}, customer_id: {type: string, format: uuid}, purpose: {type: string}, notice: {type: string}, source: {type: string, enum: [checkout, shop]}, state: {type: string, enum: [active, ended, withdrawn]}, card_id: {type: [string, 'null'], format: uuid}, recorded_by: {type: string}, given_at: {type: string, format: date-time}, ends_at: {type: string, format: date-time}, withdrawn_at: {type: [string, 'null'], format: date-time}}}
+    PrivacyRequest: {type: object, properties: {id: {type: string, format: uuid}, kind: {type: string, enum: [export, correction, erasure, retention]}, outcome: {type: string, enum: [done, still_in_use, must_be_kept]}, customer_id: {type: [string, 'null'], format: uuid}, checkout_session_id: {type: [string, 'null'], format: uuid}, actor: {type: string}, reason: {type: string}, details: {type: object, description: What was corrected, or what was erased and kept, in numbers. Never the details themselves.}, created_at: {type: string, format: date-time}}}
     Person:
       type: object
       description: Somebody as one app knows them. Another app has a different id for the same person.

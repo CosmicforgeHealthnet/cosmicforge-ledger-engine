@@ -25,5 +25,12 @@ Adopt OWASP ASVS 5.0 and NIST SSDF as verification baselines; no claim of confor
 
 No real customer information or funds are accepted. Access log includes method/status/duration and request ID only. Operational errors omit provider tokens and DB URLs. Store no secrets in job payloads or domain events. Audit in this scaffold is append-only to runtime roles, not tamper-proof against a DBA. External immutable audit export and signed evidence required before live.
 
+## Personal details
+
+Personal details are kept apart from the money records, so they can go while the books stay. Every request to give, correct or erase them is written down with who asked and why, never with the details.
+Compliance can put a legal hold on a shop, a customer or a payment; somebody else of compliance ends it. The shop is only told that the details must be kept.
+Still open: the owner and a lawyer decide how long details are kept (nothing goes by itself until then), and which law asks for what in each country.
+Backups made before an erasure still have the details until they are deleted. After a restore, look at what was erased since that backup and erase it again (docs/RUNBOOK.md).
+
 ## Security response
 Incident: revoke affected identities, close provider capability routes, stop dispatch workers if money movement suspected, preserve evidence, identify affected tenants, reconcile with partners, communicate per policy, restore and verify. Do not delete financial history. Update threat model and run tests after incident.

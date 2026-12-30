@@ -27,7 +27,7 @@ type Principal struct {
 const AppIssuer = "connected-app"
 
 // appScopes is what each scope of an app opens. An app also needs its role to allow the action, except for what only apps do.
-var appScopes = map[string]string{"read": "read", "create": "payments", "add_customer": "payments", "people": "people", "send_events": "events"}
+var appScopes = map[string]string{"read": "read", "create": "payments", "add_customer": "payments", "consent": "payments", "people": "people", "send_events": "events"}
 
 // KeyRole is the role of a shop's server using a secret API key. It reads, and asks for payments and refunds;
 // a refund still waits for a person to approve it. It never decides, manages keys or changes the team.
@@ -54,6 +54,12 @@ func (p Principal) Allows(action string) bool {
 		return p.Role == "owner" || p.Role == "developer"
 	case "add_customer": // a shop's server adds its customers itself, to save their cards
 		return p.Role == "owner" || p.Role == "developer" || p.Role == KeyRole
+	case "consent": // write down what a customer agreed to, and that they withdrew it
+		return p.Role == "owner" || p.Role == "maker" || p.Role == "developer" || p.Role == KeyRole
+	case "privacy": // give out, correct or erase a customer's details
+		return p.Role == "owner"
+	case "see_privacy":
+		return p.Role == "owner" || p.Role == "auditor"
 	case "scenario": // run a fixed sandbox test, which makes its own test records
 		return p.Role == "owner" || p.Role == "developer" || p.Role == "sandbox_operator"
 	}
