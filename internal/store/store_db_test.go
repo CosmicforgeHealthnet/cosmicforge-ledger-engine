@@ -398,6 +398,33 @@ func TestAppCredentialsAreOutOfReach(t *testing.T) {
 		wantCode(t, x.exec(worker, sql), denied)
 	}
 }
+
+// Staff, what they did and what they were lent is reached only through functions that check who asks. The rules are not up to the API.
+func TestStaffRecordsAreOutOfReach(t *testing.T) {
+	x := setup(t)
+	worker := testdb.Worker(t)
+	for _, table := range []string{"staff", "staff_emergencies", "staff_events"} {
+		for _, sql := range []string{"select 1 from cufs." + table, "insert into cufs." + table + " default values", "delete from cufs." + table} {
+			wantCode(t, x.exec(x.api, sql), denied)
+			wantCode(t, x.exec(worker, sql), denied)
+		}
+	}
+	for _, sql := range []string{"select cufs.put_staff(null,'a@example.test','Ada','security_admin','x')", "select cufs.end_staff(null,gen_random_uuid(),'x')", "select cufs.staff_check('x','{support}',false)",
+		"select * from cufs.staff_case_rows(gen_random_uuid(),null,true,true)", "select cufs.staff_roles(gen_random_uuid())", "select * from cufs.staff_sees(gen_random_uuid())"} {
+		wantCode(t, x.exec(x.api, sql), denied)
+	}
+	for _, sql := range []string{"select * from cufs.staff_cases('x')", "select cufs.staff_case_act('x',gen_random_uuid(),gen_random_uuid(),'stop','x')", "select * from cufs.staff_me('x')"} {
+		wantCode(t, x.exec(worker, sql), denied)
+	}
+	for _, sql := range []string{"delete from cufs.staff", "delete from cufs.staff_events", "update cufs.staff_events set note='x'", "delete from cufs.staff_emergencies"} {
+		if _, e := x.migrator.Exec(ctx, "insert into cufs.staff_events(action) values('staff.test')"); e != nil {
+			t.Fatal(e)
+		}
+		if sql == "delete from cufs.staff_events" || sql == "update cufs.staff_events set note='x'" {
+			wantCode(t, x.exec(x.migrator, sql), raised)
+		}
+	}
+}
 func TestRuntimePrivileges(t *testing.T) {
 	x := setup(t)
 	pay, refund := x.create("payment"), x.create("refund")

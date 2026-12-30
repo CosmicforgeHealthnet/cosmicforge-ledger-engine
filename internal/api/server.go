@@ -36,7 +36,9 @@ type Service struct {
 	CheckoutOrigin string
 	// APIOrigin is this API's own public address. Empty: apps cannot offer "Sign in with CosmicForge".
 	APIOrigin string
-	Checks    []Check
+	// StaffOrigin is where CosmicForge's own staff work. Empty: the console's origin.
+	StaffOrigin string
+	Checks      []Check
 }
 type principalKey struct{}
 type ridKey struct{}
@@ -69,7 +71,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "approval_rules", "risk_checks", "bank_statements", "event_receipt", "financial_accounts", "currency_list", "connected_apps", "app_events"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "approval_rules", "risk_checks", "bank_statements", "event_receipt", "financial_accounts", "currency_list", "connected_apps", "app_events", "staff_cases"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
 	})
 	mux.HandleFunc("GET /v1/openapi.json", openAPI)
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
@@ -107,6 +109,19 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/oauth/userinfo", s.passHolder)
 	mux.HandleFunc("GET /v1/me/apps", s.myApps)
 	mux.HandleFunc("POST /v1/me/apps/{app}/disconnect", s.disconnectApp)
+	// CosmicForge's own staff. A session of a shop opens nothing here.
+	mux.HandleFunc("GET /v1/staff/me", s.staff(s.staffMe))
+	mux.HandleFunc("GET /v1/staff/cases", s.staff(s.staffCases))
+	mux.HandleFunc("GET /v1/staff/cases/{shop}/{id}", s.staff(s.staffCase))
+	mux.HandleFunc("POST /v1/staff/cases/{shop}/{id}/{action}", s.staff(s.staffCaseAct))
+	mux.HandleFunc("GET /v1/staff/people", s.staff(s.staffPeople))
+	mux.HandleFunc("POST /v1/staff/people", s.staff(s.putStaff))
+	mux.HandleFunc("POST /v1/staff/people/{id}/stop", s.staff(s.stopStaff))
+	mux.HandleFunc("GET /v1/staff/emergency-access", s.staff(s.emergencies))
+	mux.HandleFunc("POST /v1/staff/emergency-access", s.staff(s.giveEmergency))
+	mux.HandleFunc("POST /v1/staff/emergency-access/{id}/end", s.staff(s.endEmergency))
+	mux.HandleFunc("POST /v1/staff/emergency-access/{id}/review", s.staff(s.reviewEmergency))
+	mux.HandleFunc("GET /v1/staff/log", s.staff(s.staffLog))
 	base := "/v1/merchants/{tenant}"
 	mux.Handle("POST "+base+"/people", s.auth("people", s.putPerson))
 	mux.Handle("GET "+base+"/people", s.auth("people", s.findPerson))
@@ -344,12 +359,14 @@ func (s Service) middleware(next http.Handler) http.Handler {
 			console := origin == s.Origin && s.Origin != ""
 			// The checkout page may only reach the customer's side, and never with cookies.
 			page := origin == s.CheckoutOrigin && s.CheckoutOrigin != "" && strings.HasPrefix(r.URL.Path, "/v1/checkout/")
-			if !console && !page {
+			// Staff sign in like everybody else, and then reach only what is for staff.
+			staff := origin == s.StaffOrigin && s.StaffOrigin != "" && (strings.HasPrefix(r.URL.Path, "/v1/staff/") || strings.HasPrefix(r.URL.Path, "/v1/auth/") || strings.HasPrefix(r.URL.Path, "/v1/me/"))
+			if !console && !page && !staff {
 				fail(sw, r, 403, "origin_not_allowed")
 				return
 			}
 			w.Header().Set("Access-Control-Allow-Origin", origin)
-			if console {
+			if console || staff {
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 			}
 			w.Header().Add("Vary", "Origin")
@@ -502,6 +519,10 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 404, "not_found")
 	case errors.Is(e, store.ErrPersonMissing):
 		fail(w, r, 404, "person_not_found")
+	case errors.Is(e, identity.ErrUnauthenticated):
+		fail(w, r, 401, "unauthenticated")
+	case errors.Is(e, store.ErrUsedOutside):
+		fail(w, r, 409, "account_used_elsewhere")
 	case errors.Is(e, store.ErrAccountMissing):
 		fail(w, r, 404, "account_not_found")
 	case errors.Is(e, store.ErrCurrency):

@@ -26,6 +26,7 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:?exact HTTPS origin}
       CHECKOUT_ORIGIN: ${CHECKOUT_ORIGIN:-}
       API_ORIGIN: ${API_ORIGIN:-}
+      STAFF_ORIGIN: ${STAFF_ORIGIN:-}
   worker:
     <<: *runtime
     entrypoint: ["/app/worker"]

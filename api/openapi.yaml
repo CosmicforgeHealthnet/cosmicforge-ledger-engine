@@ -4722,6 +4722,316 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/staff/me:
+    get:
+      operationId: staffMe
+      description: >-
+        Who of CosmicForge is signed in, their roles, and what is still missing before they may work - authenticator, second_step or nothing. Anybody else gets forbidden (403). When staff have an address of their own, every staff path answers only to it (origin_not_allowed, 403).
+      security: [{sessionCookie: []}]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: string, format: uuid}, name: {type: string}, role: {type: string, enum: [compliance, treasury_maker, treasury_checker, support, auditor, security_admin]}, roles: {type: array, items: {type: string}}, needs: {type: string, enum: [authenticator, second_step, '']}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/cases:
+    get:
+      operationId: staffCases
+      description: >-
+        Needs an authenticator app (authenticator_required) and its code in this session (second_step_required). Payments and payouts of every shop that wait for a person, the most urgent first and then the oldest. Security admins have no cases. Support, treasury makers and treasury checkers see the recipient's name masked, and support does not see the shop's own reason.
+      security: [{sessionCookie: []}]
+      parameters:
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {merchant_id: {type: string, format: uuid}, shop: {type: string}, request_id: {type: string, format: uuid}, kind: {type: string}, reference: {type: string}, amount_minor: {type: string}, currency: {type: string}, reason: {type: string}, recipient: {type: string}, why: {type: string}, since: {type: string, format: date-time}, state: {type: string, enum: [in_review, allowed, stopped]}, request_state: {type: string}, priority: {type: string, enum: [low, normal, high]}, owner_id: {type: [string, 'null']}, owner: {type: [string, 'null']}, recommended_by_id: {type: [string, 'null']}, recommended_by: {type: [string, 'null']}, decided_by: {type: [string, 'null']}, decision_reason: {type: [string, 'null']}, decided_at: {type: [string, 'null']}}}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/cases/{shop}/{id}:
+    get:
+      operationId: staffCase
+      description: >-
+        Needs an authenticator app (authenticator_required) and its code in this session (second_step_required). One case and what staff did with it. Opening it is written down. Error - not_found (404).
+      security: [{sessionCookie: []}]
+      parameters:
+      - name: shop
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {case: {type: object, properties: {merchant_id: {type: string, format: uuid}, shop: {type: string}, request_id: {type: string, format: uuid}, kind: {type: string}, reference: {type: string}, amount_minor: {type: string}, currency: {type: string}, reason: {type: string}, recipient: {type: string}, why: {type: string}, since: {type: string, format: date-time}, state: {type: string, enum: [in_review, allowed, stopped]}, request_state: {type: string}, priority: {type: string, enum: [low, normal, high]}, owner_id: {type: [string, 'null']}, owner: {type: [string, 'null']}, recommended_by_id: {type: [string, 'null']}, recommended_by: {type: [string, 'null']}, decided_by: {type: [string, 'null']}, decision_reason: {type: [string, 'null']}, decided_at: {type: [string, 'null']}}}, history: {type: array, items: {type: object, properties: {at: {type: string, format: date-time}, who: {type: string}, action: {type: string}, note: {type: [string, 'null']}}}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/cases/{shop}/{id}/{action}:
+    post:
+      operationId: actOnStaffCase
+      description: >-
+        Needs an authenticator app (authenticator_required) and its code in this session (second_step_required). Compliance and support take, release, note and set the priority (note is low, normal or high). Only compliance decides. stop needs one person. Letting go needs two - one recommends, and another one allows, or returns it. Decisions need a reason in note. Needs the code again when it is older than five minutes (second_step_required). Errors - somebody_else_must, not_recommended, conflict (409), invalid_request (422).
+      security: [{sessionCookie: []}]
+      parameters:
+      - name: shop
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: action
+        in: path
+        required: true
+        schema: {type: string, enum: [take, release, note, priority, recommend, return, allow, stop]}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, properties: {note: {type: string, maxLength: 500}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/people:
+    get:
+      operationId: staffPeople
+      description: >-
+        Needs an authenticator app (authenticator_required) and its code in this session (second_step_required). Everybody who works or worked at CosmicForge. For security admins and auditors.
+      security: [{sessionCookie: []}]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {id: {type: string, format: uuid}, name: {type: string}, email: {type: string}, role: {type: string}, active: {type: boolean}, authenticator: {type: boolean}, created_at: {type: string, format: date-time}}}}, roles: {type: array, items: {type: string}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: putStaffPerson
+      description: >-
+        Needs an authenticator app (authenticator_required) and its code in this session (second_step_required). A security admin adds somebody, or changes their name or role. Somebody new gets an email to choose a password. An account in a shop or a connected app cannot be staff (account_used_elsewhere, 409), and nobody changes themselves (somebody_else_must, 409). Needs the code again when it is older than five minutes (second_step_required).
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [email, name, role, reason], additionalProperties: false, properties: {email: {type: string, format: email}, name: {type: string, maxLength: 60}, role: {type: string, enum: [compliance, treasury_maker, treasury_checker, support, auditor, security_admin]}, reason: {type: string, maxLength: 500}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: string, format: uuid}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/people/{id}/stop:
+    post:
+      operationId: stopStaffPerson
+      description: >-
+        Needs an authenticator app (authenticator_required) and its code in this session (second_step_required). A security admin ends somebody's access at once, with their sessions, password and lent roles. Needs the code again when it is older than five minutes (second_step_required). Errors - somebody_else_must (409), not_found (404).
+      security: [{sessionCookie: []}]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [reason], additionalProperties: false, properties: {reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/emergency-access:
+    get:
+      operationId: emergencyAccess
+      description: >-
+        Needs an authenticator app (authenticator_required) and its code in this session (second_step_required). Roles that were lent for a short time - running, to_review or reviewed. For security admins and auditors.
+      security: [{sessionCookie: []}]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {id: {type: string, format: uuid}, staff_id: {type: string, format: uuid}, name: {type: string}, role: {type: string}, reason: {type: string}, given_by: {type: string}, given_at: {type: string, format: date-time}, ends_at: {type: string, format: date-time}, state: {type: string, enum: [running, to_review, reviewed]}, reviewed_by: {type: [string, 'null']}, review: {type: [string, 'null']}, reviewed_at: {type: [string, 'null']}}}}, roles: {type: array, items: {type: string}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: giveEmergencyAccess
+      description: >-
+        Needs an authenticator app (authenticator_required) and its code in this session (second_step_required). A security admin lends somebody else a role for 15 minutes to 4 hours. Not to a security admin (forbidden, 403). Needs the code again when it is older than five minutes (second_step_required). Errors - somebody_else_must, conflict (409), not_found (404).
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [staff_id, role, minutes, reason], additionalProperties: false, properties: {staff_id: {type: string, format: uuid}, role: {type: string, enum: [compliance, treasury_maker, support, auditor]}, minutes: {type: integer, minimum: 15, maximum: 240}, reason: {type: string, maxLength: 500}}}
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: string, format: uuid}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/emergency-access/{id}/end:
+    post:
+      operationId: endEmergencyAccess
+      description: >-
+        Needs an authenticator app (authenticator_required) and its code in this session (second_step_required). The person who has it, or a security admin, ends it early. Error - not_found (404).
+      security: [{sessionCookie: []}]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/emergency-access/{id}/review:
+    post:
+      operationId: reviewEmergencyAccess
+      description: >-
+        Needs an authenticator app (authenticator_required) and its code in this session (second_step_required). After it ended, an auditor or security admin who neither gave nor had it says what they found. Needs the code again when it is older than five minutes (second_step_required). Errors - somebody_else_must, conflict (409), not_found (404).
+      security: [{sessionCookie: []}]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [reason], additionalProperties: false, properties: {reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/log:
+    get:
+      operationId: staffLog
+      description: >-
+        Needs an authenticator app (authenticator_required) and its code in this session (second_step_required). What staff did and why, newest first. It cannot be changed. For security admins and auditors.
+      security: [{sessionCookie: []}]
+      parameters:
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0}
+      - name: staff
+        in: query
+        schema: {type: string, format: uuid}
+      - name: about
+        in: query
+        schema: {type: string, format: uuid}
+      - name: merchant
+        in: query
+        schema: {type: string, format: uuid}
+      - name: from
+        in: query
+        schema: {type: string, format: date}
+      - name: to
+        in: query
+        schema: {type: string, format: date}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {at: {type: string, format: date-time}, who: {type: string}, action: {type: string}, staff_id: {type: [string, 'null']}, merchant_id: {type: [string, 'null']}, about: {type: [string, 'null']}, note: {type: [string, 'null']}}}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/me/apps:
     get:
       operationId: myApps

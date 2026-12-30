@@ -15,6 +15,8 @@ type Config struct {
 	CheckoutOrigin string
 	// APIOrigin is the API's own public address. Optional: without it, apps cannot offer "Sign in with CosmicForge".
 	APIOrigin string
+	// StaffOrigin is where CosmicForge's own staff work. Optional: without it they use the console's address.
+	StaffOrigin string
 	// AlertEmail gets an email when something needs a person. Optional: without it, only the log says so.
 	AlertEmail string
 	// BackupAge is how old the last tested backup may be before that is a problem. Zero: something else makes the backups.
@@ -35,7 +37,7 @@ func LoadRuntime(role string) (Config, error) {
 	c := Config{
 		Environment: os.Getenv("APP_ENV"), DatabaseURL: os.Getenv("DATABASE_URL"), RedisURL: os.Getenv("REDIS_URL"),
 		Listen: get("HTTP_ADDR", ":8080"), MetricsListen: get("METRICS_ADDR", ":9090"),
-		Origin: os.Getenv("CORS_ORIGIN"), CheckoutOrigin: os.Getenv("CHECKOUT_ORIGIN"), APIOrigin: os.Getenv("API_ORIGIN"),
+		Origin: os.Getenv("CORS_ORIGIN"), CheckoutOrigin: os.Getenv("CHECKOUT_ORIGIN"), APIOrigin: os.Getenv("API_ORIGIN"), StaffOrigin: os.Getenv("STAFF_ORIGIN"),
 		EmailFrom: os.Getenv("EMAIL_FROM"), EmailKey: os.Getenv("RESEND_API_KEY"), LocalMail: os.Getenv("LOCAL_MAIL_URL"),
 		StepKey: os.Getenv("SECOND_STEP_KEY"), AlertEmail: os.Getenv("ALERT_EMAIL"),
 		LocalAuth: os.Getenv("LOCAL_AUTH") == "true",
@@ -87,7 +89,7 @@ func (c Config) ValidateFor(role string) error {
 	} else if c.Environment != "local" && role == "api" {
 		return errors.New("REDIS_URL required outside local")
 	}
-	for name, v := range map[string]string{"CORS_ORIGIN": c.Origin, "CHECKOUT_ORIGIN": c.CheckoutOrigin, "API_ORIGIN": c.APIOrigin} {
+	for name, v := range map[string]string{"CORS_ORIGIN": c.Origin, "CHECKOUT_ORIGIN": c.CheckoutOrigin, "API_ORIGIN": c.APIOrigin, "STAFF_ORIGIN": c.StaffOrigin} {
 		if v == "" {
 			continue
 		}
@@ -98,6 +100,9 @@ func (c Config) ValidateFor(role string) error {
 	}
 	if c.CheckoutOrigin != "" && c.CheckoutOrigin == c.Origin {
 		return errors.New("CHECKOUT_ORIGIN must differ from CORS_ORIGIN: the checkout runs apart from the console")
+	}
+	if c.StaffOrigin != "" && (c.StaffOrigin == c.Origin || c.StaffOrigin == c.CheckoutOrigin) {
+		return errors.New("STAFF_ORIGIN must differ from CORS_ORIGIN and CHECKOUT_ORIGIN: staff work apart from the shops")
 	}
 	// The API checks codes and the worker emails them, so both need the same key.
 	if (role == "api" || role == "worker") && len(c.StepKey) < 32 {

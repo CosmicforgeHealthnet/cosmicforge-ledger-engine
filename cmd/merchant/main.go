@@ -34,6 +34,8 @@ const usage = `Usage:
   merchant app-secret -code <short name>
   merchant app-stop   -code <short name>
   merchant apps
+  merchant staff      -email <email> -name <name> -role <role> -reason <text>
+  merchant staff-stop -email <email> -reason <text>
 
 A maximum is the most that may leave a shop, whatever limits it sets itself. Write none for no maximum of that sort.
 What is set for one shop replaces, for that shop, what is set for all.
@@ -46,6 +48,9 @@ An app is one of CosmicForge's own, such as HealthNet. Never add one for anybody
 Scopes, with commas between: read, payments, people, events, sign_in. -redirects are the https addresses a person returns to after sign-in,
 with commas between. -event-key is the app's public Ed25519 key in base64; the private one stays with the app.
 app-secret shows a new secret once; the one before it works for one more day. app-stop ends everything the app can do, at once.
+
+staff is for people who work at CosmicForge, with an email that no shop uses. Make the first security_admin here; they add everybody else.
+Staff roles: compliance, treasury_maker, treasury_checker, support, auditor, security_admin.
 
 Give the code from invite to that person only. It works once, for 24 hours.
 Before reset-second-step, make sure who is asking: speak to the person, do not trust an email.
@@ -78,7 +83,7 @@ func run(args []string, out io.Writer) error {
 	given := []string{}
 	f.Visit(func(x *flag.Flag) { given = append(given, x.Name) })
 	// Visit returns the options in alphabetical order.
-	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "cases": "", "app": "application code event-key merchant name redirects scopes", "app-secret": "code", "app-stop": "code", "apps": "", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
+	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "cases": "", "app": "application code event-key merchant name redirects scopes", "app-secret": "code", "app-stop": "code", "apps": "", "staff": "email name reason role", "staff-stop": "email reason", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
 	if !known || strings.Join(given, " ") != want {
 		return help
 	}
@@ -157,6 +162,11 @@ func run(args []string, out io.Writer) error {
 	case "app-stop":
 		e = m.StopApp(ctx, *code)
 		result = map[string]string{"stopped": *code}
+	case "staff":
+		result, e = m.PutStaff(ctx, store.NewStaff{Email: *email, Name: *name, Role: *role, Reason: *reason})
+	case "staff-stop":
+		e = m.StopStaff(ctx, *email, *reason)
+		result = map[string]string{"stopped": *email}
 	case "apps":
 		result, e = m.Apps(ctx)
 	case "list":
