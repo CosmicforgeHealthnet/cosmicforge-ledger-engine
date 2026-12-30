@@ -67,7 +67,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "approval_rules", "risk_checks", "bank_statements", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "approval_rules", "risk_checks", "bank_statements", "event_receipt", "financial_accounts", "currency_list"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
 	})
 	mux.HandleFunc("GET /v1/openapi.json", openAPI)
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
@@ -190,6 +190,24 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("POST "+statements+"/{id}/lines/{line}/match", s.auth("simulate", s.matchBankLine))
 	mux.Handle("POST "+statements+"/{id}/lines/{line}/correct", s.auth("simulate", s.correctBankLine))
 	mux.Handle("GET "+base+"/bank-differences", s.auth("read", s.bankDifferences))
+	mux.Handle("GET "+base+"/currencies", s.auth("read", s.currencies))
+	accounts := base + "/accounts"
+	mux.Handle("GET "+accounts, s.auth("read", s.financialAccounts))
+	mux.Handle("POST "+accounts, s.auth("create", s.openAccount))
+	mux.Handle("GET "+accounts+"/{id}", s.auth("read", s.financialAccount))
+	mux.Handle("POST "+accounts+"/{id}/freeze", s.auth("read", s.changeAccount("freeze")))
+	mux.Handle("POST "+accounts+"/{id}/unfreeze", s.auth("create", s.changeAccount("unfreeze")))
+	mux.Handle("POST "+accounts+"/{id}/close", s.auth("create", s.changeAccount("close")))
+	mux.Handle("GET "+base+"/account-positions", s.auth("read", s.accountPositions))
+	mux.Handle("GET "+base+"/account-changes", s.auth("read", s.accountChanges))
+	mux.Handle("POST "+base+"/account-changes/{id}/approve", s.auth("approve", s.decideAccountChange("approved")))
+	mux.Handle("POST "+base+"/account-changes/{id}/reject", s.auth("approve", s.decideAccountChange("rejected")))
+	moves := base + "/account-moves"
+	mux.Handle("GET "+moves, s.auth("read", s.accountMoves))
+	mux.Handle("POST "+moves, s.auth("create", s.moveMoney("transfer")))
+	mux.Handle("POST "+moves+"/simulate-funding", s.auth("simulate", s.moveMoney("funding")))
+	mux.Handle("POST "+moves+"/{id}/approve", s.auth("approve", s.decideAccountMove("approved")))
+	mux.Handle("POST "+moves+"/{id}/reject", s.auth("approve", s.decideAccountMove("rejected")))
 	books := base + "/ledger"
 	mux.Handle("GET "+books+"/accounts", s.auth("read", s.ledgerAccounts))
 	mux.Handle("GET "+books+"/entries", s.auth("read", s.ledgerEntries))
@@ -457,6 +475,22 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 	switch {
 	case errors.Is(e, store.ErrNotFound):
 		fail(w, r, 404, "not_found")
+	case errors.Is(e, store.ErrAccountMissing):
+		fail(w, r, 404, "account_not_found")
+	case errors.Is(e, store.ErrCurrency):
+		fail(w, r, 422, "currency_not_approved")
+	case errors.Is(e, store.ErrDoNotMix):
+		fail(w, r, 409, "accounts_do_not_mix")
+	case errors.Is(e, store.ErrAccountFrozen):
+		fail(w, r, 409, "account_frozen")
+	case errors.Is(e, store.ErrAccountClosed):
+		fail(w, r, 409, "account_not_open")
+	case errors.Is(e, store.ErrAccountState):
+		fail(w, r, 409, "wrong_account_state")
+	case errors.Is(e, store.ErrAccountNotEmpty):
+		fail(w, r, 409, "account_not_empty")
+	case errors.Is(e, store.ErrCreditTwice):
+		fail(w, r, 409, "credit_already_counted")
 	case errors.Is(e, store.ErrConflict):
 		fail(w, r, 409, "conflict")
 	case errors.Is(e, store.ErrTooFewApprovers):

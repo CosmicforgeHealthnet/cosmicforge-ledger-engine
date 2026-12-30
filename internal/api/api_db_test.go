@@ -175,12 +175,7 @@ func TestRolePermissions(t *testing.T) {
 			return path + rest
 		}
 	}
-	for _, x := range []struct {
-		method     string
-		path, body func() string
-		success    int
-		allowed    []string
-	}{
+	c.everyRole([]access{
 		{"GET", text("/intents"), text(""), 200, testdb.Roles},
 		{"GET", on("payment", ""), text(""), 200, testdb.Roles},
 		{"GET", on("payment", "/truth"), text(""), 200, testdb.Roles},
@@ -243,14 +238,28 @@ func TestRolePermissions(t *testing.T) {
 		{"GET", func() string { return "/checkout-sessions/" + c.checkoutID(false) }, text(""), 200, testdb.Roles},
 		{"POST", func() string { return "/checkout-sessions/" + c.checkoutID(false) + "/cancel" }, text("{}"), 200, []string{"owner", "maker"}},
 		{"POST", func() string { return "/checkout-sessions/" + c.checkoutID(true) + "/simulate-transfer" }, text(`{"amount_minor":1000}`), 200, []string{"owner", "sandbox_operator"}},
-	} {
+	})
+}
+
+// access says which roles may use a route.
+type access struct {
+	method     string
+	path, body func() string
+	success    int
+	allowed    []string
+}
+
+// everyRole tries every route with every role, and without any.
+func (c client) everyRole(routes []access) {
+	c.t.Helper()
+	for _, x := range routes {
 		for _, role := range testdb.Roles {
 			path, want := x.path(), 403
 			if slices.Contains(x.allowed, role) {
 				want = x.success
 			}
 			if r := c.do(role, x.method, path, x.body()); r.Code != want {
-				t.Errorf("%s %s as %s: got %d %v, want %d", x.method, path, role, r.Code, r.Body, want)
+				c.t.Errorf("%s %s as %s: got %d %v, want %d", x.method, path, role, r.Code, r.Body, want)
 			}
 		}
 		c.want(c.do("", x.method, x.path(), x.body()), 401, "unauthenticated")
