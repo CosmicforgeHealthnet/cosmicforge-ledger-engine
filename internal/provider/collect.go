@@ -68,6 +68,9 @@ type Provider struct {
 	Cards CardTaker
 	In    Receiver
 	Names Names
+	// Messages reads what it sends us, and Credits looks up money that it says came in.
+	Messages Messenger
+	Credits  Credits
 }
 
 // Sandbox has the only providers there are: two test banks that behave the same.

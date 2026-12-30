@@ -45,4 +45,5 @@ The email and the `needs a person` lines in the worker log name the problem and 
 | `failed_job` | A background job gave up after all its tries. The log says why, under its number |
 | `unanswered_payment` | A card payment has had no answer for an hour. The API keeps asking; ask the provider what became of the payment with this ID. The customer cannot pay again before that |
 | `provider_down` | This provider failed five times in a row for this kind of request. New requests go to the next one by themselves, or wait. `merchant.sh providers` shows how it is doing. If it lasts, set it to `draining` (docs/SANDBOX.md) |
+| `provider_message` | A provider told us something that fits nothing, or it has waited for an hour. `merchant.sh provider-messages` shows it and why. `contradiction` and `moved_request` are the serious ones: money may have been sent twice, so ask the provider before anything else. `unknown_account` and `wrong_amount`: money came in that no checkout can take. Nothing was booked for any of them |
 | `backup_old` | `docker logs cufs-backup-1` says why. Usually the disk is full |

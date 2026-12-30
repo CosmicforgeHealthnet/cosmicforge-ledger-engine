@@ -292,6 +292,10 @@ Everything goes to the first test bank (`simulator`) while it is well, and to th
 
 Two more test cards act like a broken connection. They are not on the page's list yet, because the page has no waiting screen: `4000 0000 0000 0259` turns out to be paid after about half a minute, `4000 0000 0000 0267` declined. Until then the answer is 202 with `payment_pending`.
 
+## Messages from the test banks
+
+The test banks can sign messages, but they never send any by themselves: tests write and sign them (`Simulator.Tell`). `merchant provider-messages` lists the last 100 that came in and what became of each.
+
 ## Comparing with the bank statement
 
 An owner or sandbox operator plays the bank. `GET bank-statements/sample` gives what the test bank would send for all

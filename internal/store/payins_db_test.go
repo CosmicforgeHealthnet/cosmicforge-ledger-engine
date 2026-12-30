@@ -337,7 +337,7 @@ func TestAProviderLeavesOnlyWhenNothingDependsOnIt(t *testing.T) {
 func TestProviderRecordsAreOutOfReach(t *testing.T) {
 	x := setup(t)
 	worker := testdb.Worker(t)
-	for _, table := range []string{"providers", "provider_capabilities", "provider_health", "provider_events", "provider_requests"} {
+	for _, table := range []string{"providers", "provider_capabilities", "provider_health", "provider_events", "provider_requests", "provider_messages", "provider_credits"} {
 		for _, sql := range []string{"select 1 from cufs." + table, "insert into cufs." + table + " default values", "delete from cufs." + table} {
 			wantCode(t, x.exec(x.api, sql), denied)
 			wantCode(t, x.exec(worker, sql), denied)

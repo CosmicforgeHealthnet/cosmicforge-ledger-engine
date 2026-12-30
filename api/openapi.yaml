@@ -5022,6 +5022,51 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/staff/provider-messages:
+    get:
+      operationId: staffProviderMessages
+      description: >-
+        The newest 100 messages from providers and what became of each. set_aside means that it fits nothing, and why says what is wrong. The message itself is not kept, only its SHA-256 digest. For the same roles as the list of providers, with the same second step.
+      security: [{sessionCookie: []}]
+      parameters:
+      - {name: state, in: query, schema: {type: string, enum: [received, done, set_aside]}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {id: {type: string, format: uuid}, provider: {type: string}, event_id: {type: string}, kind: {type: string, enum: [request, credit, other]}, about: {type: string}, status: {type: string, enum: [succeeded, failed, unknown]}, amount_minor: {type: [string, 'null']}, currency: {type: [string, 'null']}, state: {type: string, enum: [received, done, set_aside]}, why: {type: [string, 'null'], enum: [unknown_request, moved_request, contradiction, wrong_amount, wrong_currency, unknown_account, not_confirmed, provider_stopped, null]}, copies: {type: integer}, shop_id: {type: [string, 'null'], format: uuid}, digest: {type: string}, happened_at: {type: [string, 'null'], format: date-time}, received_at: {type: string, format: date-time}, handled_at: {type: [string, 'null'], format: date-time}}}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/providers/{provider}/webhooks:
+    post:
+      operationId: receiveProviderMessage
+      description: >-
+        For providers only, never for shops. The body and its signature are in the provider's own form. A signature older than 5 minutes is refused (invalid_signature, 401). The answer comes when the message is saved; the same message again is answered with duplicate and changes nothing, and another message with the same number is refused (conflict, 409). A message is never proof: CosmicForge Pay asks the provider before it books anything.
+      security: []
+      parameters:
+      - {name: provider, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: {type: object, properties: {received: {type: boolean}, duplicate: {type: boolean}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/staff/log:
     get:
       operationId: staffLog

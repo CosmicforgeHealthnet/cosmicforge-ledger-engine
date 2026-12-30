@@ -194,9 +194,13 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 		o.Provider = provider.Router{Providers: provider.Sandbox, Book: store.Routes{Pool: pool}}
 	}
 	executions := store.Executions{Pool: pool, Queue: Publisher{Client: queue}.Queue}
-	river.AddWorker(reg, &ExecuteWorker{Executions: executions, Provider: o.Provider, Log: o.Log})
-	river.AddWorker(reg, &SettleWorker{Executions: executions, Provider: o.Provider, Log: o.Log})
-	river.AddWorker(reg, &UndoWorker{Executions: executions, Client: queue, Provider: o.Provider, Log: o.Log})
+	execute := &ExecuteWorker{Executions: executions, Provider: o.Provider, Log: o.Log}
+	settle := &SettleWorker{Executions: executions, Provider: o.Provider, Log: o.Log}
+	undo := &UndoWorker{Executions: executions, Client: queue, Provider: o.Provider, Log: o.Log}
+	river.AddWorker(reg, execute)
+	river.AddWorker(reg, settle)
+	river.AddWorker(reg, undo)
+	river.AddWorker(reg, &MessageWorker{Pool: pool, Execute: execute, Settle: settle, Undo: undo})
 	river.AddWorker(reg, &ResumeWorker{Executions: executions})
 	river.AddWorker(reg, &AlertWorker{Pool: pool, Mail: o.Mail, To: o.AlertTo, BackupAge: o.BackupAge, Log: o.Log})
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
