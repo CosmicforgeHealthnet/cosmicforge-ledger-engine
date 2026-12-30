@@ -199,6 +199,25 @@ CosmicForge can set a maximum above these, which no shop can change. Amounts are
 
     merchant maximum -merchant all -kind transfer -payment 100000000 -day 500000000 -month none -reason "First maximum"
 
+## Two or more approvers for large amounts
+
+    GET  /v1/merchants/{tenant}/approval-rules
+    POST /v1/merchants/{tenant}/approval-rules   {"kind":"transfer","levels":[{"from_minor":100000000,"approvers":2},{"from_minor":1000000000,"approvers":3}],"reason":"Two from 1 million"}
+    POST /v1/merchants/{tenant}/approval-rules/{id}/approve   {"reason":"..."}      or /reject
+
+Refunds and transfers (payouts are transfers) have a rule each, with up to three levels and up to five people. Without one,
+a single person is enough, as before. The people approve with the same call as always. Until the last one did, the request
+stays `approval_pending`, and `approvals` says how many are `needed` and `given`. One person is enough to reject.
+
+- They are different people. An owner who approves their own request counts as one of them.
+- A batch, and all payouts of a plan, count with their total. Separate requests count on their own: use limits against many small ones.
+- A changed request starts again without approvals.
+- Whoever leaves the team, or may not approve any more, does not count. That is checked again right before the money leaves.
+- A new rule needs as many people as the most that the old one asks for, so nobody switches it off alone. A rule that asks for
+  more people than the shop has owners and checkers is refused (`too_few_approvers`).
+
+Settlements to the shop's own bank account, ledger corrections and limits still need one person.
+
 ## Risk checks
 
 CosmicForge can have large, frequent or stopped amounts held back, and make new recipients wait. No rule is set at first. Amounts are in kobo:

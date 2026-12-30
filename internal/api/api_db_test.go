@@ -141,6 +141,17 @@ func TestRolePermissions(t *testing.T) {
 		}
 		return deliveryID
 	}
+	// Only one rule of a kind may wait, so each try rejects the one before it.
+	approvalRule := func(rest string) func() string {
+		return func() string {
+			for _, x := range c.do("owner", "GET", "/approval-rules?decision=approval_pending", "").Body["items"].([]any) {
+				c.want(c.do("owner", "POST", "/approval-rules/"+x.(map[string]any)["id"].(string)+"/reject", `{"reason":"next"}`), 200, "")
+			}
+			r := c.do("maker", "POST", "/approval-rules", `{"kind":"refund","levels":[],"reason":"x"}`)
+			c.want(r, 201, "")
+			return "/approval-rules/" + r.Body["id"].(string) + rest
+		}
+	}
 	// A shop may ask for thirty batches in an hour, so reading uses one.
 	var batchTo, readBatch string
 	batchBody := func() string {
@@ -198,6 +209,9 @@ func TestRolePermissions(t *testing.T) {
 		{"GET", text("/recipients"), text(""), 200, testdb.Roles},
 		{"POST", text("/recipients"), recipientBody, 201, []string{"owner", "maker"}},
 		{"GET", func() string { return "/recipients/" + c.recipient() }, text(""), 200, testdb.Roles},
+		{"GET", text("/approval-rules"), text(""), 200, testdb.Roles},
+		{"POST", approvalRule("/approve"), text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
+		{"POST", approvalRule("/reject"), text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
 		{"GET", text("/payout-batches"), text(""), 200, testdb.Roles},
 		{"POST", text("/payout-batches"), batchBody, 201, []string{"owner", "maker"}},
 		{"GET", batch(""), text(""), 200, testdb.Roles},

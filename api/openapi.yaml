@@ -4147,6 +4147,155 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/approval-rules:
+    get:
+      operationId: listApprovalRules
+      description: >-
+        Rules on how many people must approve, the newest first. in_use is the one that counts. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: decision
+        in: query
+        schema: {type: string, enum: [approval_pending, approved, rejected]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ApprovalRule'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: requestApprovalRule
+      description: >-
+        Asks for a rule on how many people must approve a refund or a transfer (a payout is a transfer) from an amount on. It replaces the one before once it is approved, which takes as many people as the one before asks for at most. No levels means that one person is enough. Owner or maker with a recent second step, never a secret key. Errors - invalid_approval_rule (422), too_few_approvers when the shop has fewer owners and checkers, and conflict when a rule of this kind waits already (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewApprovalRule'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRule'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/approval-rules/{id}/approve:
+    post:
+      operationId: approveApprovalRule
+      description: >-
+        Approves a rule. It counts from then on, also for what waits already. When more people are needed, the answer still says approval_pending, and approvals says how many did. Owner or checker with a recent second step; only an owner may decide on their own. Errors - conflict, too_few_approvers (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRule'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/approval-rules/{id}/reject:
+    post:
+      operationId: rejectApprovalRule
+      description: >-
+        Turns a rule down; the one before stays. One person is enough. Owner or checker with a recent second step; only an owner may decide on their own. Errors - conflict (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRule'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/bank-statements:
     get:
       operationId: listBankStatements
@@ -4799,6 +4948,48 @@ components:
               debits_minor: {type: string}
               credits_minor: {type: string}
               closing_minor: {type: string}
+    ApprovalLevels:
+      type: array
+      maxItems: 3
+      description: Amounts and people grow from level to level. Empty - one person is enough for every amount
+      items:
+        type: object
+        additionalProperties: false
+        required: [from_minor, approvers]
+        properties:
+          from_minor: {type: integer, format: int64, minimum: 1, description: From this amount on}
+          approvers: {type: integer, minimum: 2, maximum: 5}
+    Approvals:
+      type: object
+      description: Only while it waits and more than one person must approve
+      properties:
+        needed: {type: integer}
+        given: {type: integer}
+    NewApprovalRule:
+      type: object
+      additionalProperties: false
+      required: [kind, levels, reason]
+      properties:
+        kind: {type: string, enum: [refund, transfer]}
+        levels:
+          $ref: '#/components/schemas/ApprovalLevels'
+        reason: {type: string, minLength: 1, maxLength: 200}
+    ApprovalRule:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [refund, transfer]}
+        levels:
+          $ref: '#/components/schemas/ApprovalLevels'
+        reason: {type: string}
+        state: {type: string, enum: [approval_pending, approved, rejected]}
+        in_use: {type: boolean}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        decision_reason: {type: [string, 'null']}
+        decided_at: {type: [string, 'null'], format: date-time}
+        approvals:
+          $ref: '#/components/schemas/Approvals'
     NewLimit:
       type: object
       required: [applies_to, kind, reason]
@@ -4904,6 +5095,8 @@ components:
         updated_at: {type: string, format: date-time}
         decision_reason: {type: [string, 'null']}
         decided_at: {type: [string, 'null'], format: date-time}
+        approvals:
+          $ref: '#/components/schemas/Approvals'
         steps:
           type: array
           items:
@@ -4958,6 +5151,8 @@ components:
         updated_at: {type: string, format: date-time}
         decision_reason: {type: [string, 'null']}
         decided_at: {type: [string, 'null'], format: date-time}
+        approvals:
+          $ref: '#/components/schemas/Approvals'
         cancel_reason: {type: [string, 'null']}
         items:
           type: array
@@ -5191,6 +5386,8 @@ components:
         closed_reason: {type: string}
         replaced_by: {type: string, format: uuid, description: The request that took its place}
         replaces: {type: string, format: uuid, description: The request whose place it took}
+        approvals:
+          $ref: '#/components/schemas/Approvals'
         batch_id: {type: string, format: uuid, description: The batch that a payout belongs to}
         send_at: {type: string, format: date-time, description: A payout of a batch is not sent before this moment}
         from_shares: {type: boolean, description: Paid from what its recipient got from split payments. Left out when false.}

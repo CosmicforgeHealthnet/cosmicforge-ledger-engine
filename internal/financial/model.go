@@ -174,6 +174,8 @@ type Intent struct {
 	FromShares bool `json:"from_shares,omitempty"`
 	// BatchID is the batch that a payout belongs to, and SendAt the moment before which it is not sent.
 	BatchID string `json:"batch_id,omitempty"`
+	// Approvals says how many people must approve, and how many did, while it waits and more than one is needed.
+	Approvals *Approvals `json:"approvals,omitempty"`
 	// ExpiresAt is when it closes by itself if it was not sent. Closed says that it ended without an answer from the bank
 	// or a decision: cancelled, expired or changed. ReplacedBy and Replaces link a changed request with the new one.
 	ExpiresAt    string `json:"expires_at,omitempty"`

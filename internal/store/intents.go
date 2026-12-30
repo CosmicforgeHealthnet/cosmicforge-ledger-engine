@@ -91,7 +91,8 @@ var intentColumns = columns + ",intents.from_shares,case intents.kind when 'paym
  (select array[b.id::text,to_char(b.send_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')] from cufs.payout_batch_items s join cufs.payout_batches b on (b.tenant_id,b.mode,b.id)=(s.tenant_id,s.mode,s.batch_id)
   where (s.tenant_id,s.mode,s.intent_id)=(intents.tenant_id,intents.mode,intents.id)),
  array[to_char(intents.expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),(select c.intent_id::text from cufs.request_closings c where (c.tenant_id,c.mode,c.replaced_by)=(intents.tenant_id,intents.mode,intents.id))]
-  ||(select array[c.kind,c.reason,c.replaced_by::text] from cufs.request_closings c where (c.tenant_id,c.mode,c.intent_id)=(intents.tenant_id,intents.mode,intents.id))`
+  ||(select array[c.kind,c.reason,c.replaced_by::text] from cufs.request_closings c where (c.tenant_id,c.mode,c.intent_id)=(intents.tenant_id,intents.mode,intents.id)),
+ case when intents.kind<>'payment' and intents.state='approval_pending' then cufs.approvals_of(intents.tenant_id,'request',intents.id) end`
 
 func scan(row pgx.Row) (financial.Intent, error) {
 	var i financial.Intent
@@ -100,7 +101,7 @@ func scan(row pgx.Row) (financial.Intent, error) {
 	var payee, hold, batch, closing []*string
 	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
 		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FailureReason, &i.FeeMinor, &i.Tariff, &i.Settlement,
-		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail, &i.FromShares, &i.SharedMinor, &hold, &batch, &closing)
+		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail, &i.FromShares, &i.SharedMinor, &hold, &batch, &closing, &i.Approvals)
 	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound
@@ -253,7 +254,10 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 		if e = f.expiry(&in); e != nil {
 			return e
 		}
-		if out, e = f.request(ctx, tx, p.TenantID, Actor(p), p.Role, id, in, nil); e != nil {
+		if _, e = f.request(ctx, tx, p.TenantID, Actor(p), p.Role, id, in, nil); e != nil {
+			return e
+		}
+		if out, e = get(ctx, tx, p.TenantID, id, false); e != nil { // how many must approve is known once it is there
 			return e
 		}
 		return f.event(ctx, tx, p, "intent.created", id)
@@ -357,6 +361,10 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 		return out, ErrConflict
 	}
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
+		// The rule on how many must approve does not change meanwhile.
+		if e := payoutLock(ctx, tx, p.TenantID); e != nil {
+			return e
+		}
 		i, e := get(ctx, tx, p.TenantID, id, true)
 		if e != nil {
 			return e
@@ -400,7 +408,18 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 				return e
 			}
 		}
-		_, e = tx.Exec(ctx, `insert into cufs.approvals(tenant_id,mode,intent_id,maker,checker,decision,reason,by_owner) values($1,'sandbox',$2,$3,$4,$5,$6,$7)`, p.TenantID, id, i.CreatedBy, Actor(p), decision, reason, owner)
+		needed := 1
+		if decision == "approved" {
+			var last bool
+			if last, needed, e = f.approves(ctx, tx, p, "request", id, reason); e != nil {
+				return e
+			}
+			if !last {
+				out, e = get(ctx, tx, p.TenantID, id, false)
+				return e
+			}
+		}
+		_, e = tx.Exec(ctx, `insert into cufs.approvals(tenant_id,mode,intent_id,maker,checker,decision,reason,by_owner,approvers) values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8)`, p.TenantID, id, i.CreatedBy, Actor(p), decision, reason, owner, needed)
 		if e != nil {
 			return e
 		}
