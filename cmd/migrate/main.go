@@ -129,7 +129,7 @@ func run() error {
  cufs.stalled_plans(interval,integer),cufs.notify_plan(uuid,uuid),cufs.recheck_execution(uuid,uuid),cufs.check_risk(uuid,uuid),
  cufs.begin_settlement(uuid,uuid,interval),cufs.delay_settlement(uuid,uuid,interval),cufs.finish_settlement(uuid,uuid,text,text,text,text),cufs.stalled_settlements(interval,integer),
  cufs.due_alerts(integer,interval,interval),cufs.alerts_told(),
- cufs.batch_to_send(uuid,uuid),cufs.finish_batch(uuid,uuid),cufs.notify_batch(uuid,uuid),cufs.expire_requests(integer) TO cufs_worker;
+ cufs.batch_to_send(uuid,uuid),cufs.finish_batch(uuid,uuid),cufs.notify_batch(uuid,uuid),cufs.expire_requests(integer),cufs.apply_app_event(uuid,uuid) TO cufs_worker;
  GRANT SELECT,INSERT ON cufs.intents,cufs.idempotency,cufs.approvals,cufs.ledger_accounts,cufs.journal,cufs.audit_events,cufs.outbox,cufs.applications,cufs.customers TO cufs_api;
  GRANT UPDATE(state,updated_at,fee_minor,tariff,channel) ON cufs.intents TO cufs_api;
  GRANT SELECT ON cufs.tariffs,cufs.executions TO cufs_api;
@@ -177,6 +177,11 @@ func run() error {
  GRANT EXECUTE ON FUNCTION cufs.cancel_batch(uuid,uuid,text,text),cufs.close_request(uuid,uuid,text,text,uuid) TO cufs_api;
  GRANT SELECT,INSERT ON cufs.bank_statements,cufs.bank_lines,cufs.bank_matches TO cufs_api;
  GRANT SELECT ON cufs.clearing_entries,cufs.settled_payments,cufs.ledger_lines,cufs.ledger_periods,cufs.ledger_period_balances TO cufs_api;
+ GRANT SELECT ON cufs.app_event_types,cufs.app_events,cufs.app_outcomes TO cufs_api;
+ GRANT INSERT ON cufs.app_events TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.app_pass(text,text,text,text[]),cufs.app_principal(text,uuid),cufs.app_event_key(uuid),cufs.revoke_app_pass(text,text,text),
+ cufs.sign_in_app(text,text,text),cufs.allow_app(text,text,text,text,text,text[],text),cufs.exchange_app_code(text,text,text,text,text,text,text),
+ cufs.pass_holder(text),cufs.my_apps(text),cufs.disconnect_app(text,text),cufs.app_person(uuid,uuid,text),cufs.put_app_person(uuid,text,text[]) TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

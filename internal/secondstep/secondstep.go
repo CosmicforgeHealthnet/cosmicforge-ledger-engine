@@ -4,6 +4,7 @@ package secondstep
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha1" // #nosec G505 -- RFC 6238 and every authenticator app use HMAC-SHA1
@@ -164,4 +165,9 @@ func (k Key) CardFingerprint(number string) string {
 // that the database keeps, so neither the database nor this key alone can sign. A new nonce is a new secret.
 func (k Key) WebhookSecret(endpoint, nonce string) string {
 	return "whsec_" + base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(k.derive("webhook", endpoint+"\x00"+nonce))
+}
+
+// IdentityKey signs the statements that tell an app who signed in. Apps check them with its public half.
+func (k Key) IdentityKey() ed25519.PrivateKey {
+	return ed25519.NewKeyFromSeed(k.derive("identity", "1"))
 }

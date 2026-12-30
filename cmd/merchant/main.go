@@ -30,6 +30,10 @@ const usage = `Usage:
   merchant cases
   merchant decide  -merchant <merchant ID> -request <request ID> -decision <allow or stop> -by <your name> -reason <text>
   merchant list
+  merchant app        -merchant <merchant ID> -application <application ID> -code <short name> -name <name people see> -scopes <scopes> -redirects <addresses, or none> -event-key <key, or none>
+  merchant app-secret -code <short name>
+  merchant app-stop   -code <short name>
+  merchant apps
 
 A maximum is the most that may leave a shop, whatever limits it sets itself. Write none for no maximum of that sort.
 What is set for one shop replaces, for that shop, what is set for all.
@@ -37,6 +41,11 @@ What is set for one shop replaces, for that shop, what is set for all.
 A risk rule works the same way. Above -stop nothing runs. Above -review, or after -count requests in 24 hours, each one waits
 until a person decides it here; cases lists them. -wait is how long a new recipient, or a changed settlement account, waits.
 A payment can only be stopped, and a settlement can only wait: write none for the rest.
+
+An app is one of CosmicForge's own, such as HealthNet. Never add one for anybody else: people trust what it shows them.
+Scopes, with commas between: read, payments, people, events, sign_in. -redirects are the https addresses a person returns to after sign-in,
+with commas between. -event-key is the app's public Ed25519 key in base64; the private one stays with the app.
+app-secret shows a new secret once; the one before it works for one more day. app-stop ends everything the app can do, at once.
 
 Give the code from invite to that person only. It works once, for 24 hours.
 Before reset-second-step, make sure who is asking: speak to the person, do not trust an email.
@@ -61,13 +70,15 @@ func run(args []string, out io.Writer) error {
 	kind, payment, day, month, reason := f.String("kind", "", ""), f.String("payment", "", ""), f.String("day", "", ""), f.String("month", "", ""), f.String("reason", "", "")
 	stop, review, count, wait := f.String("stop", "", ""), f.String("review", "", ""), f.String("count", "", ""), f.String("wait", "", "")
 	request, decision, by := f.String("request", "", ""), f.String("decision", "", ""), f.String("by", "", "")
+	code, application, scopes := f.String("code", "", ""), f.String("application", "", ""), f.String("scopes", "", "")
+	redirects, eventKey := f.String("redirects", "", ""), f.String("event-key", "", "")
 	if f.Parse(args[1:]) != nil || f.NArg() > 0 {
 		return help
 	}
 	given := []string{}
 	f.Visit(func(x *flag.Flag) { given = append(given, x.Name) })
 	// Visit returns the options in alphabetical order.
-	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "cases": "", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
+	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "cases": "", "app": "application code event-key merchant name redirects scopes", "app-secret": "code", "app-stop": "code", "apps": "", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
 	if !known || strings.Join(given, " ") != want {
 		return help
 	}
@@ -132,6 +143,22 @@ func run(args []string, out io.Writer) error {
 	case "decide":
 		e = m.DecideRisk(ctx, *merchant, *request, *decision, *by, *reason)
 		result = map[string]string{"merchant_id": *merchant, "request_id": *request, "decision": *decision}
+	case "app":
+		app := store.ConnectedApp{Code: *code, Name: *name, Merchant: *merchant, Application: *application, Scopes: listed(*scopes), Redirects: listed(*redirects)}
+		if *eventKey != "none" {
+			app.EventKey = *eventKey
+		}
+		e = m.SetApp(ctx, app)
+		result = map[string]any{"app": *code, "merchant_id": *merchant, "scopes": app.Scopes, "redirect_uris": app.Redirects}
+	case "app-secret":
+		var secret string
+		secret, e = m.AppSecret(ctx, *code)
+		result = map[string]string{"app": *code, "secret": secret}
+	case "app-stop":
+		e = m.StopApp(ctx, *code)
+		result = map[string]string{"stopped": *code}
+	case "apps":
+		result, e = m.Apps(ctx)
 	case "list":
 		result, e = m.List(ctx)
 	}
@@ -142,4 +169,15 @@ func run(args []string, out io.Writer) error {
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
 	return enc.Encode(result)
+}
+
+// listed reads values with commas between them; none is an empty list.
+func listed(s string) []string {
+	out := []string{}
+	for _, v := range strings.Split(s, ",") {
+		if v = strings.TrimSpace(v); v != "" && s != "none" {
+			out = append(out, v)
+		}
+	}
+	return out
 }

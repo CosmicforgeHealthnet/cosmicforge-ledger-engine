@@ -13,6 +13,8 @@ type Config struct {
 	Environment, DatabaseURL, RedisURL, Listen, MetricsListen, Origin, EmailFrom, EmailKey, LocalMail, StepKey string
 	// CheckoutOrigin is where the hosted checkout page runs. Optional: without it, links use Origin.
 	CheckoutOrigin string
+	// APIOrigin is the API's own public address. Optional: without it, apps cannot offer "Sign in with CosmicForge".
+	APIOrigin string
 	// AlertEmail gets an email when something needs a person. Optional: without it, only the log says so.
 	AlertEmail string
 	// BackupAge is how old the last tested backup may be before that is a problem. Zero: something else makes the backups.
@@ -33,7 +35,7 @@ func LoadRuntime(role string) (Config, error) {
 	c := Config{
 		Environment: os.Getenv("APP_ENV"), DatabaseURL: os.Getenv("DATABASE_URL"), RedisURL: os.Getenv("REDIS_URL"),
 		Listen: get("HTTP_ADDR", ":8080"), MetricsListen: get("METRICS_ADDR", ":9090"),
-		Origin: os.Getenv("CORS_ORIGIN"), CheckoutOrigin: os.Getenv("CHECKOUT_ORIGIN"),
+		Origin: os.Getenv("CORS_ORIGIN"), CheckoutOrigin: os.Getenv("CHECKOUT_ORIGIN"), APIOrigin: os.Getenv("API_ORIGIN"),
 		EmailFrom: os.Getenv("EMAIL_FROM"), EmailKey: os.Getenv("RESEND_API_KEY"), LocalMail: os.Getenv("LOCAL_MAIL_URL"),
 		StepKey: os.Getenv("SECOND_STEP_KEY"), AlertEmail: os.Getenv("ALERT_EMAIL"),
 		LocalAuth: os.Getenv("LOCAL_AUTH") == "true",
@@ -85,7 +87,7 @@ func (c Config) ValidateFor(role string) error {
 	} else if c.Environment != "local" && role == "api" {
 		return errors.New("REDIS_URL required outside local")
 	}
-	for name, v := range map[string]string{"CORS_ORIGIN": c.Origin, "CHECKOUT_ORIGIN": c.CheckoutOrigin} {
+	for name, v := range map[string]string{"CORS_ORIGIN": c.Origin, "CHECKOUT_ORIGIN": c.CheckoutOrigin, "API_ORIGIN": c.APIOrigin} {
 		if v == "" {
 			continue
 		}

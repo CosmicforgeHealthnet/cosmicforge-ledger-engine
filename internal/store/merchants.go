@@ -175,7 +175,7 @@ func (m Merchants) change(ctx context.Context, merchant string, fn func(pgx.Tx) 
 		}
 		return fn(tx)
 	})
-	if e == nil || errors.Is(e, ErrMerchantNotFound) || errors.Is(e, ErrMemberNotFound) || errors.Is(e, ErrLastOwner) || errors.Is(e, ErrNoCase) {
+	if e == nil || errors.Is(e, ErrMerchantNotFound) || errors.Is(e, ErrMemberNotFound) || errors.Is(e, ErrLastOwner) || errors.Is(e, ErrNoCase) || errors.Is(e, ErrAppElsewhere) || errors.Is(e, ErrApplicationMissing) {
 		return e
 	}
 	return failed("change the merchant", e)

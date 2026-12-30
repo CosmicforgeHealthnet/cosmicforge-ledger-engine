@@ -15,6 +15,8 @@ func (s Service) signUp(w http.ResponseWriter, r *http.Request) {
 		Business string `json:"business_name"`
 		Email    string `json:"email"`
 		Password string `json:"password"`
+		// Personal is somebody who wants to sign in to CosmicForge apps and has no shop.
+		Personal bool `json:"personal"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -25,7 +27,7 @@ func (s Service) signUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Checked before the limits, so that correcting a form does not use up the tries.
-	if _, ok = store.BusinessName(in.Business); !ok {
+	if _, ok = store.BusinessName(in.Business); ok == in.Personal || (in.Personal && in.Business != "") {
 		fail(w, r, 422, "invalid_business_name")
 		return
 	}

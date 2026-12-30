@@ -95,8 +95,9 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [business_name, email, password]
+              required: [email, password]
               properties:
+                personal: {type: boolean, default: false, description: An account without a shop. Then business_name stays out; otherwise it is required}
                 business_name: {type: string}
                 email: {type: string}
                 password: {type: string}
@@ -4550,6 +4551,431 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /.well-known/openid-configuration:
+    get:
+      operationId: signInDescription
+      description: >-
+        Sign in with CosmicForge as OpenID Connect describes it. Error - sign_in_not_set_up (503).
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/oauth/keys:
+    get:
+      operationId: identityKeys
+      description: >-
+        The public keys that check an id_token.
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/oauth/authorise:
+    get:
+      operationId: signInRequest
+      description: >-
+        For our own sign-in page. Tells the signed-in person which app asks for what. Error - invalid_sign_in_request (422).
+      security: [{sessionCookie: []}]
+      parameters:
+      - name: client_id
+        in: query
+        required: true
+        schema: {type: string}
+      - name: redirect_uri
+        in: query
+        required: true
+        schema: {type: string}
+      - name: response_type
+        in: query
+        required: true
+        schema: {type: string, enum: [code]}
+      - name: scope
+        in: query
+        required: true
+        schema: {type: string}
+      - name: code_challenge
+        in: query
+        required: true
+        schema: {type: string, minLength: 43, maxLength: 43}
+      - name: code_challenge_method
+        in: query
+        required: true
+        schema: {type: string, enum: [S256]}
+      - name: state
+        in: query
+        schema: {type: string, maxLength: 1000}
+      - name: nonce
+        in: query
+        schema: {type: string, maxLength: 200}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {app: {type: string}, name: {type: string}, returns_to: {type: string}, shares: {type: array, items: {type: string, enum: [openid, email]}}, shared_before: {type: array, items: {type: string}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: answerSignIn
+      description: >-
+        For our own sign-in page. The person says yes or no; the page then opens redirect_to. Errors - invalid_sign_in_request (422), sign_in_not_set_up (503).
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [request, allow], properties: {request: {type: string, description: 'What the app put after the ? of the address'}, allow: {type: boolean}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {redirect_to: {type: string}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/oauth/token:
+    post:
+      operationId: getAppPass
+      description: >-
+        For the server of a CosmicForge app. Its own pass, or the pass and id_token of a person who signed in. Credentials in the form or in a Basic header. Errors have the form {error} - invalid_request, invalid_scope, invalid_grant, subject_taken, unsupported_grant_type (400), invalid_client (401).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {type: object, required: [grant_type], properties: {grant_type: {type: string, enum: [client_credentials, authorization_code]}, client_id: {type: string}, client_secret: {type: string}, scope: {type: string}, code: {type: string}, redirect_uri: {type: string}, code_verifier: {type: string}, subject_ref: {type: string}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {access_token: {type: string}, token_type: {type: string}, expires_in: {type: integer}, scope: {type: string}, merchant_id: {type: string, format: uuid}, id_token: {type: string}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/oauth/revoke:
+    post:
+      operationId: endAppPass
+      description: >-
+        For the server of a CosmicForge app. Ends one of its passes before its time.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {type: object, required: [token], properties: {token: {type: string}, client_id: {type: string}, client_secret: {type: string}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/oauth/userinfo:
+    get:
+      operationId: passHolder
+      description: >-
+        The person that a pass from a sign-in speaks for.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {sub: {type: string, format: uuid}, email: {type: string}, email_verified: {type: boolean}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/apps:
+    get:
+      operationId: myApps
+      description: >-
+        The CosmicForge apps the person signed in to, and what each is told.
+      security: [{sessionCookie: []}]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {app: {type: string}, name: {type: string}, shares: {type: array, items: {type: string}}, connected_at: {type: string, format: date-time}}}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/apps/{app}/disconnect:
+    post:
+      operationId: disconnectApp
+      description: >-
+        Ends at once what the person shares with an app. Error - not_found (404).
+      security: [{sessionCookie: []}]
+      parameters:
+      - name: app
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/people:
+    get:
+      operationId: findPerson
+      description: >-
+        A person of the app, by the app's own number. Only a CosmicForge app with the scope people. Error - person_not_found (404).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: subject_ref
+        in: query
+        required: true
+        schema: {type: string, maxLength: 100}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Person'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: putPerson
+      description: >-
+        Adds a person of the app, or changes their roles (then 200). Only a CosmicForge app with the scope people. Error - invalid_person (422).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [subject_ref, roles], properties: {subject_ref: {type: string, pattern: '^[A-Za-z0-9._:-]{1,100}$'}, roles: {type: array, minItems: 1, uniqueItems: true, items: {type: string, enum: [customer, doctor, driver, fleet_owner, agent, vendor, landlord]}}}}
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Person'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/people/{id}:
+    get:
+      operationId: getPerson
+      description: >-
+        A person of the app. Only a CosmicForge app with the scope people. Error - person_not_found (404).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Person'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/app-event-types:
+    get:
+      operationId: listAppEventTypes
+      description: >-
+        What an app may report. Any role, a secret key, or an app with the scope read.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/app-events:
+    get:
+      operationId: listAppEvents
+      description: >-
+        What apps reported, the newest first, and what became of it. Any role, a secret key, or an app with the scope read.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: payment
+        in: query
+        schema: *id003
+      - name: reference
+        in: query
+        schema: {type: string, maxLength: 100}
+      - name: handled
+        in: query
+        schema: {type: string, enum: [received, applied, outdated, conflict]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, required: [items, total, limit, offset], properties: {items: {type: array, items: {$ref: '#/components/schemas/AppEvent'}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: reportAppEvent
+      description: >-
+        Takes one signed event of a CosmicForge app with the scope events. 200 when it was here already. It is a record and never moves money. Errors - invalid_signature (401), forbidden when producer or tenant_ref is not the app (403), payment_not_found, person_not_found (404), conflict (409), body_too_large (413), invalid_event, unknown_event_type (422).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: CosmicForge-Signature
+        in: header
+        required: true
+        schema: {type: string, description: 't=<unix time>,ed25519=<base64url signature of t.body>'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewAppEvent'}
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AppEvent'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/app-outcomes:
+    get:
+      operationId: listAppOutcomes
+      description: >-
+        Where each appointment, order, trip or booking stands, the latest change first. Any role, a secret key, or an app with the scope read.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: payment
+        in: query
+        schema: *id003
+      - name: reference
+        in: query
+        schema: {type: string, maxLength: 100}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, required: [items, total, limit, offset], properties: {items: {type: array, items: {$ref: '#/components/schemas/AppOutcome'}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/accounts:
     get:
       operationId: listAccounts
@@ -5462,8 +5888,63 @@ components:
       description: >-
         A secret API key (sk_test_…) for a shop's own server: it reads records and creates payments and refunds (a refund still waits for a person to approve it);
         checks sandbox bank accounts, adds or disables recipients and asks for payouts to them, which a person approves; no other transfers, team, settlement accounts or keys. Refused from addresses outside its list (address_not_allowed).
+        A pass of a CosmicForge app (at_test_…, 15 minutes) works like a secret key, within the app's scopes.
         A publishable key (pk_test_…) is refused here (publishable_key). On a developer's computer, also a short-lived seeded token.
   schemas:
+    Person:
+      type: object
+      description: Somebody as one app knows them. Another app has a different id for the same person.
+      properties:
+        id: {type: string, format: uuid}
+        subject_ref: {type: [string, 'null']}
+        roles: {type: array, items: {type: string}}
+        connected: {type: boolean, description: They signed in to the app with CosmicForge}
+        created_at: {type: string, format: date-time}
+    NewAppEvent:
+      type: object
+      additionalProperties: false
+      required: [event_id, event_type, schema_version, occurred_at, producer, tenant_ref, jurisdiction, entity_version, payload]
+      properties:
+        event_id: {type: string, format: uuid}
+        event_type: {type: string}
+        schema_version: {type: integer, minimum: 1}
+        occurred_at: {type: string, format: date-time}
+        producer: {type: string}
+        tenant_ref: {type: string, format: uuid}
+        jurisdiction: {type: string, enum: [NG]}
+        actor_ref: {type: [string, 'null'], format: uuid}
+        intent_id: {type: [string, 'null'], format: uuid}
+        leg_id: {type: 'null'}
+        correlation_id: {type: [string, 'null'], format: uuid}
+        causation_id: {type: [string, 'null'], format: uuid}
+        entity_version: {type: integer, minimum: 1, maximum: 1000000}
+        payload: {type: object, additionalProperties: false, required: [reference], properties: {reference: {type: string, pattern: '^[A-Za-z0-9._:-]{1,100}$'}}}
+    AppEvent:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        app: {type: string}
+        event_id: {type: string, format: uuid}
+        event_type: {type: string}
+        schema_version: {type: integer}
+        reference: {type: string}
+        entity_version: {type: integer}
+        payment_id: {type: [string, 'null'], format: uuid}
+        state: {type: string, enum: [received, applied, outdated, conflict]}
+        occurred_at: {type: string, format: date-time}
+        received_at: {type: string, format: date-time}
+        handled_at: {type: [string, 'null'], format: date-time}
+    AppOutcome:
+      type: object
+      properties:
+        app: {type: string}
+        subject: {type: string, enum: [appointment, order, trip, booking]}
+        reference: {type: string}
+        outcome: {type: string, enum: [done, cancelled, missed, returned]}
+        entity_version: {type: integer}
+        payment_id: {type: [string, 'null'], format: uuid}
+        occurred_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
     Share:
       type: object
       required: [to, amount_minor]

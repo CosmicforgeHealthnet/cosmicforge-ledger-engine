@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -17,7 +18,16 @@ type Principal struct {
 	Verified bool
 	// ApplicationID is the application of an API key: what it asks for is recorded under it.
 	ApplicationID string
+	// Scopes are what a CosmicForge app may do here, separated by spaces. Empty for everybody else.
+	Scopes string
 }
+
+// AppIssuer marks a CosmicForge app, such as HealthNet, that uses its own short-lived pass. Its subject is the app's ID, which
+// stays the same when its secret changes. It has the role of a shop's server: the same requests, checked by the same rules.
+const AppIssuer = "connected-app"
+
+// appScopes is what each scope of an app opens. An app also needs its role to allow the action, except for what only apps do.
+var appScopes = map[string]string{"read": "read", "create": "payments", "add_customer": "payments", "people": "people", "send_events": "events"}
 
 // KeyRole is the role of a shop's server using a secret API key. It reads, and asks for payments and refunds;
 // a refund still waits for a person to approve it. It never decides, manages keys or changes the team.
@@ -25,6 +35,10 @@ const KeyRole = "api_key"
 
 // Allows says what each role may do. An owner may do everything.
 func (p Principal) Allows(action string) bool {
+	if p.Issuer == AppIssuer {
+		scope := appScopes[action]
+		return scope != "" && slices.Contains(strings.Fields(p.Scopes), scope)
+	}
 	switch action {
 	case "read":
 		return p.Role == "owner" || p.Role == "maker" || p.Role == "checker" || p.Role == "developer" || p.Role == "auditor" || p.Role == "sandbox_operator" || p.Role == KeyRole

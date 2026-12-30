@@ -374,9 +374,28 @@ func TestEveryTenantTableForcesRowLevelSecurity(t *testing.T) {
 	}
 	open, e := pgx.CollectRows(rows, pgx.RowTo[string])
 	// Runtime roles have no access to these at all: see TestRuntimePrivileges, TestTheWorkerCannotMakeCodesByItself
-	// and TestTheDatabaseProtectsTheTeam. Checkout links are found before the shop is known, through two functions.
-	if e != nil || !slices.Equal(open, []string{"checkout_links", "invitations", "local_tokens", "memberships", "notifications", "team_events"}) {
+	// TestAppCredentialsAreOutOfReach and TestTheDatabaseProtectsTheTeam. Checkout links and apps are found before the shop is known, through functions.
+	if e != nil || !slices.Equal(open, []string{"checkout_links", "connected_apps", "invitations", "local_tokens", "memberships", "notifications", "team_events"}) {
 		t.Fatalf("tables without forced row-level security: %v (%v)", open, e)
+	}
+}
+
+// Who the apps and their people are, and every secret, code and pass, is reached only through functions that say little.
+func TestAppCredentialsAreOutOfReach(t *testing.T) {
+	x := setup(t)
+	worker := testdb.Worker(t)
+	for _, table := range []string{"connected_apps", "app_secrets", "people", "app_people", "app_codes", "app_tokens"} {
+		for _, sql := range []string{"select 1 from cufs." + table, "insert into cufs." + table + " default values", "delete from cufs." + table} {
+			wantCode(t, x.exec(x.api, sql), denied)
+			wantCode(t, x.exec(worker, sql), denied)
+		}
+	}
+	for _, sql := range []string{"select cufs.app_login('x','x')", "select cufs.app_note(gen_random_uuid(),'x','x',gen_random_uuid())", "select cufs.apply_app_event(gen_random_uuid(),gen_random_uuid())",
+		"update cufs.app_events set state='applied'", "insert into cufs.app_outcomes default values", "update cufs.app_event_types set about='x'"} {
+		wantCode(t, x.exec(x.api, sql), denied)
+	}
+	for _, sql := range []string{"select 1 from cufs.app_events", "select * from cufs.app_principal('x',gen_random_uuid())", "select * from cufs.my_apps('x')"} {
+		wantCode(t, x.exec(worker, sql), denied)
 	}
 }
 func TestRuntimePrivileges(t *testing.T) {

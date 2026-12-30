@@ -27,6 +27,7 @@ The server also runs other applications. Their nginx gateway (`cosmic_gateway_de
 | Name | Meaning |
 |---|---|
 | APP_ENV | `staging` |
+| API_ORIGIN | Optional. Exact public address of this API, such as `https://api-staging.example.com`. Without it apps cannot offer "Sign in with CosmicForge"; everything else works |
 | CORS_ORIGIN | Exact address of the staging web app, such as `https://app-staging.example.com`. Links in emails use it too |
 | POSTGRES_PASSWORD | Database administrator, generated |
 | DB_MIGRATOR_PASSWORD, DB_API_PASSWORD, DB_WORKER_PASSWORD | One per database account, generated |
@@ -59,6 +60,11 @@ bash merchant.sh remove -merchant <merchant ID> -user <email>
 bash merchant.sh disable -email <email>
 bash merchant.sh reset-second-step -email <email>
 bash merchant.sh list
+# CosmicForge's own apps, such as HealthNet. Never add one for anybody else. See CONNECTED_APPS.md
+bash merchant.sh app -merchant <merchant ID> -application <application ID> -code healthnet -name HealthNet -scopes read,payments,people,events,sign_in -redirects https://app.example.com/back -event-key <public key in base64>
+bash merchant.sh app-secret -code healthnet   # shown once; the one before it works one more day
+bash merchant.sh app-stop -code healthnet     # ends everything the app can do, at once
+bash merchant.sh apps
 ```
 
 People normally sign up by themselves on the web app, which creates their account and shop. `invite` creates an account by hand and prints a code for choosing its password. The code works once, for 24 hours: give it to that person only, and never in a group chat. Use it again to reset a password, or let the person use "Forgot password?" on the sign-in page. `disable` signs the account out and blocks it; `invite` brings it back.
