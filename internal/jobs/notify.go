@@ -147,7 +147,7 @@ func (w *SignUpWorker) Work(ctx context.Context, j *river.Job[SignUp]) error {
 	// The business name stays out of the email: anyone can type anything there, for any address.
 	return outcome(j.JobRow, w.Mail.Send(ctx, mail.Message{
 		To: email, Subject: "Confirm your email", Tag: "Welcome", Button: "Confirm my email", Link: w.WebURL + "/confirm#code=" + code,
-		Text: "One step left. Confirm your email address and enter the password you chose, and your shop opens.",
+		Text: "One step left. Confirm your email address and enter the password you chose, and your account opens.",
 		Note: "The link works for 24 hours. If you did not sign up for CosmicForge Pay, ignore this email: no account will be created.",
 		Key:  "sign-up-" + j.Args.ID + "-" + code[:8],
 	}))

@@ -28,11 +28,13 @@ func BusinessName(s string) (string, bool) {
 }
 
 // SignUp remembers the request and asks the worker to email the person. The outcome and the time it
-// takes are the same when the email already has an account.
+// takes are the same when the email already has an account. Without a business it opens an account and no shop.
 func (a Accounts) SignUp(ctx context.Context, business, email, pass string) error {
-	business, ok := BusinessName(business)
-	if !ok {
-		return ErrBusinessName
+	if business != "" {
+		var ok bool
+		if business, ok = BusinessName(business); !ok {
+			return ErrBusinessName
+		}
 	}
 	if e := password.Check(pass, email); e != nil {
 		return e
@@ -43,7 +45,7 @@ func (a Accounts) SignUp(ctx context.Context, business, email, pass string) erro
 	}
 	return pgx.BeginFunc(ctx, a.Pool, func(tx pgx.Tx) error {
 		var id string
-		if e := tx.QueryRow(ctx, "select cufs.sign_up($1,$2,$3)::text", email, business, hash).Scan(&id); e != nil {
+		if e := tx.QueryRow(ctx, "select cufs.sign_up($1,nullif($2,''),$3)::text", email, business, hash).Scan(&id); e != nil {
 			return e
 		}
 		return a.AnnounceSignUp(ctx, tx, id)

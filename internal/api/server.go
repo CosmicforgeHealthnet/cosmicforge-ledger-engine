@@ -34,7 +34,9 @@ type Service struct {
 	Origin, Environment string
 	// CheckoutOrigin is where the hosted checkout page runs. Its requests carry no cookies. Empty: the console's origin.
 	CheckoutOrigin string
-	Checks         []Check
+	// APIOrigin is this API's own public address. Empty: apps cannot offer "Sign in with CosmicForge".
+	APIOrigin string
+	Checks    []Check
 }
 type principalKey struct{}
 type ridKey struct{}
@@ -67,7 +69,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "approval_rules", "risk_checks", "bank_statements", "event_receipt", "financial_accounts", "currency_list"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "approval_rules", "risk_checks", "bank_statements", "event_receipt", "financial_accounts", "currency_list", "connected_apps", "app_events"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
 	})
 	mux.HandleFunc("GET /v1/openapi.json", openAPI)
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
@@ -95,7 +97,24 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/me/notifications/read", s.markRead)
 	mux.HandleFunc("GET /v1/me/notification-settings", s.settings)
 	mux.HandleFunc("POST /v1/me/notification-settings", s.changeSetting)
+	// Sign in with CosmicForge, as OpenID Connect describes it, and the passes of CosmicForge's own apps.
+	mux.HandleFunc("GET /.well-known/openid-configuration", s.signInDescription)
+	mux.HandleFunc("GET /v1/oauth/keys", s.identityKeys)
+	mux.HandleFunc("GET /v1/oauth/authorise", s.signInRequest)
+	mux.HandleFunc("POST /v1/oauth/authorise", s.answerSignIn)
+	mux.HandleFunc("POST /v1/oauth/token", s.appPass)
+	mux.HandleFunc("POST /v1/oauth/revoke", s.endAppPass)
+	mux.HandleFunc("GET /v1/oauth/userinfo", s.passHolder)
+	mux.HandleFunc("GET /v1/me/apps", s.myApps)
+	mux.HandleFunc("POST /v1/me/apps/{app}/disconnect", s.disconnectApp)
 	base := "/v1/merchants/{tenant}"
+	mux.Handle("POST "+base+"/people", s.auth("people", s.putPerson))
+	mux.Handle("GET "+base+"/people", s.auth("people", s.findPerson))
+	mux.Handle("GET "+base+"/people/{id}", s.auth("people", s.person))
+	mux.Handle("GET "+base+"/app-event-types", s.auth("read", s.appEventTypes))
+	mux.Handle("POST "+base+"/app-events", s.auth("send_events", s.receiveAppEvent))
+	mux.Handle("GET "+base+"/app-events", s.auth("read", s.appEvents))
+	mux.Handle("GET "+base+"/app-outcomes", s.auth("read", s.appOutcomes))
 	mux.Handle("GET "+base+"/intents", s.auth("read", s.list))
 	mux.Handle("POST "+base+"/intents", s.auth("create", s.create))
 	mux.Handle("GET "+base+"/intents/{id}", s.auth("read", s.get))
@@ -363,6 +382,12 @@ func (s Service) auth(action string, h http.HandlerFunc) http.Handler {
 			if p, ok = s.keyHolder(w, r, key, tenant); !ok {
 				return
 			}
+		} else if pass, ok := appToken(r); ok {
+			var e error
+			if p, e = s.apps().Principal(r.Context(), pass, tenant); e != nil {
+				s.identityErr(w, r, e)
+				return
+			}
 		} else {
 			login, token, ok := s.credentials(w, r)
 			if !ok {
@@ -475,6 +500,8 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 	switch {
 	case errors.Is(e, store.ErrNotFound):
 		fail(w, r, 404, "not_found")
+	case errors.Is(e, store.ErrPersonMissing):
+		fail(w, r, 404, "person_not_found")
 	case errors.Is(e, store.ErrAccountMissing):
 		fail(w, r, 404, "account_not_found")
 	case errors.Is(e, store.ErrCurrency):

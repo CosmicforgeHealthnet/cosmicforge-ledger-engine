@@ -53,7 +53,7 @@ func newSite(t *testing.T, environment string) *site {
 	}
 	s := api.Service{
 		Finance: testdb.Financial(t, pool), Auth: tokens, Accounts: testdb.Accounts(t, pool), Limit: limit,
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Metrics: &telemetry.Metrics{}, Origin: origin, Environment: environment,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Metrics: &telemetry.Metrics{}, Origin: origin, APIOrigin: "https://api.example.test", Environment: environment,
 	}
 	return &site{t: t, h: s.Handler(), admin: testdb.Migrator(t), address: randomAddress()}
 }

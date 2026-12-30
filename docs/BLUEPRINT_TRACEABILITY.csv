@@ -14,7 +14,7 @@ CUFS Master v2.1,12,"Refund, Reversal, Chargeback and Recall Engine",Sandbox ref
 CUFS Master v2.1,13,Reconciliation Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,14,Treasury and Liquidity Management,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,15,"Referral, Incentive and Rewards Engine",CUFS domain; extend canonical contracts,Reserved / not implemented
-CUFS Master v2.1,16,Identity Grid,CUFS domain; extend canonical contracts,Reserved / not implemented
+CUFS Master v2.1,16,Identity Grid,CUFS domain; extend canonical contracts,Partial foundation; live capability not implemented
 CUFS Master v2.1,17,Trust Graph and Trust Passport Infrastructure,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,18,IntentOS Engine,Economic Intent,Partial foundation; live capability not implemented
 CUFS Master v2.1,19,ContinuityOS Engine,CUFS domain; extend canonical contracts,Reserved / not implemented

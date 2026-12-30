@@ -25,6 +25,7 @@ services:
       REDIS_URL: ${REDIS_URL:?production authenticated TLS Redis}
       CORS_ORIGIN: ${CORS_ORIGIN:?exact HTTPS origin}
       CHECKOUT_ORIGIN: ${CHECKOUT_ORIGIN:-}
+      API_ORIGIN: ${API_ORIGIN:-}
   worker:
     <<: *runtime
     entrypoint: ["/app/worker"]

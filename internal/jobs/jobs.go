@@ -50,6 +50,11 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 		if e != nil {
 			return e
 		}
+		// What an app reported is only written down: it tells nobody and moves no money.
+		if ev.Type == store.AppEventReceived {
+			_, e = tx.Exec(ctx, "select cufs.apply_app_event($1,$2)", ev.TenantID, ev.AggregateID)
+			return e
+		}
 		// The shop's webhooks, notifications and their emails are queued together with the receipt: all or none.
 		if e = queueWebhooks(ctx, tx, w.Queue, ev.TenantID, ev.ID); e != nil {
 			return e
