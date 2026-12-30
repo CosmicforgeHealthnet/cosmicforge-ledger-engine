@@ -19,9 +19,9 @@ needs a recent security code. A shop can have up to 10 endpoints.
 | `payment.succeeded` | A payment went through |
 | `payment.failed` | A payment failed and will not go through |
 | `refund.succeeded` | A refund was given back. Approval alone sends nothing |
-| `refund.failed` | A refund was rejected or could not be sent |
+| `refund.failed` | A refund was rejected, cancelled, changed or too old, or could not be sent |
 | `payout.succeeded` | A payout reached the recipient. Approval alone sends nothing |
-| `payout.failed` | A payout to a recipient was rejected or could not be sent |
+| `payout.failed` | The same for a payout to a recipient |
 | `payout_batch.finished` | A batch of payouts is over. `status` is `finished`, `rejected` or `cancelled`; `succeeded` and `failed` count its payouts, which have their own events too |
 | `plan.succeeded` | Every step of a plan was carried out |
 | `plan.failed` | A plan was rejected, or a step failed. `status` says whether it was `undone` or `needs_attention` |
@@ -51,6 +51,7 @@ never sees it. To check a payment you started, `GET /checkout-sessions?reference
 A refund carries the payment it returns: `payment_id`, `payment_reference` (your order number), `application_id` and
 `customer_id`, with the `reason` it was asked for. Refunds and payouts carry `decision_reason`: what the person who
 approved or rejected it wrote, so a `refund.failed` says why. When the bank refused it after approval, `failure_reason` says why.
+When it was closed before it was sent, `closed` is `cancelled`, `expired` or `changed`, with `closed_reason`, and `replaced_by` names the changed one.
 
 A payment taken from a saved card carries `card_id`. `checkout.completed` carries `customer_id` and, when the
 customer chose to keep the card, `saved_card_id`.

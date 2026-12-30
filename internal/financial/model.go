@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -40,6 +41,8 @@ type CreateIntent struct {
 	Reason string `json:"reason,omitempty"`
 	// RecipientID makes a transfer a payout to one of the shop's recipients. Omitted when empty, as PaymentID.
 	RecipientID string `json:"recipient_id,omitempty"`
+	// ExpiresAt is when a refund or transfer that was not sent yet closes by itself.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	// FromShares pays a recipient what they got from split payments, instead of the shop's own money.
 	FromShares bool `json:"from_shares,omitempty"`
 }
@@ -78,6 +81,9 @@ func (i CreateIntent) Validate() error {
 	}
 	if i.FromShares && i.RecipientID == "" {
 		return errors.New("from_shares is only valid for a payout to a recipient")
+	}
+	if i.ExpiresAt != nil && i.Kind == "payment" {
+		return errors.New("expires_at is only valid for a refund or transfer")
 	}
 	if i.Reason != "" && (i.Kind == "payment" || !validReason(i.Reason)) {
 		return errors.New("invalid reason")
@@ -168,7 +174,14 @@ type Intent struct {
 	FromShares bool `json:"from_shares,omitempty"`
 	// BatchID is the batch that a payout belongs to, and SendAt the moment before which it is not sent.
 	BatchID string `json:"batch_id,omitempty"`
-	SendAt  string `json:"send_at,omitempty"`
+	// ExpiresAt is when it closes by itself if it was not sent. Closed says that it ended without an answer from the bank
+	// or a decision: cancelled, expired or changed. ReplacedBy and Replaces link a changed request with the new one.
+	ExpiresAt    string `json:"expires_at,omitempty"`
+	Closed       string `json:"closed,omitempty"`
+	ClosedReason string `json:"closed_reason,omitempty"`
+	ReplacedBy   string `json:"replaced_by,omitempty"`
+	Replaces     string `json:"replaces,omitempty"`
+	SendAt       string `json:"send_at,omitempty"`
 	// CardID is the saved card that a payment charged.
 	CardID string `json:"card_id,omitempty"`
 }

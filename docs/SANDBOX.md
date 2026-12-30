@@ -118,6 +118,26 @@ results:
 A refund or transfer needs money in the balance (`not_enough_available`, 409). The fee of a payment is not given back, so
 a full refund may take the balance below zero by that fee; the next payments make up for it.
 
+# Cancelling, changing and expiry
+
+    POST /v1/merchants/{tenant}/intents/{id}/cancel   {"reason":"Wrong person"}
+    POST /v1/merchants/{tenant}/intents/{id}/change   {"change_reason":"Typing mistake","amount_minor":150000}
+
+Both work for a refund or payout until it is sent, before or after its approval, and its money is free again. Once the bank
+was asked, the answer is `conflict`. An owner, maker or checker can cancel; an owner or maker can change. A shop's server
+can do both with its secret key.
+
+A change never touches the old request. It closes, and a new one takes its place, linked by `replaced_by` and `replaces`.
+The new one needs an approval of its own, even when the old one had one. It needs an `Idempotency-Key`. When the new
+request is not possible, the old one stays as it was.
+
+A request that was not sent by `expires_at` closes by itself. Choose the time when you ask, at most 90 days ahead; without
+one it is 30 days. This also counts for one that was approved but is held.
+
+A closed request has the state `rejected` when nobody had approved it, or `failed` when somebody had, and `closed` says
+`cancelled`, `expired` or `changed`. A step of a plan ends only with its plan. A payout of a batch can be cancelled alone,
+but not changed.
+
 # Plans
 
     POST /v1/merchants/{tenant}/plans   {"reference":"VISIT-42","reason":"Visit of 29 December","steps":[

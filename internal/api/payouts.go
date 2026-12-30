@@ -19,17 +19,18 @@ func (s Service) createPayout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		AmountMinor int64  `json:"amount_minor"`
-		Currency    string `json:"currency"`
-		RecipientID string `json:"recipient_id"`
-		Reference   string `json:"reference"`
-		Reason      string `json:"reason"`
-		FromShares  bool   `json:"from_shares"`
+		AmountMinor int64      `json:"amount_minor"`
+		Currency    string     `json:"currency"`
+		RecipientID string     `json:"recipient_id"`
+		Reference   string     `json:"reference"`
+		Reason      string     `json:"reason"`
+		FromShares  bool       `json:"from_shares"`
+		ExpiresAt   *time.Time `json:"expires_at"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	intent := financial.CreateIntent{Kind: "transfer", AmountMinor: in.AmountMinor, Currency: in.Currency, RecipientID: in.RecipientID, Reference: in.Reference, Reason: in.Reason, FromShares: in.FromShares}
+	intent := financial.CreateIntent{Kind: "transfer", AmountMinor: in.AmountMinor, Currency: in.Currency, RecipientID: in.RecipientID, Reference: in.Reference, Reason: in.Reason, FromShares: in.FromShares, ExpiresAt: in.ExpiresAt}
 	if in.RecipientID == "" || intent.Validate() != nil {
 		fail(w, r, 422, "invalid_payout")
 		return
