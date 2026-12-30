@@ -249,7 +249,10 @@ func TestStaffKeepTheirAccount(t *testing.T) {
 	w.want(w.send("POST", "/v1/me/data", "{}"), 200, "")
 }
 
-func day(days int) string { return time.Now().AddDate(0, 0, days).Format(time.DateOnly) }
+// day is a date in Lagos, so many days from now.
+func day(days int) string {
+	return time.Now().UTC().Add(time.Hour).AddDate(0, 0, days).Format(time.DateOnly)
+}
 
 func TestProofsAreConfirmedAndWithdrawn(t *testing.T) {
 	c, s := setup(t), newSite(t, "staging")

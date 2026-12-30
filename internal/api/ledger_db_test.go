@@ -69,7 +69,8 @@ func TestTheLedgerThroughTheAPI(t *testing.T) {
 	if entries.Body["total"] != float64(1) {
 		t.Fatal(entries.Body)
 	}
-	yesterday := time.Now().UTC().Add(time.Hour).AddDate(0, 0, -1).Format(time.DateOnly)
+	// The last day that can be closed: Lagos is an hour ahead, and a day stays open ten minutes longer.
+	yesterday := time.Now().UTC().Add(50*time.Minute).AddDate(0, 0, -1).Format(time.DateOnly)
 	c.want(c.do("owner", "POST", "/ledger/periods", `{"to":"soon"}`), 422, "invalid_day")
 	c.want(c.do("maker", "POST", "/ledger/periods", `{"to":"`+yesterday+`"}`), 403, "forbidden")
 	c.want(c.do("owner", "POST", "/ledger/periods", `{"to":"`+yesterday+`"}`), 201, "")

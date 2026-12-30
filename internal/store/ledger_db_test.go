@@ -404,7 +404,8 @@ func TestSettlementsCountShares(t *testing.T) {
 
 func TestClosingAPeriod(t *testing.T) {
 	x := setup(t)
-	yesterday := time.Now().UTC().Add(time.Hour).AddDate(0, 0, -1).Format(time.DateOnly)
+	// The last day that can be closed: Lagos is an hour ahead, and a day stays open ten minutes longer.
+	yesterday := time.Now().UTC().Add(50*time.Minute).AddDate(0, 0, -1).Format(time.DateOnly)
 	_, e := x.f.ClosePeriod(ctx, x.As("owner"), yesterday)
 	wantErr(t, e, store.ErrCannotClose) // nothing was posted yet
 	x.fund(700)                         // ten days ago
