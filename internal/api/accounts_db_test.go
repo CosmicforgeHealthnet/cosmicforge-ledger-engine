@@ -39,7 +39,7 @@ func randomAddress() string {
 	_, _ = rand.Read(b)
 	return fmt.Sprintf("10.%d.%d.%d", b[0], b[1], b[2])
 }
-func newSite(t *testing.T, environment string) *site {
+func newSite(t *testing.T, environment string, change ...func(*api.Service)) *site {
 	t.Helper()
 	pool := testdb.API(t)
 	limit, e := ratelimit.New(testdb.Env(t, "TEST_REDIS_URL"), "cufs:test")
@@ -54,6 +54,9 @@ func newSite(t *testing.T, environment string) *site {
 	s := api.Service{
 		Finance: testdb.Financial(t, pool), Auth: tokens, Accounts: testdb.Accounts(t, pool), Limit: limit,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Metrics: &telemetry.Metrics{}, Origin: origin, APIOrigin: "https://api.example.test", Environment: environment,
+	}
+	for _, c := range change {
+		c(&s)
 	}
 	return &site{t: t, h: s.Handler(), admin: testdb.Migrator(t), address: randomAddress()}
 }

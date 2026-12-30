@@ -257,6 +257,29 @@ CosmicForge can have large, frequent or stopped amounts held back, and make new 
 
 An approved payout that is held shows `"hold":"waiting"` with `hold_until`, or `"hold":"in_review"`. A stopped one fails with "Stopped by a risk check" and its money is free again. A payment above `-stop` is refused with `stopped_by_risk_check`, and a settlement soon after a change of the default account with `bank_account_too_new`.
 
+### Staff decide held payments
+
+People of CosmicForge look at held payments after signing in, instead of on the server. The operator command makes the first security admin, who adds everybody else:
+
+    merchant staff -email ada@example.com -name "Ada" -role security_admin -reason "First admin"
+    merchant staff-stop -email ada@example.com -reason "Left"
+
+The email must not be in a shop. Give the person the code to choose a password; they sign in and add an authenticator app. Then:
+
+| Role | What it does |
+|---|---|
+| compliance | Works on cases and decides them |
+| support | Takes cases, writes notes, sets the priority; sees masked names and decides nothing |
+| treasury_maker, treasury_checker | Read cases |
+| auditor | Reads cases, staff and the record of what staff did |
+| security_admin | Looks after staff and emergency access; sees no cases |
+
+Stopping needs one person of compliance. To let a payment go, one recommends it and another one allows it. Both give a reason and a code from the last five minutes. The worker looks again within five minutes.
+
+In an emergency a security admin lends somebody a role for 15 minutes to 4 hours. Afterwards an auditor or another security admin reviews it.
+
+`merchant cases` and `merchant decide` still work for whoever runs the server, and need only one person. Use them when staff cannot sign in.
+
 ## Comparing with the bank statement
 
 An owner or sandbox operator plays the bank. `GET bank-statements/sample` gives what the test bank would send for all

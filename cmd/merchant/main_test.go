@@ -7,7 +7,7 @@ import (
 )
 
 func TestWrongOptionsShowUsage(t *testing.T) {
-	for _, args := range []string{"", "delete", "create", "create -name x", "create -name x -owner 1 -role maker", "set -merchant x -user 1", "remove -merchant x", "list extra", "invite", "disable -user x", "reset-second-step", "list -bad", "maximum -kind refund", "risk -kind refund", "cases x", "decide -request x", "app -code x", "app-secret", "app-stop -merchant x", "apps x"} {
+	for _, args := range []string{"", "delete", "create", "create -name x", "create -name x -owner 1 -role maker", "set -merchant x -user 1", "remove -merchant x", "list extra", "invite", "disable -user x", "reset-second-step", "list -bad", "maximum -kind refund", "risk -kind refund", "cases x", "decide -request x", "app -code x", "app-secret", "app-stop -merchant x", "apps x", "staff -email x", "staff-stop -email x"} {
 		if e := run(strings.Fields(args), io.Discard); e == nil || !strings.Contains(e.Error(), "Usage:") {
 			t.Errorf("%q: %v", args, e)
 		}

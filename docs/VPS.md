@@ -28,6 +28,7 @@ The server also runs other applications. Their nginx gateway (`cosmic_gateway_de
 |---|---|
 | APP_ENV | `staging` |
 | API_ORIGIN | Optional. Exact public address of this API, such as `https://api-staging.example.com`. Without it apps cannot offer "Sign in with CosmicForge"; everything else works |
+| STAFF_ORIGIN | Optional. Exact public address of the page where CosmicForge's own staff work, such as `https://staff-staging.example.com`. With it, `/v1/staff/` answers only to that page. Without it staff use the console's address |
 | CORS_ORIGIN | Exact address of the staging web app, such as `https://app-staging.example.com`. Links in emails use it too |
 | POSTGRES_PASSWORD | Database administrator, generated |
 | DB_MIGRATOR_PASSWORD, DB_API_PASSWORD, DB_WORKER_PASSWORD | One per database account, generated |

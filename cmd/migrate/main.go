@@ -182,6 +182,9 @@ func run() error {
  GRANT EXECUTE ON FUNCTION cufs.app_pass(text,text,text,text[]),cufs.app_principal(text,uuid),cufs.app_event_key(uuid),cufs.revoke_app_pass(text,text,text),
  cufs.sign_in_app(text,text,text),cufs.allow_app(text,text,text,text,text,text[],text),cufs.exchange_app_code(text,text,text,text,text,text,text),
  cufs.pass_holder(text),cufs.my_apps(text),cufs.disconnect_app(text,text),cufs.app_person(uuid,uuid,text),cufs.put_app_person(uuid,text,text[]) TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.staff_me(text),cufs.staff_cases(text),cufs.staff_case(text,uuid,uuid),cufs.staff_case_history(text,uuid,uuid),cufs.staff_case_act(text,uuid,uuid,text,text),
+ cufs.staff_list(text),cufs.staff_put(text,text,text,text,text),cufs.staff_stop(text,uuid,text),cufs.staff_lend(text,uuid,text,integer,text),cufs.staff_lend_end(text,uuid),
+ cufs.staff_lend_review(text,uuid,text),cufs.staff_lends(text),cufs.staff_log(text,uuid,uuid,uuid,timestamptz,timestamptz,integer,integer) TO cufs_api;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

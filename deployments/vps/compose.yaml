@@ -110,6 +110,7 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:?}
       CHECKOUT_ORIGIN: ${CHECKOUT_ORIGIN:-}
       API_ORIGIN: ${API_ORIGIN:-}
+      STAFF_ORIGIN: ${STAFF_ORIGIN:-}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}

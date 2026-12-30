@@ -153,7 +153,7 @@ func (a Accounts) AcceptInvitation(ctx context.Context, code, pass, device, brow
 			return ErrCodeInvalid
 		}
 		if e != nil {
-			return e
+			return staffError(e)
 		}
 		out.Account = account(id, o.Email)
 		if event != nil {
