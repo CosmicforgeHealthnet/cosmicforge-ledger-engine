@@ -23,6 +23,8 @@ func (Message) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{MaxAttempts: 8, Queue: executionQueue, UniqueOpts: river.UniqueOpts{ByArgs: true}}
 }
 
+const lookAgain = 5 * time.Second
+
 // MessageWorker believes nothing in a message: it asks the provider about the request now, and not only when its time comes.
 type MessageWorker struct {
 	river.WorkerDefaults[Message]
@@ -49,8 +51,8 @@ func (w *MessageWorker) Work(ctx context.Context, j *river.Job[Message]) error {
 	if e != nil {
 		return e
 	}
-	if wait > 0 {
-		return river.JobSnooze(time.Duration(wait) * time.Second)
+	if wait > 0 { // somebody has the request for up to a minute, and is mostly done with it much sooner
+		return river.JobSnooze(min(time.Duration(wait)*time.Second, lookAgain))
 	}
 	switch job {
 	case "execute":

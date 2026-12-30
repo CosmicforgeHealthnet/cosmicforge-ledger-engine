@@ -312,6 +312,29 @@ together with `closing_minor`, and look at `GET bank-differences`:
 `POST bank-statements/{id}/lines/{line}/correct` asks for a correction, for example `provider_fee` when the bank paid
 less. Nothing changes until a checker or owner approves it under `ledger/requests`.
 
+# Customers' details
+
+A customer record holds the shop's own reference. The email, phone, order lines and metadata are with each checkout.
+
+| What the customer asks | What the shop does |
+| --- | --- |
+| "What do you have about me?" | `POST …/customers/{id}/export` with a reason |
+| "That is wrong" | `POST …/customers/{id}/correct` with `reference` or `email`, and a reason |
+| "Delete my details" | `POST …/customers/{id}/erase` with a reason, or `…/checkout-sessions/{id}/erase` for somebody without a record |
+| "I do not agree any more" | `POST …/consents/{id}/withdraw` |
+
+The first three are for the owner, with a recent second step. An erasure cannot be undone. It takes away the reference, email, phone, order lines, metadata and
+the path of the return address, here and in the webhook log, removes the cards and ends the consents. The payments, refunds, disputes with their files, the last
+four digits and the ledger stay, because they are the books. So do reasons and order references that people wrote: never put personal details in those.
+It answers `still_in_use` while a checkout, receipt, refund or dispute is not over, and `must_be_kept` while CosmicForge has to keep the details.
+`GET …/privacy-requests` lists everything that was asked, also what was refused. Your own systems, and people you told, are not reached from here.
+
+A consent has a purpose, the version of the words the customer saw, and an end, at most five years away. The consent of a saved card is made when the customer ticks the box, ends
+with the card's last month, and is looked at again on every charge. Removing the card ends the consent, and the other way round.
+
+Nothing is erased by itself until somebody decides how long details are kept: `merchant retention-set -kind checkout_details -count <days> -reason <text>`.
+Then the daily clean-up erases the details of closed checkouts that are older.
+
 # Saved cards
 
     POST /v1/merchants/{tenant}/checkout-sessions   {"amount_minor":500000,"return_url":"…","customer_id":"…","save_card":true}

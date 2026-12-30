@@ -329,14 +329,24 @@ func (w *EmailWorker) Work(ctx context.Context, j *river.Job[Email]) error {
 	return result
 }
 
+const forgetAtOnce = 200
+
 type CleanUpWorker struct {
 	river.WorkerDefaults[CleanUp]
 	Pool *pgxpool.Pool
 }
 
 func (w *CleanUpWorker) Work(ctx context.Context, _ *river.Job[CleanUp]) error {
-	_, e := w.Pool.Exec(ctx, "select cufs.clean_up()")
-	return e
+	if _, e := w.Pool.Exec(ctx, "select cufs.clean_up()"); e != nil {
+		return e
+	}
+	// Details that a retention rule no longer keeps, a few at a time so that no shop waits for long.
+	for {
+		var n int
+		if e := w.Pool.QueryRow(ctx, "select cufs.forget_old($1)", forgetAtOnce).Scan(&n); e != nil || n < forgetAtOnce {
+			return e
+		}
+	}
 }
 
 // failures logs what went wrong without the job's content or raw error text.

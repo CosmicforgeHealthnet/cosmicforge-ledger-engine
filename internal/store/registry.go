@@ -18,13 +18,13 @@ type RegistryRecord struct {
 	Paid         int        `json:"paid_count"`
 	Collected    string     `json:"collected_minor"`
 	Refunded     string     `json:"refunded_minor"`
-	// Email is a customer's, from their latest checkout that has one; it is not stored on the record. Null otherwise.
+	// Email is a customer's: the one the shop corrected, else from their latest checkout that has one. Null otherwise.
 	Email *string `json:"email"`
 }
 
-// customerEmail is the email of a customer's latest checkout that has one, through the checkout's payment.
-const customerEmail = `(select c.customer_email from cufs.checkout_sessions c join cufs.intents i on (i.tenant_id,i.mode,i.id)=(c.tenant_id,c.mode,c.payment_id)
-   where c.tenant_id=x.tenant_id and c.mode='sandbox' and i.customer_id=x.id and c.customer_email is not null order by c.created_at desc,c.id desc limit 1)`
+// customerEmail is a customer's corrected email, else that of their latest checkout that has one, through the checkout's payment.
+const customerEmail = `coalesce(x.email,(select c.customer_email from cufs.checkout_sessions c join cufs.intents i on (i.tenant_id,i.mode,i.id)=(c.tenant_id,c.mode,c.payment_id)
+   where c.tenant_id=x.tenant_id and c.mode='sandbox' and i.customer_id=x.id and c.customer_email is not null order by c.created_at desc,c.id desc limit 1))`
 
 // registries are the only names that may become part of a query. email is SQL over the row x.
 var registries = map[string]struct{ table, name, link, email string }{

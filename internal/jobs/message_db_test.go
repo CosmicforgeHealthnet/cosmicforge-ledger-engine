@@ -1,6 +1,7 @@
 package jobs_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -61,8 +62,14 @@ func TestAMessageBringsTheAnswerSooner(t *testing.T) {
 	told := provider.Message{About: i.ID, Status: provider.Succeeded, AmountMinor: i.AmountMinor, Currency: "NGN"}
 	// Somebody may be asking at this moment: the message waits for that.
 	o.next(i.ID, "30 seconds")
-	if got, e := o.tells("test_a", told); !waits(e) || got != "received" || o.a.verifies != 0 {
+	got, e := o.tells("test_a", told)
+	if !waits(e) || got != "received" || o.a.verifies != 0 {
 		t.Fatal(got, e, o.a.verifies)
+	}
+	// It looks again soon, because whoever asks is mostly done long before their minute is over.
+	var again *rivertype.JobSnoozeError
+	if errors.As(e, &again); again.Duration > 5*time.Second {
+		t.Fatal(again.Duration)
 	}
 	// Its word is not enough: without an answer from the bank nothing is booked.
 	o.next(i.ID, "1 hour")

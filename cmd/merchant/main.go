@@ -38,6 +38,8 @@ const usage = `Usage:
   merchant staff-stop -email <email> -reason <text>
   merchant providers
   merchant provider-messages
+  merchant retention
+  merchant retention-set -kind checkout_details -count <days, or none> -reason <text>
   merchant provider   -code <provider> -state <active, draining or stopped> -rank <number, or 0 to keep it> -reason <text>
 
 A maximum is the most that may leave a shop, whatever limits it sets itself. Write none for no maximum of that sort.
@@ -58,6 +60,9 @@ Staff roles: compliance, treasury_maker, treasury_checker, support, auditor, sec
 providers lists who carries out payments and payouts, how they are doing and what is with them. The lowest rank is asked first.
 draining gives a provider nothing new: it finishes what it has, and refunds of its payments still go to it. stopped works only when nothing depends on it.
 provider-messages lists the last 100 messages that providers sent, and what became of each.
+
+retention shows how long customers' details at checkout are kept: their email, phone and order. With retention-set, details of closed checkouts that are
+older are erased every day and cannot come back; money records stay, and so does what is under a legal hold. Set it only once the owner and a lawyer decided.
 
 Give the code from invite to that person only. It works once, for 24 hours.
 Before reset-second-step, make sure who is asking: speak to the person, do not trust an email.
@@ -91,7 +96,7 @@ func run(args []string, out io.Writer) error {
 	given := []string{}
 	f.Visit(func(x *flag.Flag) { given = append(given, x.Name) })
 	// Visit returns the options in alphabetical order.
-	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "cases": "", "app": "application code event-key merchant name redirects scopes", "app-secret": "code", "app-stop": "code", "apps": "", "staff": "email name reason role", "staff-stop": "email reason", "providers": "", "provider-messages": "", "provider": "code rank reason state", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
+	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "cases": "", "app": "application code event-key merchant name redirects scopes", "app-secret": "code", "app-stop": "code", "apps": "", "staff": "email name reason role", "staff-stop": "email reason", "providers": "", "provider-messages": "", "retention": "", "retention-set": "count kind reason", "provider": "code rank reason state", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
 	if !known || strings.Join(given, " ") != want {
 		return help
 	}
@@ -179,6 +184,19 @@ func run(args []string, out io.Writer) error {
 	case "provider":
 		e = m.SetProvider(ctx, *code, *state, *rank, *reason)
 		result = map[string]any{"provider": *code, "state": *state}
+	case "retention":
+		result, e = m.Retention(ctx)
+	case "retention-set":
+		var days *int
+		if *count != "none" {
+			n, x := strconv.Atoi(*count)
+			if x != nil {
+				return errors.New("write the days in digits only, or none")
+			}
+			days = &n
+		}
+		e = m.SetRetention(ctx, *kind, days, *reason)
+		result = map[string]any{"what": *kind, "days": days}
 	case "staff-stop":
 		e = m.StopStaff(ctx, *email, *reason)
 		result = map[string]string{"stopped": *email}
