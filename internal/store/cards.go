@@ -8,9 +8,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/cosmicforge-fintech/cufs/internal/checkout"
 	"github.com/cosmicforge-fintech/cufs/internal/financial"
 	"github.com/cosmicforge-fintech/cufs/internal/identity"
+	"github.com/cosmicforge-fintech/cufs/internal/provider"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -54,17 +54,13 @@ func oneCard(ctx context.Context, tx pgx.Tx, tenant, id string, lock bool) (Save
 }
 
 // saveCard keeps the card that just paid a session, when the customer chose to.
-func (f Financial) saveCard(ctx context.Context, tx pgx.Tx, p identity.Principal, s *Session, card checkout.TestCard, brand, last4 string) error {
+func (f Financial) saveCard(ctx context.Context, tx pgx.Tx, p identity.Principal, s *Session, code, later, brand, last4 string) error {
 	if !s.SaveCard || !s.SaveRequested || s.CustomerID == "" {
 		return nil
 	}
-	later := "approve"
-	if card.Later != checkout.Approved {
-		later = "decline"
-	}
 	var id string
-	if e := tx.QueryRow(ctx, `insert into cufs.saved_cards(tenant_id,mode,customer_id,session_id,brand,last4,exp_month,exp_year,later)
-  values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8) returning id::text`, p.TenantID, s.CustomerID, s.ID, brand, last4, s.ExpMonth, s.ExpYear, later).Scan(&id); e != nil {
+	if e := tx.QueryRow(ctx, `insert into cufs.saved_cards(tenant_id,mode,customer_id,session_id,brand,last4,exp_month,exp_year,later,provider)
+  values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,$9) returning id::text`, p.TenantID, s.CustomerID, s.ID, brand, last4, s.ExpMonth, s.ExpYear, later, code).Scan(&id); e != nil {
 		return e
 	}
 	if _, e := tx.Exec(ctx, "update cufs.checkout_sessions set saved_card_id=$3 where tenant_id=$1 and mode='sandbox' and id=$2", p.TenantID, s.ID, id); e != nil {
@@ -138,7 +134,7 @@ type Charge struct {
 
 // ChargeSavedCard takes a payment from a saved card at once, with no customer there. In the sandbox the test
 // card decides: most are approved, one is declined, as a card that ran out of money. Both are final, and both
-// are sent as webhooks. The same key and request give the same payment again.
+// are sent as webhooks. When the provider does not answer the payment stays created, and the answer comes as a webhook. The same key and request give the same payment again.
 func (f Financial) ChargeSavedCard(ctx context.Context, p identity.Principal, card string, in Charge, key string) (out financial.Intent, replay bool, e error) {
 	if !p.Allows("create") {
 		return out, false, ErrForbidden
@@ -149,6 +145,8 @@ func (f Financial) ChargeSavedCard(ctx context.Context, p identity.Principal, ca
 	}{card, in})
 	h := sha256.Sum256(data)
 	hash := hex.EncodeToString(h[:])
+	var ask provider.Charge
+	var code string
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
 		var id string
 		e := tx.QueryRow(ctx, `insert into cufs.idempotency(tenant_id,mode,actor,operation,key,request_hash,resource_id)
@@ -179,8 +177,8 @@ func (f Financial) ChargeSavedCard(ctx context.Context, p identity.Principal, ca
 		if c.ExpYear < lagos.Year() || (c.ExpYear == lagos.Year() && c.ExpMonth < int(lagos.Month())) {
 			return ErrCardExpired
 		}
-		var later string
-		if e = tx.QueryRow(ctx, "select later from cufs.saved_cards where tenant_id=$1 and mode='sandbox' and id=$2", p.TenantID, card).Scan(&later); e != nil {
+		var later, holder string
+		if e = tx.QueryRow(ctx, "select later,provider from cufs.saved_cards where tenant_id=$1 and mode='sandbox' and id=$2", p.TenantID, card).Scan(&later, &holder); e != nil {
 			return e
 		}
 		reference := in.Reference
@@ -205,14 +203,14 @@ func (f Financial) ChargeSavedCard(ctx context.Context, p identity.Principal, ca
 		if e = f.event(ctx, tx, p, "intent.created", id); e != nil {
 			return e
 		}
-		if later == "approve" {
-			out, e = f.confirm(ctx, tx, p, id, "card")
-			return e
-		}
-		if out, e = scan(tx.QueryRow(ctx, "update cufs.intents set state='sandbox_failed',updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2 returning "+intentColumns, p.TenantID, id)); e != nil {
-			return e
-		}
-		return f.event(ctx, tx, p, "intent.sandbox_failed", id)
+		// Written down before anything is sent. The question itself comes after this transaction, because a provider may be slow.
+		ask = provider.Charge{ShopID: p.TenantID, PaymentID: id, Key: id, Currency: in.Currency, AmountMinor: in.AmountMinor, Card: later, Saved: true}
+		code, e = f.takeCharge(ctx, tx, ask, holder, cardTry{Card: later, Saved: true})
+		return e
 	})
-	return
+	if e != nil || replay {
+		return
+	}
+	answer, problem := f.asks(ctx, code, func(ctx context.Context, t provider.CardTaker) (provider.Collected, error) { return t.Charge(ctx, ask) })
+	return f.settleSaved(ctx, p, ask, code, true, problem, answer)
 }

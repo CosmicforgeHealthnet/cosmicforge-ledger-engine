@@ -68,6 +68,8 @@ type Session struct {
 	SavedCardID   string `json:"saved_card_id,omitempty"`
 	// Metadata is the shop's own, as it gave it. Never shown on the checkout page.
 	Metadata json.RawMessage `json:"metadata,omitempty"`
+	// Pending means that the card's bank has not answered about a try yet. Nothing else can be done with the session until it does.
+	Pending bool `json:"payment_pending"`
 }
 
 // Open says whether the customer can still pay.
@@ -82,7 +84,7 @@ const sessionColumns = `s.id::text,s.payment_id::text,coalesce(i.application_id:
  coalesce(s.customer_email,''),s.email_locked,coalesce(s.customer_phone,''),s.methods,s.return_url,s.expires_at,s.created_at,s.updated_at,coalesce(s.method,''),
  coalesce(s.card_brand,''),coalesce(s.card_last4,''),s.failures,s.blocked_until,coalesce(s.transfer_bank,''),coalesce(s.transfer_account,''),
  s.received_minor,s.returned_minor,s.paid_at,s.closed_at,s.receipt_state,coalesce(i.customer_id::text,''),s.save_offered,s.save_requested,
- coalesce(s.card_exp_month,0),coalesce(s.card_exp_year,0),coalesce(s.saved_card_id::text,''),s.metadata
+ coalesce(s.card_exp_month,0),coalesce(s.card_exp_year,0),coalesce(s.saved_card_id::text,''),s.metadata,cufs.payment_pending(s.tenant_id,s.payment_id)
  from cufs.checkout_sessions s join cufs.intents i on (i.tenant_id,i.mode,i.id)=(s.tenant_id,s.mode,s.payment_id)`
 
 func scanSession(row pgx.Row) (Session, error) {
@@ -92,7 +94,7 @@ func scanSession(row pgx.Row) (Session, error) {
 		&s.CustomerEmail, &s.EmailLocked, &s.CustomerPhone, &s.Methods, &s.ReturnURL, &s.ExpiresAt, &s.CreatedAt, &s.UpdatedAt, &s.Method,
 		&s.CardBrand, &s.CardLast4, &s.Failures, &s.BlockedUntil, &s.TransferBank, &s.TransferAccount,
 		&s.ReceivedMinor, &s.ReturnedMinor, &s.PaidAt, &s.ClosedAt, &s.ReceiptState, &s.CustomerID, &s.SaveCard, &s.SaveRequested,
-		&s.ExpMonth, &s.ExpYear, &s.SavedCardID, &s.Metadata)
+		&s.ExpMonth, &s.ExpYear, &s.SavedCardID, &s.Metadata, &s.Pending)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -104,7 +106,7 @@ func scanSession(row pgx.Row) (Session, error) {
 
 // shown is a session as it is now: one past its time is expired, even before anything writes that down.
 func shown(s Session, now time.Time) Session {
-	if s.Open() && !now.Before(s.ExpiresAt) {
+	if s.Open() && !s.Pending && !now.Before(s.ExpiresAt) {
 		s.State = "expired"
 	}
 	return s
@@ -114,7 +116,11 @@ func session(ctx context.Context, tx pgx.Tx, tenant, id string, lock bool) (Sess
 	if lock {
 		q += " for update of s"
 	}
-	return scanSession(tx.QueryRow(ctx, q, tenant, id))
+	s, e := scanSession(tx.QueryRow(ctx, q, tenant, id))
+	if e == nil && lock { // asked again, because another try may have begun while this one waited for the lock
+		e = tx.QueryRow(ctx, "select cufs.payment_pending($1,$2)", tenant, s.PaymentID).Scan(&s.Pending)
+	}
+	return s, e
 }
 
 // CheckoutLink is what a customer's link opens.
@@ -277,7 +283,7 @@ func (f Financial) changing(ctx context.Context, p identity.Principal, id string
 		if e != nil {
 			return e
 		}
-		if s.Open() && !f.now().Before(s.ExpiresAt) {
+		if s.Open() && !s.Pending && !f.now().Before(s.ExpiresAt) {
 			if e = f.close(ctx, tx, p, &s, "expired"); e != nil {
 				return e
 			}
@@ -295,6 +301,12 @@ func (f Financial) changing(ctx context.Context, p identity.Principal, id string
 
 // close ends a session that was not paid. Any money already sent goes back in full, and the payment fails.
 func (f Financial) close(ctx context.Context, tx pgx.Tx, p identity.Principal, s *Session, state string) error {
+	if s.Pending {
+		return ErrPending
+	}
+	if _, e := tx.Exec(ctx, "select cufs.abandon_charge($1,$2)", p.TenantID, s.PaymentID); e != nil {
+		return e
+	}
 	_, e := tx.Exec(ctx, `update cufs.checkout_sessions set state=$3,closed_at=now(),updated_at=now(),returned_minor=received_minor
   where tenant_id=$1 and mode='sandbox' and id=$2`, p.TenantID, s.ID, state)
 	if e != nil {
@@ -417,6 +429,8 @@ func canPay(s *Session, method string, now time.Time) error {
 		return ErrAlreadyPaid
 	case !s.Open():
 		return ErrClosed
+	case s.Pending:
+		return ErrPending
 	case !slices.Contains(s.Methods, method):
 		return ErrMethod
 	case s.CustomerEmail == "":
@@ -456,6 +470,8 @@ const (
 	Declined    Attempt = "declined"
 	WrongCode   Attempt = "wrong_code"
 	Blocked     Attempt = "blocked"
+	// Pending means that nobody knows yet. The answer is looked for until there is one.
+	Pending Attempt = "pending"
 )
 
 // failed counts a failed attempt, and blocks the session for a while after every few.
@@ -485,100 +501,6 @@ func (f Financial) CheckoutFailed(ctx context.Context, l CheckoutLink) (a Attemp
 	return
 }
 
-// PayByCard tries a checked test card. The card's number is not passed here: only what it does, its brand and last 4.
-// The expiry and the choice to save are kept with the session, so that they are known when the bank's code is given.
-func (f Financial) PayByCard(ctx context.Context, l CheckoutLink, card checkout.TestCard, last4 string, month, year int, save bool) (a Attempt, out Session, e error) {
-	p := l.customer()
-	out, e = f.changing(ctx, p, l.Session, func(tx pgx.Tx, s *Session) error {
-		if e := canPay(s, "card", f.now()); e != nil {
-			return e
-		}
-		if s.State != "open" && s.State != "authorising" {
-			return ErrWrongStep
-		}
-		save = save && s.SaveCard && card.Outcome != checkout.Declined
-		var e error
-		if card.Outcome != checkout.Declined {
-			if _, e = tx.Exec(ctx, `update cufs.checkout_sessions set save_requested=$3,card_exp_month=$4,card_exp_year=$5,updated_at=now()
-    where tenant_id=$1 and mode='sandbox' and id=$2`, l.Tenant, s.ID, save, month, year); e != nil {
-				return e
-			}
-			s.SaveRequested, s.ExpMonth, s.ExpYear = save, month, year
-		}
-		switch card.Outcome {
-		case checkout.Approved:
-			if a, e = Paid, f.pay(ctx, tx, p, s, "card", card.Brand, last4); e == nil {
-				e = f.saveCard(ctx, tx, p, s, card, card.Brand, last4)
-			}
-		case checkout.AskBank:
-			a = Authorising
-			_, e = tx.Exec(ctx, `update cufs.checkout_sessions set state='authorising',method='card',card_brand=$3,card_last4=$4,updated_at=now()
-    where tenant_id=$1 and mode='sandbox' and id=$2`, l.Tenant, s.ID, card.Brand, last4)
-		default:
-			a, e = f.failed(ctx, tx, p, s)
-		}
-		return e
-	})
-	return
-}
-
-// Authorise is the code that the customer's bank asked for. Sandbox banks take checkout.BankCode.
-func (f Financial) Authorise(ctx context.Context, l CheckoutLink, code string) (a Attempt, out Session, e error) {
-	p := l.customer()
-	out, e = f.changing(ctx, p, l.Session, func(tx pgx.Tx, s *Session) error {
-		if e := canPay(s, "card", f.now()); e != nil {
-			return e
-		}
-		if s.State != "authorising" {
-			return ErrWrongStep
-		}
-		var card checkout.TestCard
-		for number, c := range checkout.TestCards {
-			if c.Brand == s.CardBrand && strings.HasSuffix(number, s.CardLast4) {
-				card = c
-			}
-		}
-		if code == checkout.BankCode && card.Then == checkout.Approved {
-			a = Paid
-			brand, last4 := s.CardBrand, s.CardLast4
-			if e := f.pay(ctx, tx, p, s, "card", brand, last4); e != nil {
-				return e
-			}
-			return f.saveCard(ctx, tx, p, s, card, brand, last4)
-		}
-		var e error
-		if a, e = f.failed(ctx, tx, p, s); e != nil {
-			return e
-		}
-		if code == checkout.BankCode { // the bank said no: the customer may choose again
-			_, e = tx.Exec(ctx, `update cufs.checkout_sessions set state='open',card_brand=null,card_last4=null,updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2`, l.Tenant, s.ID)
-		} else if a == Declined {
-			a = WrongCode
-		}
-		return e
-	})
-	return
-}
-
-// PayByTransfer gives the customer an account to send the exact amount to, open for checkout.TransferMinutes.
-func (f Financial) PayByTransfer(ctx context.Context, l CheckoutLink) (Session, error) {
-	return f.changing(ctx, l.customer(), l.Session, func(tx pgx.Tx, s *Session) error {
-		if s.State == "awaiting_transfer" {
-			return nil
-		}
-		if e := canPay(s, "bank_transfer", f.now()); e != nil && !errors.Is(e, ErrBlocked) { // card failures do not stop a transfer
-			return e
-		}
-		if s.State != "open" {
-			return ErrWrongStep
-		}
-		_, e := tx.Exec(ctx, `update cufs.checkout_sessions set state='awaiting_transfer',method='bank_transfer',transfer_bank=$3,transfer_account=$4,
-   card_brand=null,card_last4=null,expires_at=greatest(expires_at,now()+make_interval(mins=>$5)),updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2`,
-			l.Tenant, s.ID, checkout.TransferBank, checkout.TransferAccount(s.ID), checkout.TransferMinutes)
-		return e
-	})
-}
-
 // ChooseAgain goes back to the list of ways to pay, from a bank's code or a transfer that has not started.
 func (f Financial) ChooseAgain(ctx context.Context, l CheckoutLink) (Session, error) {
 	return f.changing(ctx, l.customer(), l.Session, func(tx pgx.Tx, s *Session) error {
@@ -587,13 +509,14 @@ func (f Financial) ChooseAgain(ctx context.Context, l CheckoutLink) (Session, er
 			return ErrAlreadyPaid
 		case !s.Open():
 			return ErrClosed
+		case s.Pending:
+			return ErrPending
 		case s.State == "open":
 			return nil
 		case s.State == "awaiting_transfer" && s.ReceivedMinor > 0: // money is on its way: it must be finished or returned
 			return ErrWrongStep
 		}
-		_, e := tx.Exec(ctx, `update cufs.checkout_sessions set state='open',card_brand=null,card_last4=null,updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2`, l.Tenant, s.ID)
-		return e
+		return f.reopen(ctx, tx, l.Tenant, s)
 	})
 }
 

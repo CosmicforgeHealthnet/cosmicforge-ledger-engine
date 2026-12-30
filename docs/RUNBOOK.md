@@ -43,4 +43,6 @@ The email and the `needs a person` lines in the worker log name the problem and 
 | `plan_needs_attention` | Part of the money could not be brought back. The plan shows which step and why; agree with the shop on a correction |
 | `held_payment` | A risk rule held it. `merchant.sh cases` lists it with the reason, `merchant.sh decide` allows or stops it (docs/SANDBOX.md) |
 | `failed_job` | A background job gave up after all its tries. The log says why, under its number |
+| `unanswered_payment` | A card payment has had no answer for an hour. The API keeps asking; ask the provider what became of the payment with this ID. The customer cannot pay again before that |
+| `provider_down` | This provider failed five times in a row for this kind of request. New requests go to the next one by themselves, or wait. `merchant.sh providers` shows how it is doing. If it lasts, set it to `draining` (docs/SANDBOX.md) |
 | `backup_old` | `docker logs cufs-backup-1` says why. Usually the disk is full |

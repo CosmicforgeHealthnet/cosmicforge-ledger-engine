@@ -121,6 +121,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/staff/emergency-access", s.staff(s.giveEmergency))
 	mux.HandleFunc("POST /v1/staff/emergency-access/{id}/end", s.staff(s.endEmergency))
 	mux.HandleFunc("POST /v1/staff/emergency-access/{id}/review", s.staff(s.reviewEmergency))
+	mux.HandleFunc("GET /v1/staff/providers", s.staff(s.staffProviders))
 	mux.HandleFunc("GET /v1/staff/log", s.staff(s.staffLog))
 	base := "/v1/merchants/{tenant}"
 	mux.Handle("POST "+base+"/people", s.auth("people", s.putPerson))
@@ -583,6 +584,11 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 422, "webhook_url_not_allowed")
 	case errors.Is(e, store.ErrTooManyKeys):
 		fail(w, r, 409, "too_many_keys")
+	case store.IsPending(e):
+		fail(w, r, 409, "payment_pending")
+	case errors.Is(e, store.ErrNoProvider):
+		w.Header().Set("Retry-After", "60")
+		fail(w, r, 503, "provider_unavailable")
 	case errors.Is(e, store.ErrAlreadyPaid):
 		fail(w, r, 409, "already_paid")
 	case errors.Is(e, store.ErrClosed):

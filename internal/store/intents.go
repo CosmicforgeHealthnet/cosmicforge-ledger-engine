@@ -10,6 +10,7 @@ import (
 	"github.com/cosmicforge-fintech/cufs/internal/events"
 	"github.com/cosmicforge-fintech/cufs/internal/financial"
 	"github.com/cosmicforge-fintech/cufs/internal/identity"
+	"github.com/cosmicforge-fintech/cufs/internal/provider"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,6 +32,8 @@ type Financial struct {
 	Publisher Publisher
 	// Now is the clock. Tests change it, because money becomes available only on a later day.
 	Now func() time.Time
+	// Providers take payments and look up accounts; nil means the test banks, the only ones there are.
+	Providers []provider.Provider
 }
 
 func (f Financial) now() time.Time {

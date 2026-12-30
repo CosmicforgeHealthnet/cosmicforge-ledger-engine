@@ -50,7 +50,7 @@ internal/financial/      canonical intent rules
 internal/store/          scoped persistence and journal
 internal/events/         broker-neutral event envelope
 internal/jobs/           transactional River publisher and consumer
-internal/provider/       fail-closed licensed provider capability port
+internal/provider/       who carries out payments and payouts: interfaces, two test banks, and the router between them
 internal/ratelimit/      Redis rate control
 internal/telemetry/      privacy-safe metrics
 migrations/              transactional schema and invariants

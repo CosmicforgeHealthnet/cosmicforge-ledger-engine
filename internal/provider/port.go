@@ -29,6 +29,7 @@ var ErrDisabled = errors.New("regulated execution is disabled in this release")
 
 // Request asks for one refund, transfer or settlement. The key is the same on every try, and a provider must act on it only once.
 type Request struct {
+	ShopID         string
 	IntentID       string // or the settlement
 	IdempotencyKey string
 	Capability     string // refund, transfer, settlement or return

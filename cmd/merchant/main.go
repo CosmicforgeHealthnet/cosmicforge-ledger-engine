@@ -36,6 +36,8 @@ const usage = `Usage:
   merchant apps
   merchant staff      -email <email> -name <name> -role <role> -reason <text>
   merchant staff-stop -email <email> -reason <text>
+  merchant providers
+  merchant provider   -code <provider> -state <active, draining or stopped> -rank <number, or 0 to keep it> -reason <text>
 
 A maximum is the most that may leave a shop, whatever limits it sets itself. Write none for no maximum of that sort.
 What is set for one shop replaces, for that shop, what is set for all.
@@ -51,6 +53,9 @@ app-secret shows a new secret once; the one before it works for one more day. ap
 
 staff is for people who work at CosmicForge, with an email that no shop uses. Make the first security_admin here; they add everybody else.
 Staff roles: compliance, treasury_maker, treasury_checker, support, auditor, security_admin.
+
+providers lists who carries out payments and payouts, how they are doing and what is with them. The lowest rank is asked first.
+draining gives a provider nothing new: it finishes what it has, and refunds of its payments still go to it. stopped works only when nothing depends on it.
 
 Give the code from invite to that person only. It works once, for 24 hours.
 Before reset-second-step, make sure who is asking: speak to the person, do not trust an email.
@@ -77,13 +82,14 @@ func run(args []string, out io.Writer) error {
 	request, decision, by := f.String("request", "", ""), f.String("decision", "", ""), f.String("by", "", "")
 	code, application, scopes := f.String("code", "", ""), f.String("application", "", ""), f.String("scopes", "", "")
 	redirects, eventKey := f.String("redirects", "", ""), f.String("event-key", "", "")
+	state, rank := f.String("state", "", ""), f.Int("rank", 0, "")
 	if f.Parse(args[1:]) != nil || f.NArg() > 0 {
 		return help
 	}
 	given := []string{}
 	f.Visit(func(x *flag.Flag) { given = append(given, x.Name) })
 	// Visit returns the options in alphabetical order.
-	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "cases": "", "app": "application code event-key merchant name redirects scopes", "app-secret": "code", "app-stop": "code", "apps": "", "staff": "email name reason role", "staff-stop": "email reason", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
+	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "cases": "", "app": "application code event-key merchant name redirects scopes", "app-secret": "code", "app-stop": "code", "apps": "", "staff": "email name reason role", "staff-stop": "email reason", "providers": "", "provider": "code rank reason state", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
 	if !known || strings.Join(given, " ") != want {
 		return help
 	}
@@ -164,6 +170,11 @@ func run(args []string, out io.Writer) error {
 		result = map[string]string{"stopped": *code}
 	case "staff":
 		result, e = m.PutStaff(ctx, store.NewStaff{Email: *email, Name: *name, Role: *role, Reason: *reason})
+	case "providers":
+		result, e = m.Providers(ctx)
+	case "provider":
+		e = m.SetProvider(ctx, *code, *state, *rank, *reason)
+		result = map[string]any{"provider": *code, "state": *state}
 	case "staff-stop":
 		e = m.StopStaff(ctx, *email, *reason)
 		result = map[string]string{"stopped": *email}

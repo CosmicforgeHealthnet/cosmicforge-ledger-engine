@@ -280,6 +280,18 @@ In an emergency a security admin lends somebody a role for 15 minutes to 4 hours
 
 `merchant cases` and `merchant decide` still work for whoever runs the server, and need only one person. Use them when staff cannot sign in.
 
+## Two test banks
+
+Everything goes to the first test bank (`simulator`) while it is well, and to the second one (`standby`) when it is not. Shops notice nothing: IDs, balances and the API stay the same. The operator can change who gets new requests:
+
+    merchant providers
+    merchant provider -code simulator -state draining -rank 0 -reason "Trying the second bank"
+    merchant provider -code simulator -state active -rank 0 -reason "Back to normal"
+
+`draining` gives a provider nothing new; it finishes what it has, and refunds of its payments still go to it. `stopped` works only when it has no open requests, unsettled payments or open disputes.
+
+Two more test cards act like a broken connection. They are not on the page's list yet, because the page has no waiting screen: `4000 0000 0000 0259` turns out to be paid after about half a minute, `4000 0000 0000 0267` declined. Until then the answer is 202 with `payment_pending`.
+
 ## Comparing with the bank statement
 
 An owner or sandbox operator plays the bank. `GET bank-statements/sample` gives what the test bank would send for all

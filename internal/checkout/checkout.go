@@ -165,6 +165,8 @@ const (
 	Declined
 	// AskBank means the pretend bank asks for BankCode first; Then is what happens after the right code.
 	AskBank
+	// Silent means that nobody answers at first; Then is what becomes of the payment.
+	Silent
 )
 
 type TestCard struct {
@@ -184,6 +186,9 @@ var TestCards = map[string]TestCard{
 	"4000000000003006":    {"visa", AskBank, Declined, Declined},
 	// Pays at checkout, but later charges of the saved card are declined, as when a card runs out of money.
 	"4000000000000341": {"visa", Approved, Approved, Declined},
+	// No answer at first, as when a connection breaks. A little later the payment turns out to be paid, or declined.
+	"4000000000000259": {"visa", Silent, Approved, Approved},
+	"4000000000000267": {"visa", Silent, Declined, Declined},
 }
 
 var (

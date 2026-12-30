@@ -148,6 +148,8 @@ type customerView struct {
 	// CanSaveCard offers the customer to keep the card for later payments to this shop. CardSaved: they did.
 	CanSaveCard bool `json:"can_save_card"`
 	CardSaved   bool `json:"card_saved"`
+	// Pending: the card's bank has not answered yet. The page asks again and offers no other way to pay until it has.
+	Pending bool `json:"payment_pending"`
 	// Test explains the sandbox: the card or code that is used decides the result.
 	Test *testView `json:"test,omitempty"`
 }
@@ -218,7 +220,7 @@ func returnTo(v store.Session) string {
 func viewOf(l store.CheckoutLink, v store.Session, now time.Time) customerView {
 	out := customerView{State: v.State, Environment: "sandbox", Merchant: merchantView{Name: l.Shop}, AmountMinor: v.AmountMinor, Currency: v.Currency,
 		Reference: v.Reference, Description: v.Description, Items: v.Items, Methods: v.Methods, ExpiresAt: v.ExpiresAt,
-		Customer: customerDetails{Email: v.CustomerEmail, Locked: v.EmailLocked}, ReturnedMinor: v.ReturnedMinor, ReturnTo: returnTo(v),
+		Customer: customerDetails{Email: v.CustomerEmail, Locked: v.EmailLocked}, ReturnedMinor: v.ReturnedMinor, ReturnTo: returnTo(v), Pending: v.Pending,
 		Test: &testView{Cards: testCards, BankCode: checkout.BankCode}}
 	if v.EmailLocked {
 		out.Customer.Email = checkout.MaskEmail(v.CustomerEmail)
@@ -350,6 +352,8 @@ func (s Service) attempted(w http.ResponseWriter, r *http.Request, l store.Check
 	case a == store.Declined || a == store.WrongCode || a == store.Blocked:
 		code := map[store.Attempt]string{store.Declined: "card_declined", store.WrongCode: "bank_code_wrong", store.Blocked: "temporarily_blocked"}[a]
 		fail(w, r, map[store.Attempt]int{store.Declined: 402, store.WrongCode: 422, store.Blocked: 423}[a], code)
+	case a == store.Pending:
+		write(w, 202, viewOf(l, v, time.Now()))
 	default:
 		write(w, 200, viewOf(l, v, time.Now()))
 	}

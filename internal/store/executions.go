@@ -55,7 +55,7 @@ func (x Executions) Begin(ctx context.Context, tenant, intent string, lease time
 		}
 		var payment, recipient, event *string
 		var wait int
-		r := provider.Request{IntentID: intent, IdempotencyKey: intent}
+		r := provider.Request{ShopID: tenant, IntentID: intent, IdempotencyKey: intent}
 		e := tx.QueryRow(ctx, "select kind,amount_minor,currency,payment_id::text,recipient_id::text,attempts,wait_seconds,event::text from cufs.begin_execution($1,$2,$3)", tenant, intent, lease).
 			Scan(&r.Capability, &r.AmountMinor, &r.Currency, &payment, &recipient, &out.Attempts, &wait, &event)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -174,7 +174,7 @@ func (x Executions) Advance(ctx context.Context, tx pgx.Tx, tenant, id string) (
 
 // BeginUndo takes a payout that has to come back for one try, as Begin does.
 func (x Executions) BeginUndo(ctx context.Context, tenant, plan string, step int, lease time.Duration) (out Execution, e error) {
-	r := provider.Request{Capability: provider.Return}
+	r := provider.Request{ShopID: tenant, Capability: provider.Return}
 	var wait int
 	e = x.Pool.QueryRow(ctx, "select intent_id::text,amount_minor,currency,recipient_id::text,paid_reference,attempts,wait_seconds from cufs.begin_undo($1,$2,$3,$4)", tenant, plan, step, lease).
 		Scan(&r.IntentID, &r.AmountMinor, &r.Currency, &r.RecipientID, &r.Returns, &out.Attempts, &wait)
@@ -203,7 +203,7 @@ func (x Executions) FinishUndo(ctx context.Context, tx pgx.Tx, tenant, plan stri
 
 // BeginSettlement takes a settlement for one try, as Begin does.
 func (x Executions) BeginSettlement(ctx context.Context, tenant, id string, lease time.Duration) (out Execution, e error) {
-	r := provider.Request{Capability: provider.Settle, IntentID: id, IdempotencyKey: id}
+	r := provider.Request{ShopID: tenant, Capability: provider.Settle, IntentID: id, IdempotencyKey: id}
 	var stopped *string
 	e = Scoped(ctx, x.Pool, tenant, func(tx pgx.Tx) error {
 		var wait int

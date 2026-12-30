@@ -134,3 +134,9 @@ func (s Service) staffLog(w http.ResponseWriter, r *http.Request, session string
 	out, total, e := s.Accounts.StaffLog(r.Context(), session, store.StaffLogFilter{Staff: q.Get("staff"), About: q.Get("about"), Shop: q.Get("merchant"), From: f.From, To: f.To, Limit: f.Limit, Offset: f.Offset})
 	s.staffAnswer(w, r, 200, map[string]any{"items": out, "total": total, "limit": f.Limit, "offset": f.Offset}, e)
 }
+
+// staffProviders shows who carries out what, how they are doing and how much money is with them. Changing it is an operator command.
+func (s Service) staffProviders(w http.ResponseWriter, r *http.Request, session string) {
+	out, e := s.Accounts.StaffProviders(r.Context(), session)
+	s.staffAnswer(w, r, 200, map[string]any{"items": out}, e)
+}

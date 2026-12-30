@@ -78,6 +78,7 @@ func run(log *slog.Logger) error {
 	errs := make(chan error, 2)
 	go func() { errs <- server.ListenAndServe() }()
 	go func() { errs <- mon.ListenAndServe() }()
+	go resolveCharges(ctx, service.Finance, log)
 	log.Info("api starting", "environment", c.Environment, "mode", "sandbox")
 	var runErr error
 	select {
@@ -95,4 +96,21 @@ func run(log *slog.Logger) error {
 		return errors.New("API shutdown timeout")
 	}
 	return runErr
+}
+
+// resolveCharges keeps asking about card payments that the provider has not answered. Every API may do it: each payment is
+// given to one of them at a time.
+func resolveCharges(ctx context.Context, f store.Financial, log *slog.Logger) {
+	every := time.NewTicker(10 * time.Second)
+	defer every.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-every.C:
+		}
+		if _, e := f.ResolveCharges(ctx); e != nil && ctx.Err() == nil {
+			log.Error("could not finish pending card payments", "reason", telemetry.Describe(e))
+		}
+	}
 }

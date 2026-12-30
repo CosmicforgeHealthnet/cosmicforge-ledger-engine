@@ -163,7 +163,7 @@ type Options struct {
 	Steps   secondstep.Key
 	// Webhooks sends deliveries; nil means WebhookClient, the public internet only.
 	Webhooks *http.Client
-	// Provider carries out refunds and transfers; nil means the simulator, the only one there is.
+	// Provider carries out refunds and transfers; nil means the test banks, the only ones there are.
 	Provider provider.Adapter
 	// AlertTo gets an email when something needs a person; empty means the log only.
 	AlertTo   string
@@ -191,7 +191,7 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	}
 	river.AddWorker(reg, &WebhookWorker{Pool: pool, Steps: o.Steps, Client: o.Webhooks})
 	if o.Provider == nil {
-		o.Provider = provider.Simulator{}
+		o.Provider = provider.Router{Providers: provider.Sandbox, Book: store.Routes{Pool: pool}}
 	}
 	executions := store.Executions{Pool: pool, Queue: Publisher{Client: queue}.Queue}
 	river.AddWorker(reg, &ExecuteWorker{Executions: executions, Provider: o.Provider, Log: o.Log})
