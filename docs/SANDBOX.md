@@ -48,7 +48,7 @@ minutes. Then either:
 - press **Simulate the transfer** on the page: the pretend bank sends what is still due and the payment is
   done, or
 - send any amount from the shop's side, from the console or with
-  `POST /v1/merchants/{tenant}/checkout-sessions/{id}/simulate-transfer {"amount_minor":�}` (owner or sandbox
+  `POST /v1/merchants/{tenant}/checkout-sessions/{id}/simulate-transfer {"amount_minor":…}` (owner or sandbox
   operator). Exact or more pays it, and more is returned; less waits for the rest; money for a closed session is
   returned.
 
@@ -139,6 +139,31 @@ be undone, `undo_failure` says why, and a person must sort it out. The owners an
 
 To try it: a payout of ₦101.01 (`10101`) is refused, so the plan is undone. A payout of ₦105.05 (`10505`) succeeds, but its
 bank does not give it back: put it before a payout of ₦101.01, and the plan ends as `needs_attention`.
+
+# Many payouts at once, or later
+
+    POST /v1/merchants/{tenant}/payout-batches   {"reference":"WEEK-53","reason":"Weekly pay","send_at":"2027-01-04T08:00:00Z","payouts":[
+      {"recipient_id":"...","amount_minor":2500000,"reference":"W53-ADA"},
+      {"recipient_id":"...","amount_minor":1800000}]}
+    GET  /v1/merchants/{tenant}/payout-batches?batch=approved
+    GET  /v1/merchants/{tenant}/payout-batches/{id}
+    POST /v1/merchants/{tenant}/payout-batches/{id}/approve   {"reason":"..."}      or /reject, or /cancel
+
+A batch is 1 to 200 payouts with one approval. One payout for later is a batch of one. Asking for it needs an
+`Idempotency-Key` and checks everything: when one payout is the problem, the answer names it as `item`, starting at 1, and
+nothing is made. No money is held until the batch is approved; from then on all of it is, so it is there when the time comes.
+
+`send_at` lies ahead, at most 90 days. Without it, or when it is over before somebody approves, the payouts are sent at once.
+Right before a payout is sent, the shop, its approver, the recipient, the limits and the risk rules are checked again.
+Every payout stands for itself: one that fails does not stop the others, and its money is free again. A batch is `finished`
+when each has its result, and `succeeded` and `failed` say how many. Limits count a payout on the day of the approval.
+
+An owner, maker or checker can cancel a batch before or after its approval. What was not sent yet is stopped and its money
+is free again; what the bank was already asked for goes on. When nothing can be stopped any more, the answer is `conflict`.
+Each payout sends its own webhook, and `payout_batch.finished` tells that the batch is over. People get one message for a
+batch, not one for each payout.
+
+To try it: put a payout of ₦101.01 (`10101`) between two others. It fails and the others succeed.
 
 ## Limits on money that leaves
 

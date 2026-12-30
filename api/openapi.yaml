@@ -3691,6 +3691,220 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/payout-batches:
+    get:
+      operationId: listPayoutBatches
+      description: >-
+        Batches of payouts, the newest first, without their payouts. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: batch
+        in: query
+        schema: {type: string, enum: [approval_pending, rejected, approved, finished, cancelled]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PayoutBatch'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createPayoutBatch
+      description: >-
+        Asks for 1 to 200 payouts that are approved together, to be sent at once or at send_at. Everything is checked now, but no money is held until an owner or checker approves the batch. Each payout is then sent on its own - one that fails does not stop the others. Owner or maker with a recent second step, or a secret key; 30 batches an hour per shop. A problem with one payout gives its number as item, starting at 1. Errors - invalid_batch, invalid_send_at (it must lie ahead, at most 90 days) (422), not_enough_available, the errors of createPayout, and conflict when a reference is taken (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPayoutBatch'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutBatch'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/payout-batches/{id}:
+    get:
+      operationId: getPayoutBatch
+      description: >-
+        One batch with every payout and its state. Any role, or a secret key.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutBatch'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/payout-batches/{id}/approve:
+    post:
+      operationId: approvePayoutBatch
+      description: >-
+        Approves every payout of a batch and holds their money until they are sent. When send_at is over already, they are sent at once. Owner or checker with a recent second step; only an owner may decide on their own batch. Errors - conflict, and the errors of createPayoutBatch when something changed meanwhile (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutBatch'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/payout-batches/{id}/reject:
+    post:
+      operationId: rejectPayoutBatch
+      description: >-
+        Turns a batch down; nothing is sent. Owner or checker with a recent second step; only an owner may decide on their own batch. Errors - conflict (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutBatch'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/payout-batches/{id}/cancel:
+    post:
+      operationId: cancelPayoutBatch
+      description: >-
+        Stops every payout of a batch that was not sent yet, before or after its approval; their money is free again. What the bank was already asked for goes on. Owner, maker or checker with a recent second step. Errors - conflict when nothing can be stopped any more (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutBatch'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/limits:
     get:
       operationId: getLimits
@@ -4638,6 +4852,59 @@ components:
               intent_id: {type: string, format: uuid, description: The payout or refund}
               failure_reason: {type: string}
               undo_failure: {type: string}
+    NewPayoutBatch:
+      type: object
+      required: [reason, payouts]
+      properties:
+        reference: {type: string, maxLength: 100, description: Your own name for the batch. Unique in the shop}
+        reason: {type: string, minLength: 1, maxLength: 200}
+        send_at: {type: string, format: date-time, description: 'Nothing is sent before this moment, at most 90 days ahead. Left out: as soon as it is approved'}
+        payouts:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: object
+            required: [recipient_id, amount_minor]
+            properties:
+              recipient_id: {type: string, format: uuid}
+              amount_minor: {type: integer, format: int64, minimum: 1}
+              from_shares: {type: boolean, description: Pay it from what the recipient got from split payments}
+              reference: {type: string, maxLength: 100}
+    PayoutBatch:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        reference: {type: string}
+        reason: {type: string}
+        state: {type: string, enum: [approval_pending, rejected, approved, finished, cancelled], description: 'approved: some payouts have no result yet. finished: all have one. cancelled: what was not sent yet never will be'}
+        payouts: {type: integer}
+        amount_minor: {type: integer, format: int64}
+        send_at: {type: [string, 'null'], format: date-time}
+        succeeded: {type: integer}
+        succeeded_minor: {type: integer, format: int64}
+        failed: {type: integer}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        decision_reason: {type: [string, 'null']}
+        decided_at: {type: [string, 'null'], format: date-time}
+        cancel_reason: {type: [string, 'null']}
+        items:
+          type: array
+          description: Only when one batch is asked for
+          items:
+            type: object
+            properties:
+              item: {type: integer}
+              recipient_id: {type: string, format: uuid}
+              account_name: {type: string}
+              amount_minor: {type: integer, format: int64}
+              from_shares: {type: boolean}
+              reference: {type: string}
+              payout_id: {type: string, format: uuid, description: From the approval on}
+              state: {type: string}
+              failure_reason: {type: string}
     NewBankStatement:
       type: object
       required: [from, to, opening_minor, closing_minor, lines]
@@ -4757,6 +5024,9 @@ components:
           type: string
         request_id:
           type: string
+        item:
+          type: integer
+          description: Which payout of a batch is the problem, starting at 1
     Readiness:
       type: object
       required: [status, checks]
@@ -4834,6 +5104,8 @@ components:
         failure_reason: {type: string, description: Why it was not carried out. Only with failed.}
         hold: {type: string, enum: [waiting, in_review], description: 'Only with approved, when it is not sent yet. waiting - its recipient is new, see hold_until. in_review - CosmicForge looks at it first. Left out otherwise.'}
         hold_until: {type: string, format: date-time, description: Until when a new recipient waits}
+        batch_id: {type: string, format: uuid, description: The batch that a payout belongs to}
+        send_at: {type: string, format: date-time, description: A payout of a batch is not sent before this moment}
         from_shares: {type: boolean, description: Paid from what its recipient got from split payments. Left out when false.}
         created_by: {type: string}
         created_at: {type: string, format: date-time}
@@ -4879,7 +5151,7 @@ components:
         id: {type: string, format: uuid}
         url: {type: string, example: "https://shop.example/webhooks/cosmicforge"}
         description: {type: string, nullable: true}
-        events: {type: array, items: {type: string, enum: [payment.succeeded, payment.failed, refund.succeeded, refund.failed, payout.succeeded, payout.failed, plan.succeeded, plan.failed, settlement.paid, settlement.reconciled, dispute.updated, checkout.completed, checkout.expired]}}
+        events: {type: array, items: {type: string, enum: [payment.succeeded, payment.failed, refund.succeeded, refund.failed, payout.succeeded, payout.failed, payout_batch.finished, plan.succeeded, plan.failed, settlement.paid, settlement.reconciled, dispute.updated, checkout.completed, checkout.expired]}}
         enabled: {type: boolean}
         created_by: {type: string}
         created_at: {type: string, format: date-time}

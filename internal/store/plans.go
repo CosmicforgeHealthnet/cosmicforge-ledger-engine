@@ -161,7 +161,7 @@ func (f Financial) prepare(ctx context.Context, tx pgx.Tx, tenant, maker, role, 
 		if e = tx.QueryRow(ctx, "select gen_random_uuid()::text").Scan(&made[i]); e != nil {
 			return nil, e
 		}
-		if _, e = f.request(ctx, tx, tenant, maker, role, made[i], s.Request(reason)); e != nil {
+		if _, e = f.request(ctx, tx, tenant, maker, role, made[i], s.Request(reason), nil); e != nil {
 			return nil, e
 		}
 	}

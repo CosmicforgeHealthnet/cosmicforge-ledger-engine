@@ -166,6 +166,9 @@ type Intent struct {
 	Recipient *Payee `json:"recipient,omitempty"`
 	// FromShares: the payout is paid from what its recipient got from split payments.
 	FromShares bool `json:"from_shares,omitempty"`
+	// BatchID is the batch that a payout belongs to, and SendAt the moment before which it is not sent.
+	BatchID string `json:"batch_id,omitempty"`
+	SendAt  string `json:"send_at,omitempty"`
 	// CardID is the saved card that a payment charged.
 	CardID string `json:"card_id,omitempty"`
 }

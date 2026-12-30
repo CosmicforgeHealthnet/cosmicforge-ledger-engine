@@ -72,6 +72,18 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 				return e
 			}
 		}
+		// A batch sends its payouts independently, and tells people about itself, not about each of them.
+		if ev.Type == "batch."+financial.Approved {
+			if e = sendBatch(ctx, tx, w.Queue, ev.TenantID, ev.AggregateID); e != nil {
+				return e
+			}
+		}
+		if ev.Type == "intent."+financial.Succeeded || ev.Type == "intent."+financial.Failed {
+			x := store.Executions{Pool: w.Pool, Queue: Publisher{Client: w.Queue}.Queue}
+			if part, e := x.FinishBatch(ctx, tx, ev.TenantID, ev.AggregateID); e != nil || part {
+				return e
+			}
+		}
 		notify := "select notification::text from cufs.notify_event($1,$2) where send"
 		switch about, _, _ := strings.Cut(ev.Type, "."); about {
 		case "bank":
@@ -82,6 +94,8 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 			notify = "select notification::text from cufs.notify_dispute($1,$2) where send"
 		case "plan":
 			notify = "select notification::text from cufs.notify_plan($1,$2) where send"
+		case "batch":
+			notify = "select notification::text from cufs.notify_batch($1,$2) where send"
 		case "checkout": // the shop hears of the payment itself; the customer gets a receipt
 			if ev.Type != "checkout.paid" {
 				return nil
@@ -91,6 +105,25 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 		}
 		return sendAll(ctx, tx, w.Queue, notify, ev.TenantID, ev.ID)
 	})
+}
+
+// sendBatch queues every payout of an approved batch, for the moment it was asked for.
+func sendBatch(ctx context.Context, tx pgx.Tx, queue *river.Client[pgx.Tx], tenant, batch string) error {
+	rows, e := tx.Query(ctx, "select intent::text,coalesce(send_at,now()) from cufs.batch_to_send($1,$2)", tenant, batch)
+	if e != nil {
+		return e
+	}
+	jobs, e := pgx.CollectRows(rows, func(row pgx.CollectableRow) (river.InsertManyParams, error) {
+		var id string
+		var at time.Time
+		e := row.Scan(&id, &at)
+		return river.InsertManyParams{Args: Execute{TenantID: tenant, IntentID: id}, InsertOpts: &river.InsertOpts{ScheduledAt: at}}, e
+	})
+	if e != nil || len(jobs) == 0 {
+		return e
+	}
+	_, e = queue.InsertManyTx(ctx, tx, jobs)
+	return e
 }
 
 // sendAll queues an email for every notification that the query made.

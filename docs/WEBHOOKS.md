@@ -22,6 +22,7 @@ needs a recent security code. A shop can have up to 10 endpoints.
 | `refund.failed` | A refund was rejected or could not be sent |
 | `payout.succeeded` | A payout reached the recipient. Approval alone sends nothing |
 | `payout.failed` | A payout to a recipient was rejected or could not be sent |
+| `payout_batch.finished` | A batch of payouts is over. `status` is `finished`, `rejected` or `cancelled`; `succeeded` and `failed` count its payouts, which have their own events too |
 | `plan.succeeded` | Every step of a plan was carried out |
 | `plan.failed` | A plan was rejected, or a step failed. `status` says whether it was `undone` or `needs_attention` |
 | `settlement.paid` | Money was paid out to your bank account: the bank confirmed it. Nothing is sent when it fails; the money joins the next settlement |

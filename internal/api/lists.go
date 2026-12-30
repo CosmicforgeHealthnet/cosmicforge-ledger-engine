@@ -38,6 +38,7 @@ var listRules = map[string]func(string) bool{
 	"delivery": oneOf("pending", "retrying", "delivered", "failed"), "endpoint": financial.ValidID,
 	"entry":     oneOf("payment", "fee", "refund", "transfer", "settlement", "dispute", "split", "move", "reversal"),
 	"progress":  oneOf("approval_pending", "rejected", "running", "undoing", "succeeded", "undone", "needs_attention"),
+	"batch":     oneOf("approval_pending", "rejected", "approved", "finished", "cancelled"),
 	"decision":  oneOf("approval_pending", "approved", "rejected"),
 	"recipient": financial.ValidID, "reference": text, "min": between(1, financial.MaxAmountMinor), "max": between(1, financial.MaxAmountMinor),
 }
