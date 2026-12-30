@@ -3585,6 +3585,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/proofs:
+    get:
+      operationId: listProofs
+      description: >-
+        What CosmicForge checked about this shop, and until when each proof counts. Owner and auditor.
+      security: *id002
+      parameters:
+      - {name: tenant, in: path, required: true, schema: *id003}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {kind: {type: string}, source: {type: string}, issued_on: {type: string, format: date}, ends_on: {type: string, format: date}, state: {type: string, enum: [waiting, valid, ended, withdrawn]}}}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/privacy-requests:
     get:
       operationId: listPrivacyRequests
@@ -5353,6 +5373,99 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/staff/proofs:
+    get:
+      operationId: staffProofs
+      description: >-
+        What was checked about people and shops, the newest 500. For compliance and auditors.
+      security: [{sessionCookie: []}]
+      parameters:
+      - {name: merchant, in: query, schema: {type: string, format: uuid}}
+      - {name: state, in: query, schema: {type: string, enum: [waiting, valid, ended, withdrawn]}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {id: {type: string, format: uuid}, merchant_id: {type: [string, 'null'], format: uuid}, app_person_id: {type: [string, 'null'], format: uuid}, about: {type: string}, kind: {type: string}, source: {type: string}, source_ref: {type: string}, digest: {type: [string, 'null']}, issued_on: {type: string, format: date}, ends_on: {type: string, format: date}, state: {type: string, enum: [waiting, valid, ended, withdrawn]}, recorded_by: {type: string}, recorded_at: {type: string, format: date-time}, confirmed_by: {type: [string, 'null']}, confirmed_at: {type: [string, 'null'], format: date-time}, withdrawn_by: {type: [string, 'null']}, withdraw_reason: {type: [string, 'null']}, withdrawn_at: {type: [string, 'null'], format: date-time}}}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: recordProof
+      description: >-
+        Records a proof about exactly one of a shop (merchant_id), the account with an email, or a person of an app (app_person_id). It never holds the paper: only who checked it, the number there and, if wanted, a SHA-256 digest. A shop has company, owners, address, licence and bank_account; a person has identity, address, face and licence. It lasts at most ten years and does not count until somebody else confirms it. Compliance, with a recent second step.
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [kind, source, source_ref, issued_on, ends_on], additionalProperties: false, properties: {merchant_id: {type: string}, email: {type: string}, app_person_id: {type: string}, kind: {type: string, enum: [identity, address, face, licence, company, owners, bank_account]}, source: {type: string, minLength: 1, maxLength: 100}, source_ref: {type: string, pattern: '^[A-Za-z0-9._:/-]{1,100}$'}, digest: {type: string, pattern: '^([0-9a-f]{64})?$'}, issued_on: {type: string, format: date}, ends_on: {type: string, format: date}}}
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: string, format: uuid}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/proofs/{id}/confirm:
+    post:
+      operationId: confirmProof
+      description: >-
+        Somebody else of compliance than who recorded it (somebody_else_must, 409) agrees, and the proof is valid until its last day.
+      security: [{sessionCookie: []}]
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/proofs/{id}/withdraw:
+    post:
+      operationId: withdrawProof
+      description: >-
+        The proof does not count any more, at once and for good. One person of compliance is enough.
+      security: [{sessionCookie: []}]
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [reason], additionalProperties: false, properties: {reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/staff/log:
     get:
       operationId: staffLog
@@ -5387,6 +5500,98 @@ paths:
           content:
             application/json:
               schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {at: {type: string, format: date-time}, who: {type: string}, action: {type: string}, staff_id: {type: [string, 'null']}, merchant_id: {type: [string, 'null']}, about: {type: [string, 'null']}, note: {type: [string, 'null']}}}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/data:
+    post:
+      operationId: myData
+      description: >-
+        Everything CosmicForge holds about the person who is signed in, without secrets: account, shops, team changes, apps, proofs, sessions, devices, events and notifications (the newest 5000 of the last two). What they did in a shop belongs to that shop. Needs a recent second step (second_step_required, 403). It is recorded, and the person gets an email about it.
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {made_at: {type: string, format: date-time}, data: {type: object}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/email:
+    post:
+      operationId: changeMyEmail
+      description: >-
+        Asks to use another email address. A link goes to the new address and works once, for an hour; nothing changes before that. The answer is the same when the address has an account already. Needs a recent second step. Errors - invalid_email (422), invalid_request (422, it is the address of this account), forbidden (403, an account of staff).
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [email], additionalProperties: false, properties: {email: {type: string, format: email, maxLength: 254}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/email/confirm:
+    post:
+      operationId: confirmMyEmail
+      description: >-
+        Uses the code of the link, in a session of the account that asked. Every other session ends, and the old address gets an email. Error - code_invalid (422).
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [code], additionalProperties: false, properties: {code: {type: string}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {email: {type: string}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/me/close:
+    post:
+      operationId: closeMyAccount
+      description: >-
+        Closes the account for good and removes the email address, password, devices, sessions and messages. The email is typed again to be sure (invalid_request, 422). Records of money and of who approved it stay without a name. Needs a recent second step. Errors - last_owner (409, a shop would have no owner), forbidden (403, an account of staff).
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [email], additionalProperties: false, properties: {email: {type: string, format: email, maxLength: 254}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string}}}
         default:
           description: Error
           content:

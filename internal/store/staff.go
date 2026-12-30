@@ -31,7 +31,7 @@ func staffError(e error) error {
 	var pg *pgconn.PgError
 	if errors.As(e, &pg) {
 		if known := map[string]error{"CF010": ErrForbidden, "CF011": ErrNotFresh, "CF012": ErrNeedsAuthenticator, "CF013": identity.ErrUnauthenticated, "CF020": ErrUsedOutside,
-			"CF022": ErrSomebodyElse, "CF023": ErrConflict, "CF024": ErrNotFound, "CF025": ErrInvalid, "CF026": ErrNotRecommended}[pg.Code]; known != nil {
+			"CF022": ErrSomebodyElse, "CF023": ErrConflict, "CF024": ErrNotFound, "CF025": ErrInvalid, "CF026": ErrNotRecommended, "CF028": ErrLastOwner}[pg.Code]; known != nil {
 			return known
 		}
 	}

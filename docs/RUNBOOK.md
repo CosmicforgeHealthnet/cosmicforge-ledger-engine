@@ -36,6 +36,12 @@ A restored backup brings back details that were erased after it was made. If the
 `select kind, customer_id, session_id from cufs.privacy_requests where kind in ('erasure') and outcome='done' and created_at > '<time of the backup>'`.
 Ask each shop's owner to erase those again. A retention rule does its own part again at the next daily clean-up.
 
+Accounts that were closed since: `select account_id from cufs.account_events where action='account_closed' and happened_at > '<time of the backup>'`. In the restored database, look up the email of each,
+run `merchant.sh disable -email <email>`, and then `update cufs.accounts set email='closed-'||id||'@closed.invalid' where id='<account>'`.
+
+### Whose account a closed one was
+Only with a written request that names the case: `select email, closed_at from cufs.closed_accounts where account_id='<account>'`. No program and no page can read it.
+
 ## Observability
 Private Prometheus-compatible metrics: request count, failed count and rate-limit denials. Request logs include request ID, status and latency. Track River retry/discard backlog, DB connections/locks, latency, errors, synthetic journal-to-intent mismatches and consumer receipt lag via secured DBA monitoring. Add OTel tracing with PII-redaction before live.
 
@@ -52,4 +58,5 @@ The email and the `needs a person` lines in the worker log name the problem and 
 | `unanswered_payment` | A card payment has had no answer for an hour. The API keeps asking; ask the provider what became of the payment with this ID. The customer cannot pay again before that |
 | `provider_down` | This provider failed five times in a row for this kind of request. New requests go to the next one by themselves, or wait. `merchant.sh providers` shows how it is doing. If it lasts, set it to `draining` (docs/SANDBOX.md) |
 | `provider_message` | A provider told us something that fits nothing, or it has waited for an hour. `merchant.sh provider-messages` shows it and why. `contradiction` and `moved_request` are the serious ones: money may have been sent twice, so ask the provider before anything else. `unknown_account` and `wrong_amount`: money came in that no checkout can take. Nothing was booked for any of them |
+| `proof_ending` | A proof about a shop or a person ends within two weeks, or ended up to two weeks ago, and nothing newer was recorded. Compliance finds it under `/v1/staff/proofs`, asks for a new one, records it and lets a colleague confirm it |
 | `backup_old` | `docker logs cufs-backup-1` says why. Usually the disk is full |

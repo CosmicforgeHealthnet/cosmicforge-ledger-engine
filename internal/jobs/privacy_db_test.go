@@ -65,7 +65,7 @@ func TestOldCheckoutDetailsAreErased(t *testing.T) {
 	if n := w.count("select count(*) from cufs.privacy_requests where kind='retention' and details->'erased'->>'checkouts'='1'"); n != 1 {
 		t.Fatal(n)
 	}
-	if rules, e := m.Retention(w.ctx); e != nil || len(rules) != 1 || *rules[0].Days != 40 {
+	if rules, e := m.Retention(w.ctx); e != nil || len(rules) != 2 || rules[0].What != "checkout_details" || *rules[0].Days != 40 || rules[1].Days != nil {
 		t.Fatal(rules, e)
 	}
 }

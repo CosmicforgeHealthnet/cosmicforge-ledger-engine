@@ -335,6 +335,27 @@ with the card's last month, and is looked at again on every charge. Removing the
 Nothing is erased by itself until somebody decides how long details are kept: `merchant retention-set -kind checkout_details -count <days> -reason <text>`.
 Then the daily clean-up erases the details of closed checkouts that are older.
 
+# Your own account
+
+| What a person wants | What they do |
+| --- | --- |
+| "What do you have about me?" | `POST /v1/me/data` |
+| "My email is another one now" | `POST /v1/me/email`, then open the link in the new inbox in the browser where they are signed in |
+| "Delete me" | `POST /v1/me/close` with their email typed again |
+
+All three need a recent second step, and the person gets an email about each. Closing cannot be undone. It takes them out of every shop and app and removes the email, password,
+devices, sessions and messages. What they approved and did stays, under an account that no longer says who it was. A shop needs an owner: the last one adds another owner first
+(`last_owner`). Accounts of staff change only through a security admin.
+
+Whose account it was is kept apart, only for people who were in a shop, because it must stay clear who approved money. It goes after
+`merchant retention-set -kind closed_accounts -count <days> -reason <text>`, and never while a legal hold on one of their shops is open.
+
+# Proofs
+
+A proof says what was checked about a shop or a person, by whom, when, and until when it counts. Compliance records it under `/v1/staff/proofs`, somebody else of compliance confirms it,
+and either can withdraw it. The paper itself stays with whoever checked it. The shop sees its own under `GET …/proofs`, a person in their own data.
+Nothing in the sandbox needs a proof yet, and nobody really checks anything: that starts with a verification company.
+
 # Saved cards
 
     POST /v1/merchants/{tenant}/checkout-sessions   {"amount_minor":500000,"return_url":"…","customer_id":"…","save_card":true}

@@ -179,6 +179,7 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	reg := river.NewWorkers()
 	river.AddWorker(reg, &Worker{Pool: pool, Queue: queue})
 	river.AddWorker(reg, &AccountWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL, Queue: queue})
+	river.AddWorker(reg, &AccountMailWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
 	river.AddWorker(reg, &SignUpWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
 	river.AddWorker(reg, &StepCodeWorker{Pool: pool, Mail: o.Mail, Steps: o.Steps})
 	river.AddWorker(reg, &InvitationWorker{Pool: pool, Mail: o.Mail, WebURL: o.WebURL})
@@ -237,6 +238,12 @@ func (p Publisher) AnnounceCode(ctx context.Context, tx pgx.Tx, id string) error
 // AnnounceInvitation queues the email of an invitation. It carries only the invitation's ID.
 func (p Publisher) AnnounceInvitation(ctx context.Context, tx pgx.Tx, id string) error {
 	_, e := p.Client.InsertTx(ctx, tx, Invitation{ID: id}, nil)
+	return e
+}
+
+// AnnounceMail queues an email about an account to another address. It carries only the email's ID.
+func (p Publisher) AnnounceMail(ctx context.Context, tx pgx.Tx, id string) error {
+	_, e := p.Client.InsertTx(ctx, tx, AccountMail{ID: id}, nil)
 	return e
 }
 

@@ -357,8 +357,8 @@ func (m Merchants) Retention(ctx context.Context) ([]RetentionRule, error) {
 
 // SetRetention is for the operator command. The daily clean-up erases what is older, and cannot bring it back.
 func (m Merchants) SetRetention(ctx context.Context, what string, days *int, reason string) error {
-	if what != "checkout_details" || (days != nil && (*days < 30 || *days > 3650)) || !shortText(reason, 450) {
-		return errors.New("the only rule is checkout_details; give 30 to 3650 days or none, and a reason")
+	if (what != "checkout_details" && what != "closed_accounts") || (days != nil && (*days < 30 || *days > 3650)) || !shortText(reason, 450) {
+		return errors.New("the rules are checkout_details and closed_accounts; give 30 to 3650 days or none, and a reason")
 	}
 	e := pgx.BeginFunc(ctx, m.Pool, func(tx pgx.Tx) error {
 		if _, e := tx.Exec(ctx, "update cufs.retention_rules set days=$2,reason=$3,set_at=now() where what=$1", what, days, reason); e != nil {

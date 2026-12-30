@@ -39,7 +39,7 @@ const usage = `Usage:
   merchant providers
   merchant provider-messages
   merchant retention
-  merchant retention-set -kind checkout_details -count <days, or none> -reason <text>
+  merchant retention-set -kind <checkout_details or closed_accounts> -count <days, or none> -reason <text>
   merchant provider   -code <provider> -state <active, draining or stopped> -rank <number, or 0 to keep it> -reason <text>
 
 A maximum is the most that may leave a shop, whatever limits it sets itself. Write none for no maximum of that sort.
@@ -62,7 +62,8 @@ draining gives a provider nothing new: it finishes what it has, and refunds of i
 provider-messages lists the last 100 messages that providers sent, and what became of each.
 
 retention shows how long customers' details at checkout are kept: their email, phone and order. With retention-set, details of closed checkouts that are
-older are erased every day and cannot come back; money records stay, and so does what is under a legal hold. Set it only once the owner and a lawyer decided.
+older are erased every day and cannot come back; money records stay, and so does what is under a legal hold.
+closed_accounts is whose account a closed one was, for people who were in a shop. Set either only once the owner and a lawyer decided.
 
 Give the code from invite to that person only. It works once, for 24 hours.
 Before reset-second-step, make sure who is asking: speak to the person, do not trust an email.
