@@ -124,11 +124,44 @@ services:
       EMAIL_FROM: ${EMAIL_FROM:?}
       RESEND_API_KEY: ${RESEND_API_KEY:?}
       SECOND_STEP_KEY: ${SECOND_STEP_KEY:?}
+      # Who hears about it when something stands still. Without it, only the worker's log says so.
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
+      BACKUP_MAX_AGE: 26h
     depends_on:
       postgres: {condition: service_healthy}
     # The internal network has no way out; the worker needs one to reach the email provider.
     networks: [internal, outbound]
     restart: unless-stopped
+  # Makes a backup every day and proves each one by restoring it. Used by hand through backups.sh.
+  backup:
+    image: postgres:17-bookworm
+    user: postgres
+    entrypoint: ["bash","/backup.sh"]
+    command: ["loop"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    init: true
+    pids_limit: 200
+    mem_limit: 768m
+    cpus: 1
+    environment:
+      PGHOST: cufs-postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      PGDATABASE: cufs
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /ca/ca.crt
+    volumes:
+      # A new volume takes over the owner of the folder in the image, which is what lets this run without root.
+      - backups:/var/lib/postgresql/data
+      - tls-ca:/ca:ro
+      - ./backup.sh:/backup.sh:ro
+      - ../aws/database-roles.sql:/roles/database-roles.sql:ro
+    networks: [internal]
+    restart: unless-stopped
+    logging: *logging
 networks:
   internal: {internal: true}
   outbound: {}
@@ -137,6 +170,7 @@ networks:
     external: true
 volumes:
   postgres-data: {}
+  backups: {}
   tls-ca: {}
   tls-postgres: {}
   tls-redis: {}

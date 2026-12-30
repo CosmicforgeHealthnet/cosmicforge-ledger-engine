@@ -96,6 +96,15 @@ services:
       DATABASE_URL: postgres://cufs_migrator:${POSTGRES_PASSWORD}@postgres:5432/cufs?sslmode=disable
     depends_on:
       postgres: {condition: service_healthy}
+  # docker compose run --rm backup now
+  backup:
+    image: postgres:17-bookworm
+    profiles: ["tools"]
+    user: postgres
+    entrypoint: ["bash","/backup.sh"]
+    environment: {PGHOST: postgres, PGUSER: cufs_migrator, PGPASSWORD: "${POSTGRES_PASSWORD}", PGDATABASE: cufs}
+    volumes: ["backups:/var/lib/postgresql/data","./deployments/vps/backup.sh:/backup.sh:ro","./deployments/aws/database-roles.sql:/roles/database-roles.sql:ro"]
+    networks: [backend]
   seed:
     <<: *runtime
     profiles: ["tools"]
@@ -109,3 +118,4 @@ networks:
   backend: {}
 volumes:
   postgres_data: {}
+  backups: {}

@@ -67,6 +67,7 @@ type world struct {
 	mail          *outbox
 	log           *bytes.Buffer
 	shop          string
+	looked        time.Time
 }
 type person struct{ id, email string }
 

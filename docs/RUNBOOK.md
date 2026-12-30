@@ -22,5 +22,25 @@ Protect `main` and `staging` (pull request and passing CI required), and restric
 ## Recovery
 ECS deployment script attempts restoring former service revisions on failure; database migrations are forward-only. Use expand/contract migrations so old/new versions coexist. Runtime startup accepts a schema newer than the build (so the previous image can restart or roll back) and refuses an older one; a migration that breaks the previous release therefore breaks rollback. Do not automatically down-migrate or restore a database after postings. Restore isolated copy first, compare intent/journal/outbox and partner evidence, test then cut over with finance/security approval. Mock local reset is not production recovery.
 
+To bring a backup back on staging, with the commands in docs/VPS.md:
+1. Find out what is wrong first. `backups.sh list`, choose the last backup from before the problem, and `backups.sh restore <file>`. Nothing changes for the application yet.
+2. Look into `cufs_restored` and compare it with `cufs`. Write down every refund, payout and settlement that `cufs` has and `cufs_restored` does not: the provider may have paid them already.
+3. `backups.sh use`. The database from before stays under another name; do not remove it until everything is compared.
+4. What was approved in the backup is carried out again. Every request keeps its own key, so a provider that honours it does not pay twice. Requests made after the backup are gone: enter them again only after checking them with the provider and the bank statement.
+
+This is practised: every daily backup is restored and compared, and CI runs `scripts/check-backup.sh` for every change.
+
 ## Observability
-Private Prometheus-compatible metrics: request count, failed count and rate-limit denials. Request logs include request ID, status and latency. Track River retry/discard backlog, DB connections/locks, latency, errors, synthetic journal-to-intent mismatches and consumer receipt lag via secured DBA monitoring. Add alert routing and OTel tracing with PII-redaction before live.
+Private Prometheus-compatible metrics: request count, failed count and rate-limit denials. Request logs include request ID, status and latency. Track River retry/discard backlog, DB connections/locks, latency, errors, synthetic journal-to-intent mismatches and consumer receipt lag via secured DBA monitoring. Add OTel tracing with PII-redaction before live.
+
+### When an alert comes
+The email and the `needs a person` lines in the worker log name the problem and up to three IDs.
+
+| Problem | What to do |
+|---|---|
+| `unanswered_payout`, `unanswered_settlement`, `unanswered_return` | The money is held and the worker keeps asking. Ask the provider what became of the request with this ID (a return: plan ID and step). Never pay by hand before they answer |
+| `not_moving` | Approved but no job works on it, although lost jobs are picked up again every 5 minutes. Look in the worker log for this ID and for `job failed`; restart the worker if it stands still |
+| `plan_needs_attention` | Part of the money could not be brought back. The plan shows which step and why; agree with the shop on a correction |
+| `held_payment` | A risk rule held it. `merchant.sh cases` lists it with the reason, `merchant.sh decide` allows or stops it (docs/SANDBOX.md) |
+| `failed_job` | A background job gave up after all its tries. The log says why, under its number |
+| `backup_old` | `docker logs cufs-backup-1` says why. Usually the disk is full |

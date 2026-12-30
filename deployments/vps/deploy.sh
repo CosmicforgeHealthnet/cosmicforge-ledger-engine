@@ -30,6 +30,8 @@ done
 dc up -d postgres redis
 dc run --rm migrate </dev/null
 if start; then
+ # The scripts it runs may have changed, and Compose does not notice that by itself.
+ dc up -d --no-deps --force-recreate backup
  # Other applications share this server: remove only the image this deployment replaced two releases ago.
  old="$(cat "$state.previous" 2>/dev/null || true)" current="$(cat "$state" 2>/dev/null || true)"
  if [[ "$current" != "$image" ]]; then

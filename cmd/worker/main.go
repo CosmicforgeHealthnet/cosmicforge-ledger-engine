@@ -47,7 +47,7 @@ func run(log *slog.Logger) error {
 	if e != nil {
 		return e
 	}
-	jc, e := jobs.Runner(p, jobs.Options{Workers: c.Workers, Mail: sender, WebURL: c.Origin, Log: log, Steps: steps})
+	jc, e := jobs.Runner(p, jobs.Options{Workers: c.Workers, Mail: sender, WebURL: c.Origin, Log: log, Steps: steps, AlertTo: c.AlertEmail, BackupAge: c.BackupAge})
 	if e != nil {
 		return errors.New("River initialization failed")
 	}

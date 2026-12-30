@@ -32,6 +32,7 @@ The server also runs other applications. Their nginx gateway (`cosmic_gateway_de
 | DB_MIGRATOR_PASSWORD, DB_API_PASSWORD, DB_WORKER_PASSWORD | One per database account, generated |
 | REDIS_PASSWORD | Generated |
 | EMAIL_FROM | Sender of every email, such as `CosmicForge Pay <pay@example.com>`. Its domain must be verified in Resend |
+| ALERT_EMAIL | Optional. One address, best a shared one, that hears about it when something needs a person |
 | RESEND_API_KEY | From Resend, with sending access only |
 | SECOND_STEP_KEY | Generated, at least 32 characters. It protects authenticator apps and emailed codes. Never change it: everyone with an authenticator app would be locked out until `reset-second-step` |
 
@@ -75,5 +76,25 @@ People normally sign up by themselves on the web app, which creates their accoun
 
 A merchant always keeps at least one owner. Every change is written to the merchant's audit history as `operator-command`; it does not say which person ran it.
 
-## Not covered
-There are no database backups: staging holds only fictional data that can be recreated.
+## Backups
+The `backup` container makes a backup every day. It restores each one into a separate, temporary PostgreSQL and compares every table with the original at the same moment, row by row. Only a backup that is exactly the same is kept and written down in `cufs.backups`; a failed one is tried again after an hour. The last 14 are kept, readable by root and the `docker` group only.
+
+On the server as `deploy`:
+
+```
+cd /opt/cufs/deployments/vps
+bash backups.sh list
+bash backups.sh now
+bash backups.sh restore <file>
+bash backups.sh use
+bash backups.sh get <file> > <file>
+```
+
+`restore` puts a backup into a second database, `cufs_restored`; the application keeps running. `use` stops the application, puts the restored database in place of the current one, and starts it again. The one from before is kept as `cufs_before_...`. Read "Recovery" in RUNBOOK.md before `use`: everything after the backup is missing in it.
+
+**The backups are on the same server as the database.** They help against a mistake or damaged data, not against losing the server. Until a place elsewhere is chosen, copy one away now and then with `get`. It contains everything the database does, so keep it encrypted. The secrets are not in it: on a new server, the values in Doppler are needed too, above all the same SECOND_STEP_KEY.
+
+## Alerts
+Every 10 minutes the worker looks for what needs a person: no final answer from the provider after six tries, approved money that does not move for an hour, a plan that could not be fully undone, a held payment that waits for a decision, a background job that gave up, and no tested backup for 26 hours. It writes `needs a person` to its log and, when `ALERT_EMAIL` is set, sends an email: news at most once an hour, and a reminder every day while something is open. The message holds only counts and IDs. What to do for each is in RUNBOOK.md.
+
+A worker that does not run cannot send anything. `/health/ready` answers 503 then: let an uptime service outside this server watch it.
