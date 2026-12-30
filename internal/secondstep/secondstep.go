@@ -167,6 +167,11 @@ func (k Key) WebhookSecret(endpoint, nonce string) string {
 	return "whsec_" + base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(k.derive("webhook", endpoint+"\x00"+nonce))
 }
 
+// ProviderSecret is what a test bank signs its messages with. A real provider brings a secret of its own.
+func (k Key) ProviderSecret(code string) []string {
+	return []string{base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(k.derive("provider", code+"\x001"))}
+}
+
 // IdentityKey signs the statements that tell an app who signed in. Apps check them with its public half.
 func (k Key) IdentityKey() ed25519.PrivateKey {
 	return ed25519.NewKeyFromSeed(k.derive("identity", "1"))

@@ -366,28 +366,31 @@ func (f Financial) SimulateTransfer(ctx context.Context, p identity.Principal, i
 	if amount <= 0 || amount > financial.MaxAmountMinor {
 		return Session{}, ErrInvalid
 	}
-	return f.changing(ctx, p, id, func(tx pgx.Tx, s *Session) error {
-		if s.TransferAccount == "" {
-			return ErrWrongStep
-		}
-		late := !s.Open() || s.State != "awaiting_transfer"
-		returned := "returned_minor"
-		if late { // too late, already paid, or the customer chose another way: all of it goes back
-			returned = "returned_minor+$3"
-		}
-		_, e := tx.Exec(ctx, `update cufs.checkout_sessions set received_minor=received_minor+$3,returned_minor=`+returned+`,updated_at=now()
+	return f.changing(ctx, p, id, func(tx pgx.Tx, s *Session) error { return f.receive(ctx, tx, p, s, amount) })
+}
+
+// receive books money that came to the session's account, in a session that is locked.
+func (f Financial) receive(ctx context.Context, tx pgx.Tx, p identity.Principal, s *Session, amount int64) error {
+	if s.TransferAccount == "" {
+		return ErrWrongStep
+	}
+	late := !s.Open() || s.State != "awaiting_transfer"
+	returned := "returned_minor"
+	if late { // too late, already paid, or the customer chose another way: all of it goes back
+		returned = "returned_minor+$3"
+	}
+	_, e := tx.Exec(ctx, `update cufs.checkout_sessions set received_minor=received_minor+$3,returned_minor=`+returned+`,updated_at=now()
    where tenant_id=$1 and mode='sandbox' and id=$2`, p.TenantID, s.ID, amount)
-		if e != nil || late {
+	if e != nil || late {
+		return e
+	}
+	if received := s.ReceivedMinor + amount; received >= s.AmountMinor {
+		if _, e = tx.Exec(ctx, "update cufs.checkout_sessions set returned_minor=$3 where tenant_id=$1 and mode='sandbox' and id=$2", p.TenantID, s.ID, received-s.AmountMinor); e != nil {
 			return e
 		}
-		if received := s.ReceivedMinor + amount; received >= s.AmountMinor {
-			if _, e = tx.Exec(ctx, "update cufs.checkout_sessions set returned_minor=$3 where tenant_id=$1 and mode='sandbox' and id=$2", p.TenantID, s.ID, received-s.AmountMinor); e != nil {
-				return e
-			}
-			return f.pay(ctx, tx, p, s, "bank_transfer", "", "")
-		}
-		return nil
-	})
+		return f.pay(ctx, tx, p, s, "bank_transfer", "", "")
+	}
+	return nil
 }
 
 // CustomerSimulateTransfer is the sandbox page's "Simulate the transfer": the customer's pretend bank sends what

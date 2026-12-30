@@ -13,7 +13,11 @@ const (
 
 // Simulator is the sandbox's bank. It moves no money, reaches no network and remembers nothing: the amount decides.
 // Code is its name in the list of providers; there are two, so that one can stand in for the other.
-type Simulator struct{ Code string }
+type Simulator struct {
+	Code string
+	// Secrets are what it signs its messages with, the newest first. Without one, no message is believed.
+	Secrets []string
+}
 
 // Standby is the second test bank.
 const Standby = "standby"

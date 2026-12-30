@@ -48,6 +48,7 @@ var troubles = map[string]string{
 	"backup_old":            "Backup is too old",
 	"unanswered_payment":    "Card payments without a final answer",
 	"provider_down":         "Providers that keep failing",
+	"provider_message":      "Messages from providers that nobody could use",
 }
 
 func (w *AlertWorker) Timeout(*river.Job[Look]) time.Duration { return time.Minute }

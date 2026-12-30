@@ -7,6 +7,7 @@ import (
 	"github.com/cosmicforge-fintech/cufs/internal/config"
 	"github.com/cosmicforge-fintech/cufs/internal/identity"
 	"github.com/cosmicforge-fintech/cufs/internal/jobs"
+	"github.com/cosmicforge-fintech/cufs/internal/provider"
 	"github.com/cosmicforge-fintech/cufs/internal/ratelimit"
 	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
@@ -67,7 +68,7 @@ func run(log *slog.Logger) error {
 	}
 	accounts := store.Accounts{Pool: p, Announce: publisher.Announce, AnnounceSignUp: publisher.AnnounceSignUp, AnnounceCode: publisher.AnnounceCode, AnnounceInvitation: publisher.AnnounceInvitation, AnnounceTeam: publisher.AnnounceTeam, Steps: steps}
 	metrics := &telemetry.Metrics{}
-	service := api.Service{Finance: store.Financial{Pool: p, Publisher: publisher}, Auth: a, Accounts: accounts, Limit: lim, Log: log, Metrics: metrics, Origin: c.Origin, CheckoutOrigin: c.CheckoutOrigin, APIOrigin: c.APIOrigin, StaffOrigin: c.StaffOrigin, Environment: c.Environment, Checks: []api.Check{
+	service := api.Service{Finance: store.Financial{Pool: p, Publisher: publisher, Providers: provider.Connected(steps.ProviderSecret), QueueMessage: publisher.QueueMessage}, Auth: a, Accounts: accounts, Limit: lim, Log: log, Metrics: metrics, Origin: c.Origin, CheckoutOrigin: c.CheckoutOrigin, APIOrigin: c.APIOrigin, StaffOrigin: c.StaffOrigin, Environment: c.Environment, Checks: []api.Check{
 		{Name: "postgres", Required: true, Run: p.Ping},
 		{Name: "redis", Required: true, Run: func(ctx context.Context) error { return lim.Client.Ping(ctx).Err() }},
 		{Name: "river", Required: true, Run: func(ctx context.Context) error { return jobs.CheckQueue(ctx, p) }},
@@ -98,7 +99,7 @@ func run(log *slog.Logger) error {
 	return runErr
 }
 
-// resolveCharges keeps asking about card payments that the provider has not answered. Every API may do it: each payment is
+// resolveCharges keeps asking about card payments that the provider has not answered, and about money that it says came in. Every API may do it: each payment is
 // given to one of them at a time.
 func resolveCharges(ctx context.Context, f store.Financial, log *slog.Logger) {
 	every := time.NewTicker(10 * time.Second)
@@ -111,6 +112,9 @@ func resolveCharges(ctx context.Context, f store.Financial, log *slog.Logger) {
 		}
 		if _, e := f.ResolveCharges(ctx); e != nil && ctx.Err() == nil {
 			log.Error("could not finish pending card payments", "reason", telemetry.Describe(e))
+		}
+		if _, e := f.ResolveCredits(ctx); e != nil && ctx.Err() == nil {
+			log.Error("could not book money that came in", "reason", telemetry.Describe(e))
 		}
 	}
 }

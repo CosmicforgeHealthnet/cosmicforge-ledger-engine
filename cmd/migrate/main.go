@@ -189,6 +189,9 @@ func run() error {
  GRANT EXECUTE ON FUNCTION cufs.provider_of(uuid,text,text,text,bigint,uuid,text) TO cufs_worker;
  GRANT EXECUTE ON FUNCTION cufs.usable_providers(text,text,bigint,text[],text),cufs.note_health(text,text,boolean,boolean),cufs.resume_charge(uuid,uuid),cufs.abandon_charge(uuid,uuid),
  cufs.payment_pending(uuid,uuid),cufs.due_charges(integer),cufs.staff_providers(text) TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.receive_message(text,text,text,text,text,bigint,text,timestamptz,timestamptz,text),cufs.end_message(uuid,text,uuid),cufs.due_credits(integer),
+ cufs.credit_target(text,text),cufs.book_credit(uuid,uuid,uuid,bigint,text),cufs.staff_messages(text,text) TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.handle_message(uuid) TO cufs_worker;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

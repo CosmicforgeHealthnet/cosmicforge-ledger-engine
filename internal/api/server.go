@@ -122,6 +122,8 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/staff/emergency-access/{id}/end", s.staff(s.endEmergency))
 	mux.HandleFunc("POST /v1/staff/emergency-access/{id}/review", s.staff(s.reviewEmergency))
 	mux.HandleFunc("GET /v1/staff/providers", s.staff(s.staffProviders))
+	mux.HandleFunc("GET /v1/staff/provider-messages", s.staff(s.staffMessages))
+	mux.HandleFunc("POST /v1/providers/{provider}/webhooks", s.providerMessage)
 	mux.HandleFunc("GET /v1/staff/log", s.staff(s.staffLog))
 	base := "/v1/merchants/{tenant}"
 	mux.Handle("POST "+base+"/people", s.auth("people", s.putPerson))

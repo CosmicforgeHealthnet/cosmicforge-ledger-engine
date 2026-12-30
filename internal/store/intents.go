@@ -34,6 +34,8 @@ type Financial struct {
 	Now func() time.Time
 	// Providers take payments and look up accounts; nil means the test banks, the only ones there are.
 	Providers []provider.Provider
+	// QueueMessage lets the worker handle what a provider told us, in the same transaction that saves it.
+	QueueMessage func(ctx context.Context, tx pgx.Tx, id string) error
 }
 
 func (f Financial) now() time.Time {
