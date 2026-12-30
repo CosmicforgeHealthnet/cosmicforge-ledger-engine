@@ -2,18 +2,24 @@ package config
 
 import (
 	"errors"
+	"net/mail"
 	"net/url"
 	"os"
 	"strconv"
+	"time"
 )
 
 type Config struct {
 	Environment, DatabaseURL, RedisURL, Listen, MetricsListen, Origin, EmailFrom, EmailKey, LocalMail, StepKey string
 	// CheckoutOrigin is where the hosted checkout page runs. Optional: without it, links use Origin.
 	CheckoutOrigin string
-	LocalAuth      bool
-	PoolSize       int32
-	Workers        int
+	// AlertEmail gets an email when something needs a person. Optional: without it, only the log says so.
+	AlertEmail string
+	// BackupAge is how old the last tested backup may be before that is a problem. Zero: something else makes the backups.
+	BackupAge time.Duration
+	LocalAuth bool
+	PoolSize  int32
+	Workers   int
 }
 
 func get(k, fallback string) string {
@@ -29,7 +35,7 @@ func LoadRuntime(role string) (Config, error) {
 		Listen: get("HTTP_ADDR", ":8080"), MetricsListen: get("METRICS_ADDR", ":9090"),
 		Origin: os.Getenv("CORS_ORIGIN"), CheckoutOrigin: os.Getenv("CHECKOUT_ORIGIN"),
 		EmailFrom: os.Getenv("EMAIL_FROM"), EmailKey: os.Getenv("RESEND_API_KEY"), LocalMail: os.Getenv("LOCAL_MAIL_URL"),
-		StepKey:   os.Getenv("SECOND_STEP_KEY"),
+		StepKey: os.Getenv("SECOND_STEP_KEY"), AlertEmail: os.Getenv("ALERT_EMAIL"),
 		LocalAuth: os.Getenv("LOCAL_AUTH") == "true",
 	}
 	n, e := strconv.Atoi(get("DB_POOL_SIZE", "12"))
@@ -42,6 +48,11 @@ func LoadRuntime(role string) (Config, error) {
 		return c, errors.New("invalid WORKER_COUNT")
 	}
 	c.Workers = n
+	if v := os.Getenv("BACKUP_MAX_AGE"); v != "" {
+		if c.BackupAge, e = time.ParseDuration(v); e != nil || c.BackupAge < time.Hour {
+			return c, errors.New("BACKUP_MAX_AGE must be a time such as 26h")
+		}
+	}
 	return c, c.ValidateFor(role)
 }
 func (c Config) Validate() error { return c.ValidateFor("api") }
@@ -100,6 +111,9 @@ func (c Config) ValidateFor(role string) error {
 		}
 		if c.EmailFrom == "" || c.Origin == "" {
 			return errors.New("EMAIL_FROM and CORS_ORIGIN are required: they are the sender and the links in emails")
+		}
+		if a, e := mail.ParseAddress(c.AlertEmail); c.AlertEmail != "" && (e != nil || a.Address != c.AlertEmail) {
+			return errors.New("ALERT_EMAIL must be one email address")
 		}
 	}
 	return nil

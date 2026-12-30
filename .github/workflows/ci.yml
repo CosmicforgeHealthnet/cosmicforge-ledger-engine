@@ -42,6 +42,7 @@ jobs:
           python3 scripts/smoke.py
           bash scripts/check-db-isolation.sh
           bash scripts/check-receipts.sh
+          bash scripts/check-backup.sh
       - name: Container logs on failure
         if: failure()
         run: docker compose logs --tail=80 api worker migrate

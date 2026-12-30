@@ -127,6 +127,9 @@ type Options struct {
 	Webhooks *http.Client
 	// Provider carries out refunds and transfers; nil means the simulator, the only one there is.
 	Provider provider.Adapter
+	// AlertTo gets an email when something needs a person; empty means the log only.
+	AlertTo   string
+	BackupAge time.Duration
 }
 
 // Runner runs jobs: events in one queue; email, webhooks and executions in their own.
@@ -157,12 +160,14 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	river.AddWorker(reg, &SettleWorker{Executions: executions, Provider: o.Provider, Log: o.Log})
 	river.AddWorker(reg, &UndoWorker{Executions: executions, Client: queue, Provider: o.Provider, Log: o.Log})
 	river.AddWorker(reg, &ResumeWorker{Executions: executions})
+	river.AddWorker(reg, &AlertWorker{Pool: pool, Mail: o.Mail, To: o.AlertTo, BackupAge: o.BackupAge, Log: o.Log})
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Workers: reg, Logger: slog.New(slog.DiscardHandler), ErrorHandler: failures{o.Log},
 		Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: o.Workers}, emailQueue: {MaxWorkers: 2}, webhookQueue: {MaxWorkers: 10}, executionQueue: {MaxWorkers: executionJobs}},
 		PeriodicJobs: []*river.PeriodicJob{
 			river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour), func() (river.JobArgs, *river.InsertOpts) { return CleanUp{}, nil }, &river.PeriodicJobOpts{RunOnStart: true}),
 			river.NewPeriodicJob(river.PeriodicInterval(resumeEvery), func() (river.JobArgs, *river.InsertOpts) { return Resume{}, nil }, &river.PeriodicJobOpts{RunOnStart: true}),
+			river.NewPeriodicJob(river.PeriodicInterval(lookEvery), func() (river.JobArgs, *river.InsertOpts) { return Look{}, nil }, &river.PeriodicJobOpts{RunOnStart: true}),
 		},
 	})
 }

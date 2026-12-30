@@ -40,9 +40,15 @@ func TestWorkerEmail(t *testing.T) {
 		}
 	}
 	realLocally, inboxOnStaging, noKey, noSender, noStepKey := local, staging, staging, staging, staging
+	twoAlerts := staging
+	twoAlerts.AlertEmail = "a@b.test,c@d.test"
+	staging.AlertEmail = "ops@b.test"
+	if e := staging.ValidateFor("worker"); e != nil {
+		t.Fatal(e)
+	}
 	noStepKey.StepKey = "short"
 	realLocally.EmailKey, inboxOnStaging.LocalMail, noKey.EmailKey, noSender.EmailFrom = "a-long-enough-key", "http://inbox:8025", "", ""
-	for i, c := range []Config{realLocally, inboxOnStaging, noKey, noSender, noStepKey} {
+	for i, c := range []Config{realLocally, inboxOnStaging, noKey, noSender, noStepKey, twoAlerts} {
 		if c.ValidateFor("worker") == nil {
 			t.Errorf("case %d accepted", i)
 		}
