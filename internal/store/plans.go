@@ -26,13 +26,15 @@ type Plan struct {
 	DecisionReason *string         `json:"decision_reason"`
 	DecidedAt      *time.Time      `json:"decided_at"`
 	Steps          json.RawMessage `json:"steps"`
+	// Approvals says how many people must approve, and how many did, while more than one is needed.
+	Approvals *financial.Approvals `json:"approvals,omitempty"`
 }
 
 const plans = `select p.id::text,p.reference,p.reason,p.state,p.maker,p.created_at,p.updated_at,p.decision_reason,p.decided_at,
   (select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('step',s.step,'type',s.kind,'state',s.state,'amount_minor',s.amount_minor,'payment_id',s.payment_id,'recipient_id',s.recipient_id,
     'from_shares',nullif(s.from_shares,false),'shares',s.shares,'entry_id',s.posting_id,'intent_id',s.intent_id,'undo_failure',s.undo_failure,
     'failure_reason',(select x.failure from cufs.executions x where (x.tenant_id,x.mode,x.intent_id)=(s.tenant_id,s.mode,s.intent_id)))) order by s.step)
-   from cufs.plan_steps s where (s.tenant_id,s.mode,s.plan_id)=(p.tenant_id,p.mode,p.id)) from cufs.plans p where p.tenant_id=$1 and p.mode='sandbox'`
+   from cufs.plan_steps s where (s.tenant_id,s.mode,s.plan_id)=(p.tenant_id,p.mode,p.id)),case p.state when 'approval_pending' then cufs.approvals_of(p.tenant_id,'plan',p.id) end from cufs.plans p where p.tenant_id=$1 and p.mode='sandbox'`
 
 func readPlans(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]Plan, error) {
 	rows, e := tx.Query(ctx, plans+where, args...)
@@ -204,12 +206,22 @@ func (f Financial) DecidePlan(ctx context.Context, p identity.Principal, id, dec
 		if decision == financial.Approved {
 			state = "running"
 		}
+		needed := 1
+		if decision == financial.Approved {
+			last, n, e := f.approves(ctx, tx, p, "plan", id, reason)
+			if e != nil {
+				return e
+			}
+			if needed = n; !last {
+				return one(&out)(readPlans(ctx, tx, " and p.id=$2", p.TenantID, id))
+			}
+		}
 		if _, e := tx.Exec(ctx, "update cufs.plans set state=$3,checker=$4,by_owner=$5,decision_reason=$6,decided_at=now(),updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2", p.TenantID, id, state, Actor(p), owner, reason); e != nil {
 			return e
 		}
 		event := "plan." + decision
 		if decision == financial.Approved {
-			sent, e := f.start(ctx, tx, p, q, reason, owner)
+			sent, e := f.start(ctx, tx, p, q, reason, owner, needed)
 			if e != nil {
 				return e
 			}
@@ -229,7 +241,7 @@ func (f Financial) DecidePlan(ctx context.Context, p identity.Principal, id, dec
 }
 
 // start makes every step of an approved plan ready, and gives how many of them the worker has to send.
-func (f Financial) start(ctx context.Context, tx pgx.Tx, p identity.Principal, q Plan, reason string, owner bool) (sent int, e error) {
+func (f Financial) start(ctx context.Context, tx pgx.Tx, p identity.Principal, q Plan, reason string, owner bool, approvers int) (sent int, e error) {
 	var steps []financial.PlanStep
 	if e = json.Unmarshal(q.Steps, &steps); e != nil {
 		return 0, e
@@ -249,7 +261,7 @@ func (f Financial) start(ctx context.Context, tx pgx.Tx, p identity.Principal, q
 			if sent++; sent == 1 {
 				state = "running"
 			}
-			if _, e = tx.Exec(ctx, "insert into cufs.approvals(tenant_id,mode,intent_id,maker,checker,decision,reason,by_owner) values($1,'sandbox',$2,$3,$4,'approved',$5,$6)", p.TenantID, made[i], q.CreatedBy, Actor(p), reason, owner); e != nil {
+			if _, e = tx.Exec(ctx, "insert into cufs.approvals(tenant_id,mode,intent_id,maker,checker,decision,reason,by_owner,approvers) values($1,'sandbox',$2,$3,$4,'approved',$5,$6,$7)", p.TenantID, made[i], q.CreatedBy, Actor(p), reason, owner, approvers); e != nil {
 				return 0, e
 			}
 			if _, e = tx.Exec(ctx, "update cufs.intents set state='approved',updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2", p.TenantID, made[i]); e != nil {

@@ -43,13 +43,15 @@ type Batch struct {
 	DecisionReason *string    `json:"decision_reason"`
 	DecidedAt      *time.Time `json:"decided_at"`
 	CancelReason   *string    `json:"cancel_reason"`
+	// Approvals says how many people must approve, and how many did, while more than one is needed.
+	Approvals *financial.Approvals `json:"approvals,omitempty"`
 	// Items are the payouts, only when one batch is asked for.
 	Items json.RawMessage `json:"items,omitempty"`
 }
 
 // readBatches gives them without their payouts. $1 is the shop.
 func readBatches(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]Batch, error) {
-	rows, e := tx.Query(ctx, `select b.id::text,b.reference,b.reason,b.state,b.payouts,b.amount_minor,b.send_at,n.succeeded,n.succeeded_minor,n.failed,b.maker,b.created_at,b.updated_at,b.decision_reason,b.decided_at,b.cancel_reason
+	rows, e := tx.Query(ctx, `select b.id::text,b.reference,b.reason,b.state,b.payouts,b.amount_minor,b.send_at,n.succeeded,n.succeeded_minor,n.failed,b.maker,b.created_at,b.updated_at,b.decision_reason,b.decided_at,b.cancel_reason,case b.state when 'approval_pending' then cufs.approvals_of(b.tenant_id,'batch',b.id) end
    from cufs.payout_batches b cross join lateral (select count(*) filter (where i.state='succeeded') as succeeded,coalesce(sum(i.amount_minor) filter (where i.state='succeeded'),0)::bigint as succeeded_minor,count(*) filter (where i.state='failed') as failed
     from cufs.payout_batch_items s join cufs.intents i on (i.tenant_id,i.mode,i.id)=(s.tenant_id,s.mode,s.intent_id) where (s.tenant_id,s.mode,s.batch_id)=(b.tenant_id,b.mode,b.id)) n
    where b.tenant_id=$1 and b.mode='sandbox'`+where, args...)
@@ -57,7 +59,7 @@ func readBatches(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]B
 		return nil, e
 	}
 	return pgx.AppendRows([]Batch{}, rows, func(row pgx.CollectableRow) (b Batch, e error) {
-		e = row.Scan(&b.ID, &b.Reference, &b.Reason, &b.State, &b.Payouts, &b.AmountMinor, &b.SendAt, &b.Succeeded, &b.SucceededMinor, &b.Failed, &b.CreatedBy, &b.CreatedAt, &b.UpdatedAt, &b.DecisionReason, &b.DecidedAt, &b.CancelReason)
+		e = row.Scan(&b.ID, &b.Reference, &b.Reason, &b.State, &b.Payouts, &b.AmountMinor, &b.SendAt, &b.Succeeded, &b.SucceededMinor, &b.Failed, &b.CreatedBy, &b.CreatedAt, &b.UpdatedAt, &b.DecisionReason, &b.DecidedAt, &b.CancelReason, &b.Approvals)
 		return
 	})
 }
@@ -222,6 +224,17 @@ func (f Financial) DecideBatch(ctx context.Context, p identity.Principal, id, de
 			out = b
 			return nil
 		}
+		needed := 1
+		if decision == financial.Approved {
+			var last bool
+			if last, needed, e = f.approves(ctx, tx, p, "batch", id, reason); e != nil {
+				return e
+			}
+			if !last {
+				out, e = readBatch(ctx, tx, p.TenantID, id)
+				return e
+			}
+		}
 		var role string
 		if e = tx.QueryRow(ctx, "update cufs.payout_batches set state=$3,checker=$4,by_owner=$5,decision_reason=$6,decided_at=now(),updated_at=now() where tenant_id=$1 and mode='sandbox' and id=$2 returning coalesce(maker_role,'')", p.TenantID, id, decision, Actor(p), owner, reason).Scan(&role); e != nil {
 			return e
@@ -239,7 +252,7 @@ func (f Financial) DecideBatch(ctx context.Context, p identity.Principal, id, de
 				sql  string
 				args []any
 			}{
-				{"insert into cufs.approvals(tenant_id,mode,intent_id,maker,checker,decision,reason,by_owner) select $1,'sandbox',x::uuid,$3,$4,'approved',$5,$6 from unnest($2::text[]) x", []any{b.CreatedBy, Actor(p), reason, owner}},
+				{"insert into cufs.approvals(tenant_id,mode,intent_id,maker,checker,decision,reason,by_owner,approvers) select $1,'sandbox',x::uuid,$3,$4,'approved',$5,$6,$7 from unnest($2::text[]) x", []any{b.CreatedBy, Actor(p), reason, owner, needed}},
 				{"update cufs.intents set state='approved',updated_at=now() where tenant_id=$1 and mode='sandbox' and id=any($2::text[]::uuid[])", nil},
 				// Written down, but not told: the batch itself is what people hear about.
 				{"insert into cufs.audit_events(tenant_id,mode,actor,action,aggregate_id) select $1,'sandbox',$3,'intent.approved',x::uuid from unnest($2::text[]) x", []any{Actor(p)}},

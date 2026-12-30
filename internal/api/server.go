@@ -67,7 +67,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "risk_checks", "bank_statements", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "approval_rules", "risk_checks", "bank_statements", "event_receipt"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
 	})
 	mux.HandleFunc("GET /v1/openapi.json", openAPI)
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
@@ -173,6 +173,10 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("POST "+batches+"/{id}/approve", s.auth("approve", s.decidePayoutBatch("approved")))
 	mux.Handle("POST "+batches+"/{id}/reject", s.auth("approve", s.decidePayoutBatch("rejected")))
 	mux.Handle("POST "+batches+"/{id}/cancel", s.auth("read", s.cancelPayoutBatch))
+	mux.Handle("GET "+base+"/approval-rules", s.auth("read", s.approvalRules))
+	mux.Handle("POST "+base+"/approval-rules", s.auth("create", s.requestApprovalRule))
+	mux.Handle("POST "+base+"/approval-rules/{id}/approve", s.auth("approve", s.decideApprovalRule("approved")))
+	mux.Handle("POST "+base+"/approval-rules/{id}/reject", s.auth("approve", s.decideApprovalRule("rejected")))
 	mux.Handle("GET "+base+"/limits", s.auth("read", s.limits))
 	mux.Handle("GET "+base+"/limits/requests", s.auth("read", s.limitRequests))
 	mux.Handle("POST "+base+"/limits/requests", s.auth("create", s.requestLimit))
@@ -455,6 +459,8 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 404, "not_found")
 	case errors.Is(e, store.ErrConflict):
 		fail(w, r, 409, "conflict")
+	case errors.Is(e, store.ErrTooFewApprovers):
+		fail(w, r, 409, "too_few_approvers")
 	case errors.Is(e, store.ErrExpired):
 		fail(w, r, 409, "request_expired")
 	case errors.Is(e, store.ErrExpiry):
