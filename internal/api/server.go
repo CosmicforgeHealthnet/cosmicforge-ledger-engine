@@ -102,6 +102,8 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("GET "+base+"/intents/{id}/truth", s.auth("read", s.truth))
 	mux.Handle("POST "+base+"/intents/{id}/approve", s.auth("approve", s.decide("approved")))
 	mux.Handle("POST "+base+"/intents/{id}/reject", s.auth("approve", s.decide("rejected")))
+	mux.Handle("POST "+base+"/intents/{id}/cancel", s.auth("read", s.cancelRequest))
+	mux.Handle("POST "+base+"/intents/{id}/change", s.auth("create", s.changeRequest))
 	mux.Handle("POST "+base+"/intents/{id}/simulate-confirm", s.auth("simulate", s.confirm))
 	mux.Handle("POST "+base+"/intents/{id}/simulate-fail", s.auth("simulate", s.failPayment))
 	mux.Handle("GET "+base+"/summary", s.auth("read", s.summary))
@@ -453,6 +455,10 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 404, "not_found")
 	case errors.Is(e, store.ErrConflict):
 		fail(w, r, 409, "conflict")
+	case errors.Is(e, store.ErrExpired):
+		fail(w, r, 409, "request_expired")
+	case errors.Is(e, store.ErrExpiry):
+		fail(w, r, 422, "invalid_expires_at")
 	case errors.Is(e, store.ErrPaymentNotFound):
 		fail(w, r, 404, "payment_not_found")
 	case errors.Is(e, store.ErrPaymentNotRefundable):
@@ -576,6 +582,12 @@ func (s Service) truth(w http.ResponseWriter, r *http.Request) {
 
 // reason reads why somebody decides, and checks that they did a second step.
 func (s Service) reason(w http.ResponseWriter, r *http.Request) (string, bool) {
+	reason, ok := s.reasonOnly(w, r)
+	return reason, ok && verified(w, r)
+}
+
+// reasonOnly leaves the second step to the caller.
+func (s Service) reasonOnly(w http.ResponseWriter, r *http.Request) (string, bool) {
 	var body struct {
 		Reason string `json:"reason"`
 	}
@@ -587,7 +599,7 @@ func (s Service) reason(w http.ResponseWriter, r *http.Request) (string, bool) {
 		fail(w, r, 422, "invalid_reason")
 		return "", false
 	}
-	return body.Reason, verified(w, r)
+	return body.Reason, true
 }
 func (s Service) decide(decision string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

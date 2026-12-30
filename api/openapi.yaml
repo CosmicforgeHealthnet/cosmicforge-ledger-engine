@@ -1167,6 +1167,75 @@ paths:
         content:
           application/json:
             schema: *id004
+  /v1/merchants/{tenant}/intents/{id}/cancel:
+    post:
+      operationId: cancelRequest
+      description: >-
+        Stops a refund or transfer that was not sent yet, before or after its approval; its money is free again. Owner, maker or checker with a recent second step, or a secret key for refunds and payouts. It ends as rejected (nobody had approved it) or failed, with closed cancelled. Errors - forbidden for a payment (403), conflict when it was sent, is over, or is a step of a plan (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id004
+  /v1/merchants/{tenant}/intents/{id}/change:
+    post:
+      operationId: changeRequest
+      description: >-
+        Closes a refund or transfer that was not sent yet, and asks for a new one in its place. What is left out stays the same, except the reference. The new one needs an approval of its own, also when the old one had one. Both happen or none. Owner or maker with a recent second step, or a secret key for refunds and payouts; counts towards the 300 payouts an hour per shop. Errors - invalid_change, invalid_expires_at (422), request_expired, conflict when it was sent, is over, or belongs to a plan or batch, and the errors of createIntent (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeRequest'
   /v1/merchants/{tenant}/intents/{id}/simulate-confirm:
     post:
       operationId: confirmSyntheticPayment
@@ -5070,6 +5139,7 @@ components:
           pattern: ^[A-Za-z0-9._:-]{0,100}$
           description: Your own reference, such as an order number, unique per merchant. Optional; leave it out
             or empty and the system makes one from the record number (PAY-, RFD- or TRF- and the id).
+        expires_at: {type: string, format: date-time, description: 'For a refund or transfer. When it closes by itself if it was not sent. At most 90 days ahead; left out: 30 days'}
         payment_id:
           type: string
           format: uuid
@@ -5079,6 +5149,17 @@ components:
         channel: {type: string, enum: [card, bank_transfer], description: Payments only}
         reason: {type: string, minLength: 1, maxLength: 200, description: Refunds and transfers only. No personal data.}
         recipient_id: {type: string, format: uuid, description: 'Transfers only: makes it a payout. A secret key asks for payouts with createPayout.'}
+    ChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [change_reason]
+      properties:
+        change_reason: {type: string, minLength: 1, maxLength: 200, description: Why it changes}
+        amount_minor: {type: integer, minimum: 1, maximum: 100000000000}
+        recipient_id: {type: string, format: uuid, description: Only for a payout}
+        reason: {type: string, minLength: 1, maxLength: 200, description: The reason of the new request}
+        reference: {type: string, pattern: '^[A-Za-z0-9._:-]{1,100}$'}
+        expires_at: {type: string, format: date-time}
     NewPayout:
       type: object
       required: [amount_minor, currency, recipient_id]
@@ -5090,6 +5171,7 @@ components:
         reference: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,64}$', description: Your own, such as a withdrawal number. Empty means the system makes one.}
         reason: {type: string, minLength: 1, maxLength: 200, description: Shown to the person who approves. No personal data.}
         from_shares: {type: boolean, default: false, description: 'Pay what the recipient got from split payments, instead of the shop''s own money'}
+        expires_at: {type: string, format: date-time, description: 'When it closes by itself if it was not sent. At most 90 days ahead; left out: 30 days'}
     Payout:
       type: object
       properties:
@@ -5104,6 +5186,11 @@ components:
         failure_reason: {type: string, description: Why it was not carried out. Only with failed.}
         hold: {type: string, enum: [waiting, in_review], description: 'Only with approved, when it is not sent yet. waiting - its recipient is new, see hold_until. in_review - CosmicForge looks at it first. Left out otherwise.'}
         hold_until: {type: string, format: date-time, description: Until when a new recipient waits}
+        expires_at: {type: string, format: date-time, description: When it closes by itself if it was not sent}
+        closed: {type: string, enum: [cancelled, expired, changed], description: 'Only with rejected or failed: it ended without a decision or an answer from the bank'}
+        closed_reason: {type: string}
+        replaced_by: {type: string, format: uuid, description: The request that took its place}
+        replaces: {type: string, format: uuid, description: The request whose place it took}
         batch_id: {type: string, format: uuid, description: The batch that a payout belongs to}
         send_at: {type: string, format: date-time, description: A payout of a batch is not sent before this moment}
         from_shares: {type: boolean, description: Paid from what its recipient got from split payments. Left out when false.}

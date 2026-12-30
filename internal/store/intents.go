@@ -89,16 +89,18 @@ const (
 var intentColumns = columns + ",intents.from_shares,case intents.kind when 'payment' then " + shared("intents", "id") + ` else 0 end,(select array[c.state,to_char(c.wait_until at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')] from cufs.risk_checks c
   where (c.tenant_id,c.mode,c.intent_id)=(intents.tenant_id,intents.mode,intents.id) and c.state<>'allowed' and intents.state='approved'),
  (select array[b.id::text,to_char(b.send_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')] from cufs.payout_batch_items s join cufs.payout_batches b on (b.tenant_id,b.mode,b.id)=(s.tenant_id,s.mode,s.batch_id)
-  where (s.tenant_id,s.mode,s.intent_id)=(intents.tenant_id,intents.mode,intents.id))`
+  where (s.tenant_id,s.mode,s.intent_id)=(intents.tenant_id,intents.mode,intents.id)),
+ array[to_char(intents.expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),(select c.intent_id::text from cufs.request_closings c where (c.tenant_id,c.mode,c.replaced_by)=(intents.tenant_id,intents.mode,intents.id))]
+  ||(select array[c.kind,c.reason,c.replaced_by::text] from cufs.request_closings c where (c.tenant_id,c.mode,c.intent_id)=(intents.tenant_id,intents.mode,intents.id))`
 
 func scan(row pgx.Row) (financial.Intent, error) {
 	var i financial.Intent
 	var at, changed time.Time
 	var recipient string
-	var payee, hold, batch []*string
+	var payee, hold, batch, closing []*string
 	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
 		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FailureReason, &i.FeeMinor, &i.Tariff, &i.Settlement,
-		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail, &i.FromShares, &i.SharedMinor, &hold, &batch)
+		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail, &i.FromShares, &i.SharedMinor, &hold, &batch, &closing)
 	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound
@@ -116,6 +118,11 @@ func scan(row pgx.Row) (financial.Intent, error) {
 	if e == nil && len(hold) == 2 {
 		if i.Hold = "in_review"; hold[1] != nil {
 			i.Hold, i.HoldUntil = "waiting", *hold[1]
+		}
+	}
+	for to, v := range closing {
+		if v != nil {
+			*[]*string{&i.ExpiresAt, &i.Replaces, &i.Closed, &i.ClosedReason, &i.ReplacedBy}[to] = *v
 		}
 	}
 	if e == nil && len(batch) == 2 {
@@ -243,6 +250,9 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 		if e != nil {
 			return e
 		}
+		if e = f.expiry(&in); e != nil {
+			return e
+		}
 		if out, e = f.request(ctx, tx, p.TenantID, Actor(p), p.Role, id, in, nil); e != nil {
 			return e
 		}
@@ -321,9 +331,9 @@ func (f Financial) request(ctx context.Context, tx pgx.Tx, tenant, actor, role, 
 	if reference == "" {
 		reference = financial.SystemReference(in.Kind, id)
 	}
-	out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason,recipient_id,from_shares,maker_role)
-    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,''),nullif($14,'')::uuid,$15,nullif($16,'')) returning `+intentColumns,
-		tenant, id, in.Kind, in.AmountMinor, in.Currency, reference, financial.InitialState(in.Kind), actor, in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason, in.RecipientID, in.FromShares, role))
+	out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason,recipient_id,from_shares,maker_role,expires_at)
+    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,''),nullif($14,'')::uuid,$15,nullif($16,''),$17) returning `+intentColumns,
+		tenant, id, in.Kind, in.AmountMinor, in.Currency, reference, financial.InitialState(in.Kind), actor, in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason, in.RecipientID, in.FromShares, role, in.ExpiresAt))
 	if isMissing(e) { // an application or customer that this merchant does not have
 		return out, ErrNotFound
 	}
@@ -358,6 +368,9 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 		if i.State == decision {
 			var checker, oldReason string
 			if e = tx.QueryRow(ctx, `select checker,reason from cufs.approvals where tenant_id=$1 and mode='sandbox' and intent_id=$2`, p.TenantID, id).Scan(&checker, &oldReason); e != nil {
+				if errors.Is(e, pgx.ErrNoRows) { // it was closed, nobody rejected it
+					return ErrConflict
+				}
 				return e
 			}
 			if checker != Actor(p) || oldReason != reason {
@@ -372,6 +385,9 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 		}
 		if !financial.CanDecide(i.State, i.CreatedBy, Actor(p), owner) {
 			return ErrConflict
+		}
+		if decision == "approved" && f.over(i) {
+			return ErrExpired
 		}
 		// A payout to a recipient that was disabled while it waited can only be rejected.
 		if decision == "approved" && i.Recipient != nil {

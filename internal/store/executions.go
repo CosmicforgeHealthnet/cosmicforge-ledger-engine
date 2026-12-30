@@ -100,6 +100,24 @@ func (x Executions) Finish(ctx context.Context, tenant, intent string, answer pr
 	})
 }
 
+// Expire closes requests of every shop that were not sent in time, and tells about them.
+func (x Executions) Expire(ctx context.Context, limit int) error {
+	return pgx.BeginFunc(ctx, x.Pool, func(tx pgx.Tx) error {
+		type over struct{ TenantID, IntentID, EventID string }
+		rows, e := tx.Query(ctx, "select tenant::text,intent::text,event::text from cufs.expire_requests($1)", limit)
+		if e != nil {
+			return e
+		}
+		all, e := pgx.CollectRows(rows, pgx.RowToStructByPos[over])
+		for _, o := range all {
+			if e == nil {
+				e = x.tell(ctx, tx, o.TenantID, o.IntentID, "intent.failed", &o.EventID)
+			}
+		}
+		return e
+	})
+}
+
 // Stalled is a request that no job seems to be working on.
 type Stalled struct{ TenantID, IntentID string }
 

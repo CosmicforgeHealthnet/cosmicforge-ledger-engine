@@ -162,7 +162,7 @@ func complete(e provider.Evidence) provider.Evidence {
 	return e
 }
 
-// Resume looks for approved requests, settlements and open plans that no job works on, and queues them again.
+// Resume closes requests whose time is over, looks for approved requests, settlements and open plans that no job works on, and queues them again.
 type Resume struct{}
 
 func (Resume) Kind() string                 { return "resume_executions_v1" }
@@ -174,6 +174,9 @@ type ResumeWorker struct {
 }
 
 func (w *ResumeWorker) Work(ctx context.Context, _ *river.Job[Resume]) error {
+	if e := w.Executions.Expire(ctx, resumeAtOnce); e != nil {
+		return e
+	}
 	stalled, e := w.Executions.Stalled(ctx, stalledAfter, resumeAtOnce)
 	if e != nil {
 		return e
