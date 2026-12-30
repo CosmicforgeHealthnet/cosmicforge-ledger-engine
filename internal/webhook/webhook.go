@@ -24,6 +24,7 @@ var Events = []struct{ Type, About string }{
 	{"refund.failed", "A refund was rejected or could not be sent"},
 	{"payout.succeeded", "A payout reached the recipient"},
 	{"payout.failed", "A payout to a recipient was rejected or could not be sent"},
+	{"payout_batch.finished", "A batch of payouts is over: finished, rejected or cancelled"},
 	{"plan.succeeded", "Every step of a plan was carried out"},
 	{"plan.failed", "A plan was rejected, or a step failed and the steps before it were undone"},
 	{"settlement.paid", "Money was paid out to the shop's bank account"},

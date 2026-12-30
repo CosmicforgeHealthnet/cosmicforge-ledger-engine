@@ -118,6 +118,20 @@ func (x Executions) tell(ctx context.Context, tx pgx.Tx, tenant, intent, typ str
 	return x.Queue(ctx, tx, events.Event{ID: *id, TenantID: tenant, Mode: "sandbox", Type: typ, AggregateID: intent, Version: 1})
 }
 
+// FinishBatch looks after the result of a request whether its batch is over, and tells about it. part says that it is in a batch.
+func (x Executions) FinishBatch(ctx context.Context, tx pgx.Tx, tenant, intent string) (part bool, e error) {
+	var batch string
+	var event *string
+	e = tx.QueryRow(ctx, "select batch::text,event::text from cufs.finish_batch($1,$2)", tenant, intent).Scan(&batch, &event)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if e != nil {
+		return false, e
+	}
+	return true, x.tell(ctx, tx, tenant, batch, "batch.finished", event)
+}
+
 // Next is what a plan needs now: "execute" a request, "undo" a step, or nothing.
 type Next struct {
 	Job, PlanID, IntentID string

@@ -87,16 +87,18 @@ const (
 
 // intentColumns is every column of an intent.
 var intentColumns = columns + ",intents.from_shares,case intents.kind when 'payment' then " + shared("intents", "id") + ` else 0 end,(select array[c.state,to_char(c.wait_until at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')] from cufs.risk_checks c
-  where (c.tenant_id,c.mode,c.intent_id)=(intents.tenant_id,intents.mode,intents.id) and c.state<>'allowed' and intents.state='approved')`
+  where (c.tenant_id,c.mode,c.intent_id)=(intents.tenant_id,intents.mode,intents.id) and c.state<>'allowed' and intents.state='approved'),
+ (select array[b.id::text,to_char(b.send_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')] from cufs.payout_batch_items s join cufs.payout_batches b on (b.tenant_id,b.mode,b.id)=(s.tenant_id,s.mode,s.batch_id)
+  where (s.tenant_id,s.mode,s.intent_id)=(intents.tenant_id,intents.mode,intents.id))`
 
 func scan(row pgx.Row) (financial.Intent, error) {
 	var i financial.Intent
 	var at, changed time.Time
 	var recipient string
-	var payee, hold []*string
+	var payee, hold, batch []*string
 	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
 		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FailureReason, &i.FeeMinor, &i.Tariff, &i.Settlement,
-		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail, &i.FromShares, &i.SharedMinor, &hold)
+		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail, &i.FromShares, &i.SharedMinor, &hold, &batch)
 	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound
@@ -114,6 +116,11 @@ func scan(row pgx.Row) (financial.Intent, error) {
 	if e == nil && len(hold) == 2 {
 		if i.Hold = "in_review"; hold[1] != nil {
 			i.Hold, i.HoldUntil = "waiting", *hold[1]
+		}
+	}
+	if e == nil && len(batch) == 2 {
+		if i.BatchID = *batch[0]; batch[1] != nil {
+			i.SendAt = *batch[1]
 		}
 	}
 	if i.State == "sandbox_confirmed" { // its last change
@@ -236,7 +243,7 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 		if e != nil {
 			return e
 		}
-		if out, e = f.request(ctx, tx, p.TenantID, Actor(p), p.Role, id, in); e != nil {
+		if out, e = f.request(ctx, tx, p.TenantID, Actor(p), p.Role, id, in, nil); e != nil {
 			return e
 		}
 		return f.event(ctx, tx, p, "intent.created", id)
@@ -244,8 +251,41 @@ func (f Financial) Create(ctx context.Context, p identity.Principal, in financia
 	return
 }
 
+// purse remembers what can still be paid out, so that many transfers in one transaction read the books once. The caller holds
+// the payoutLock, so nobody else takes from it. The key is the recipient whose shares are paid out, or empty for the shop's
+// own money. Nil remembers nothing.
+type purse map[string]int64
+
+func purseKey(in financial.CreateIntent) string {
+	if in.FromShares {
+		return in.RecipientID
+	}
+	return ""
+}
+func (l purse) of(ctx context.Context, tx pgx.Tx, tenant string, in financial.CreateIntent, at time.Time) (available int64, e error) {
+	if known, ok := l[purseKey(in)]; ok {
+		return known, nil
+	}
+	if in.FromShares {
+		var a Aside
+		a, e = receiverHas(ctx, tx, tenant, in.RecipientID, at)
+		available = a.available()
+	} else {
+		_, available, e = balance(ctx, tx, tenant, at)
+	}
+	if l != nil && e == nil {
+		l[purseKey(in)] = available
+	}
+	return
+}
+func (l purse) take(in financial.CreateIntent) {
+	if l != nil {
+		l[purseKey(in)] -= in.AmountMinor
+	}
+}
+
 // request writes down what actor asks for, after checking that there is money for it.
-func (f Financial) request(ctx context.Context, tx pgx.Tx, tenant, actor, role, id string, in financial.CreateIntent) (out financial.Intent, e error) {
+func (f Financial) request(ctx context.Context, tx pgx.Tx, tenant, actor, role, id string, in financial.CreateIntent, left purse) (out financial.Intent, e error) {
 	if in.Kind == "refund" {
 		if e = checkRefund(ctx, tx, tenant, in); e != nil {
 			return out, e
@@ -258,18 +298,14 @@ func (f Financial) request(ctx context.Context, tx pgx.Tx, tenant, actor, role, 
 		if e = activeRecipient(ctx, tx, tenant, in.RecipientID); e != nil {
 			return out, e
 		}
-		_, available, e := balance(ctx, tx, tenant, f.now())
-		if e == nil && in.FromShares {
-			var a Aside
-			a, e = receiverHas(ctx, tx, tenant, in.RecipientID, f.now())
-			available = a.available()
-		}
+		available, e := left.of(ctx, tx, tenant, in, f.now())
 		if e != nil {
 			return out, e
 		}
 		if in.AmountMinor > available {
 			return out, ErrNotEnoughFunds
 		}
+		left.take(in)
 	}
 	if in.Kind == "payment" {
 		if e = paymentAllowed(ctx, tx, tenant, in.AmountMinor); e != nil {

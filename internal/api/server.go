@@ -41,6 +41,8 @@ type ridKey struct{}
 type problem struct {
 	Code      string `json:"code"`
 	RequestID string `json:"request_id"`
+	// Item is the number of the payout in a batch that is the problem, starting at 1.
+	Item int `json:"item,omitempty"`
 }
 
 func write(w http.ResponseWriter, status int, v any) {
@@ -50,7 +52,11 @@ func write(w http.ResponseWriter, status int, v any) {
 }
 func fail(w http.ResponseWriter, r *http.Request, status int, code string) {
 	id, _ := r.Context().Value(ridKey{}).(string)
-	write(w, status, problem{Code: code, RequestID: id})
+	item := 0
+	if x, ok := w.(withItem); ok {
+		item = x.item
+	}
+	write(w, status, problem{Code: code, RequestID: id, Item: item})
 }
 func principal(r *http.Request) identity.Principal {
 	p, _ := r.Context().Value(principalKey{}).(identity.Principal)
@@ -158,6 +164,13 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("GET "+base+"/plans/{id}", s.auth("read", s.plan))
 	mux.Handle("POST "+base+"/plans/{id}/approve", s.auth("approve", s.decidePlan("approved")))
 	mux.Handle("POST "+base+"/plans/{id}/reject", s.auth("approve", s.decidePlan("rejected")))
+	batches := base + "/payout-batches"
+	mux.Handle("GET "+batches, s.auth("read", s.payoutBatches))
+	mux.Handle("POST "+batches, s.auth("create", s.createPayoutBatch))
+	mux.Handle("GET "+batches+"/{id}", s.auth("read", s.payoutBatch))
+	mux.Handle("POST "+batches+"/{id}/approve", s.auth("approve", s.decidePayoutBatch("approved")))
+	mux.Handle("POST "+batches+"/{id}/reject", s.auth("approve", s.decidePayoutBatch("rejected")))
+	mux.Handle("POST "+batches+"/{id}/cancel", s.auth("read", s.cancelPayoutBatch))
 	mux.Handle("GET "+base+"/limits", s.auth("read", s.limits))
 	mux.Handle("GET "+base+"/limits/requests", s.auth("read", s.limitRequests))
 	mux.Handle("POST "+base+"/limits/requests", s.auth("create", s.requestLimit))
@@ -246,7 +259,7 @@ func (s Service) middleware(next http.Handler) http.Handler {
 		largest := int64(64 << 10)
 		if strings.Contains(r.URL.Path, "/disputes/") { // evidence is a file
 			largest = store.MaxFile
-		} else if strings.HasSuffix(r.URL.Path, "/bank-statements") {
+		} else if strings.HasSuffix(r.URL.Path, "/bank-statements") || strings.HasSuffix(r.URL.Path, "/payout-batches") {
 			largest = 1 << 20
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, largest)

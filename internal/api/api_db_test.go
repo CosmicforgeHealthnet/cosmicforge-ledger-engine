@@ -141,6 +141,29 @@ func TestRolePermissions(t *testing.T) {
 		}
 		return deliveryID
 	}
+	// A shop may ask for thirty batches in an hour, so reading uses one.
+	var batchTo, readBatch string
+	batchBody := func() string {
+		if batchTo == "" {
+			testdb.Fund(t, testdb.Migrator(t), c.ID, 1000)
+			batchTo = c.recipient()
+		}
+		return `{"reason":"Weekly pay","payouts":[{"recipient_id":"` + batchTo + `","amount_minor":1}]}`
+	}
+	batch := func(rest string) func() string {
+		return func() string {
+			if rest == "" && readBatch != "" {
+				return readBatch
+			}
+			r := c.do("maker", "POST", "/payout-batches", batchBody())
+			c.want(r, 201, "")
+			path := "/payout-batches/" + r.Body["id"].(string)
+			if rest == "" {
+				readBatch = path
+			}
+			return path + rest
+		}
+	}
 	for _, x := range []struct {
 		method     string
 		path, body func() string
@@ -173,6 +196,12 @@ func TestRolePermissions(t *testing.T) {
 		{"GET", text("/recipients"), text(""), 200, testdb.Roles},
 		{"POST", text("/recipients"), recipientBody, 201, []string{"owner", "maker"}},
 		{"GET", func() string { return "/recipients/" + c.recipient() }, text(""), 200, testdb.Roles},
+		{"GET", text("/payout-batches"), text(""), 200, testdb.Roles},
+		{"POST", text("/payout-batches"), batchBody, 201, []string{"owner", "maker"}},
+		{"GET", batch(""), text(""), 200, testdb.Roles},
+		{"POST", batch("/approve"), text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
+		{"POST", batch("/reject"), text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
+		{"POST", batch("/cancel"), text(`{"reason":"ok"}`), 200, []string{"owner", "maker", "checker"}},
 		{"POST", func() string { return "/recipients/" + c.recipient() + "/disable" }, text("{}"), 200, []string{"owner", "maker"}},
 		{"GET", text("/payouts"), text(""), 200, testdb.Roles},
 		{"POST", text("/payouts"), c.newPayout, 201, []string{"owner", "maker"}},
