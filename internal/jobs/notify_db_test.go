@@ -68,6 +68,8 @@ type world struct {
 	log           *bytes.Buffer
 	shop          string
 	looked        time.Time
+	// before is the newest job that was there when the test began.
+	before int64
 }
 type person struct{ id, email string }
 
@@ -79,16 +81,18 @@ func newWorld(t *testing.T) *world {
 	if e := w.admin.QueryRow(w.ctx, "insert into cufs.tenants(name) values('Ada <b>Stores</b>') returning id::text").Scan(&w.shop); e != nil {
 		t.Fatal(e)
 	}
+	if e := w.admin.QueryRow(w.ctx, "select coalesce(max(id),0) from river_job").Scan(&w.before); e != nil {
+		t.Fatal(e)
+	}
 	return w
 }
 
 // run starts the real worker process' queue.
 func (w *world) run() {
 	w.t.Helper()
-	// Packages are tested one after another, and the API tests leave many jobs that nothing worked on. They are
-	// not this test's, and waiting behind them could take longer than any wait here.
-	w.exec(`delete from river_job where state in ('available','scheduled','retryable') and kind in ('cufs_event_observe_v1','webhook_send_v1','execute_v1','settle_v1')
- and coalesce(args->'event'->>'tenant_id',args->>'tenant_id')<>$1`, w.shop)
+	// Packages are tested one after another, and the API tests leave hundreds of jobs that nothing worked on, emails among
+	// them. They are not this test's, and waiting behind them could take longer than any wait here.
+	w.exec("delete from river_job where state in ('available','scheduled','retryable') and id<=$1", w.before)
 	q, e := jobs.Runner(w.worker, jobs.Options{Workers: 4, Mail: w.mail, WebURL: web, Steps: testdb.Steps(), Log: slog.New(slog.NewTextHandler(w.log, nil))})
 	if e == nil {
 		e = q.Start(w.ctx)
