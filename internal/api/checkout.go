@@ -24,13 +24,17 @@ const (
 	checkoutTokenPrefix = "/pay/"
 )
 
-// checkoutLink is the customer's address of a session.
-func (s Service) checkoutLink(id string) string {
+// checkoutLink is the customer's address of a session. It is empty when the key that made it is gone: the customer's own copy still works.
+func (s Service) checkoutLink(out store.Session) string {
+	token, e := s.Accounts.Steps.CheckoutTokenOf(out.KeyID, out.ID)
+	if e != nil {
+		return ""
+	}
 	base := s.CheckoutOrigin
 	if base == "" {
 		base = s.Origin
 	}
-	return base + checkoutTokenPrefix + s.Accounts.Steps.CheckoutToken(id)
+	return base + checkoutTokenPrefix + token
 }
 
 type shopSession struct {
@@ -41,7 +45,7 @@ type shopSession struct {
 func (s Service) withLink(out store.Session) shopSession {
 	v := shopSession{Session: out}
 	if out.Open() && out.State != "expired" {
-		v.URL = s.checkoutLink(out.ID)
+		v.URL = s.checkoutLink(out)
 	}
 	return v
 }

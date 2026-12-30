@@ -51,6 +51,7 @@ func setup(t *testing.T) client {
 		Accounts: store.Accounts{Steps: steps}, CheckoutOrigin: checkoutOrigin,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Metrics: &telemetry.Metrics{}, Origin: origin, Environment: "local",
 	}
+	s.Finance.MainKey = steps // as in the real program, both have the same key
 	return client{t, s.Handler(), testdb.NewTenant(t, testdb.Migrator(t))}
 }
 

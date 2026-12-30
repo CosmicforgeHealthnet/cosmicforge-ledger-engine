@@ -53,7 +53,7 @@ func Migrator(t testing.TB) *pgxpool.Pool { t.Helper(); return open(t, "TEST_MIG
 func Financial(t testing.TB, api *pgxpool.Pool) store.Financial {
 	t.Helper()
 	p := publisher(t, api)
-	return store.Financial{Pool: api, Publisher: p, Providers: provider.Connected(bankSecrets), QueueMessage: p.QueueMessage}
+	return store.Financial{Pool: api, MainKey: Steps(), Publisher: p, Providers: provider.Connected(bankSecrets), QueueMessage: p.QueueMessage}
 }
 
 // bankSecrets are two for each test bank, as in the middle of a change of secrets.

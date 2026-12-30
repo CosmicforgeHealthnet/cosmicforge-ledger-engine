@@ -11,6 +11,7 @@ import (
 	"github.com/cosmicforge-fintech/cufs/internal/financial"
 	"github.com/cosmicforge-fintech/cufs/internal/identity"
 	"github.com/cosmicforge-fintech/cufs/internal/provider"
+	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -30,6 +31,8 @@ type Publisher interface {
 type Financial struct {
 	Pool      *pgxpool.Pool
 	Publisher Publisher
+	// MainKey is for webhook secrets and checkout links.
+	MainKey secondstep.Key
 	// Now is the clock. Tests change it, because money becomes available only on a later day.
 	Now func() time.Time
 	// Providers take payments and look up accounts; nil means the test banks, the only ones there are.

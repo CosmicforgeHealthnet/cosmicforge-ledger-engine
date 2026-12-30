@@ -84,14 +84,17 @@ type Device struct {
 func (a Accounts) Finish(ctx context.Context, g Guess, typed, session string, d Device) (Account, error) {
 	code, backup := secondstep.Clean(typed)
 	var step *int64
-	var hash *string
+	hashes := []*string{nil}
 	ok := false
 	switch {
 	case g.method == "email":
-		ok = secondstep.Equal(code, a.Steps.EmailCode(g.challenge))
+		ok = a.Steps.IsEmailCode(g.challenge, code)
 	case backup:
-		h := a.Steps.BackupHash(g.Account, code)
-		hash, ok = &h, true // the database knows whether it exists
+		hashes = nil
+		for _, h := range a.Steps.BackupHashes(g.Account, code) {
+			hashes = append(hashes, &h)
+		}
+		ok = true // the database knows whether one of them exists
 	default:
 		secret, e := a.Steps.Open(g.Account, g.secret)
 		if e != nil {
@@ -101,16 +104,20 @@ func (a Accounts) Finish(ctx context.Context, g Guess, typed, session string, d 
 		n, ok = secondstep.Match(secret, code, time.Now(), g.last)
 		step = &n
 	}
-	if ok {
+	for _, hash := range hashes {
+		if !ok {
+			break
+		}
 		var who Account
 		e := pgx.BeginFunc(ctx, a.Pool, func(tx pgx.Tx) error {
 			var alerts []string
+			var done bool
 			var id, email *string
 			if e := tx.QueryRow(ctx, "select ok,account::text,email,alerts::text[] from cufs.finish_challenge($1,$2,$3,$4,$5,$6,$7)",
-				Digest(g.token), step, hash, Digest(session), Digest(d.Value), d.Browser, d.Trust).Scan(&ok, &id, &email, &alerts); e != nil {
+				Digest(g.token), step, hash, Digest(session), Digest(d.Value), d.Browser, d.Trust).Scan(&done, &id, &email, &alerts); e != nil {
 				return e
 			}
-			if !ok {
+			if !done {
 				return ErrCodeWrong // undoes everything
 			}
 			who = account(*id, *email)
@@ -157,10 +164,12 @@ type Security struct {
 	Method      string     `json:"method"`
 	Since       *time.Time `json:"since,omitempty"`
 	BackupCodes int        `json:"backup_codes"`
+	// RenewCodes says that the backup codes will stop working, because the key that they need is being replaced.
+	RenewCodes bool `json:"renew_backup_codes"`
 }
 
 func (a Accounts) Security(ctx context.Context, id string) (s Security, e error) {
-	e = a.Pool.QueryRow(ctx, "select method,since,backup_codes from cufs.second_step_state($1)", id).Scan(&s.Method, &s.Since, &s.BackupCodes)
+	e = a.Pool.QueryRow(ctx, "select method,since,backup_codes,coalesce(cufs.old_backup_codes($1,$2),false) from cufs.second_step_state($1)", id, a.Steps.ID()).Scan(&s.Method, &s.Since, &s.BackupCodes, &s.RenewCodes)
 	return s, e
 }
 
@@ -171,7 +180,7 @@ func (a Accounts) StartAuthenticator(ctx context.Context, session, id string) ([
 	if e != nil {
 		return nil, e
 	}
-	return secret, a.allowed(ctx, "select cufs.start_authenticator($1,$2)", Digest(session), sealed)
+	return secret, a.allowed(ctx, session, "mark_authenticator", "select cufs.start_authenticator($1,$2)", Digest(session), sealed)
 }
 
 // ConfirmAuthenticator switches to the new app once it shows a correct code, and returns the backup codes.
@@ -195,30 +204,41 @@ func (a Accounts) ConfirmAuthenticator(ctx context.Context, session, id, typed s
 		return nil, ErrCodeWrong
 	}
 	codes, hashes := a.Steps.NewBackupCodes(id)
-	return codes, a.announced(ctx, ErrCodeEnded, "select cufs.confirm_authenticator($1,$2,$3,$4)::text", Digest(session), pending, step, hashes)
+	return codes, a.announced(ctx, ErrCodeEnded, session, "select cufs.confirm_authenticator($1,$2,$3,$4)::text", Digest(session), pending, step, hashes)
 }
 func (a Accounts) RemoveAuthenticator(ctx context.Context, session string) error {
-	return a.announced(ctx, ErrNotFresh, "select cufs.remove_authenticator($1)::text", Digest(session))
+	return a.announced(ctx, ErrNotFresh, "", "select cufs.remove_authenticator($1)::text", Digest(session))
 }
 func (a Accounts) NewBackupCodes(ctx context.Context, session, id string) ([]string, error) {
 	codes, hashes := a.Steps.NewBackupCodes(id)
-	return codes, a.allowed(ctx, "select cufs.new_backup_codes($1,$2)", Digest(session), hashes)
+	return codes, a.allowed(ctx, session, "mark_backup_codes", "select cufs.new_backup_codes($1,$2)", Digest(session), hashes)
 }
 
-// allowed runs a change that tells whether the session was fresh enough for it.
-func (a Accounts) allowed(ctx context.Context, query string, args ...any) error {
-	var ok bool
-	if e := a.Pool.QueryRow(ctx, query, args...).Scan(&ok); e != nil {
-		return e
+// mark writes down which key made what this session just made.
+func (a Accounts) mark(ctx context.Context, tx pgx.Tx, what, session string) error {
+	if a.Steps.ID() == "" {
+		return nil
 	}
-	if !ok {
-		return ErrNotFresh
-	}
-	return nil
+	_, e := tx.Exec(ctx, "select cufs."+what+"($1,$2)", Digest(session), a.Steps.ID())
+	return e
 }
 
-// announced runs a change that returns its event, or nothing when it was refused.
-func (a Accounts) announced(ctx context.Context, refused error, query string, args ...any) error {
+// allowed runs a change that tells whether the session was fresh enough for it, and marks what it made.
+func (a Accounts) allowed(ctx context.Context, session, mark, query string, args ...any) error {
+	return pgx.BeginFunc(ctx, a.Pool, func(tx pgx.Tx) error {
+		var ok bool
+		if e := tx.QueryRow(ctx, query, args...).Scan(&ok); e != nil {
+			return e
+		}
+		if !ok {
+			return ErrNotFresh
+		}
+		return a.mark(ctx, tx, mark, session)
+	})
+}
+
+// announced runs a change that returns its event, or nothing when it was refused. A session is given when it made backup codes.
+func (a Accounts) announced(ctx context.Context, refused error, session, query string, args ...any) error {
 	return pgx.BeginFunc(ctx, a.Pool, func(tx pgx.Tx) error {
 		var event *string
 		if e := tx.QueryRow(ctx, query, args...).Scan(&event); e != nil {
@@ -226,6 +246,11 @@ func (a Accounts) announced(ctx context.Context, refused error, query string, ar
 		}
 		if event == nil {
 			return refused
+		}
+		if session != "" {
+			if e := a.mark(ctx, tx, "mark_backup_codes", session); e != nil {
+				return e
+			}
 		}
 		return a.Announce(ctx, tx, *event)
 	})

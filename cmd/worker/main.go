@@ -43,8 +43,11 @@ func run(log *slog.Logger) error {
 	if e != nil {
 		return e
 	}
-	steps, e := secondstep.New(c.StepKey)
+	steps, e := secondstep.New(c.StepKey, c.OtherKeys...)
 	if e != nil {
+		return e
+	}
+	if steps, e = store.KeyInUse(start, p, steps); e != nil {
 		return e
 	}
 	jc, e := jobs.Runner(p, jobs.Options{Workers: c.Workers, Mail: sender, WebURL: c.Origin, Log: log, Steps: steps, AlertTo: c.AlertEmail, BackupAge: c.BackupAge})

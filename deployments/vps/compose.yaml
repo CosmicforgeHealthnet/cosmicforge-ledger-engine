@@ -107,6 +107,7 @@ services:
       DATABASE_URL: postgres://cufs_api:${DB_API_PASSWORD}@cufs-postgres:5432/cufs?sslmode=verify-full
       REDIS_URL: rediss://default:${REDIS_PASSWORD}@cufs-redis:6379/0
       SECOND_STEP_KEY: ${SECOND_STEP_KEY:?}
+      SECOND_STEP_KEY_OTHERS: ${SECOND_STEP_KEY_OTHERS:-}
       CORS_ORIGIN: ${CORS_ORIGIN:?}
       CHECKOUT_ORIGIN: ${CHECKOUT_ORIGIN:-}
       API_ORIGIN: ${API_ORIGIN:-}
@@ -126,6 +127,7 @@ services:
       EMAIL_FROM: ${EMAIL_FROM:?}
       RESEND_API_KEY: ${RESEND_API_KEY:?}
       SECOND_STEP_KEY: ${SECOND_STEP_KEY:?}
+      SECOND_STEP_KEY_OTHERS: ${SECOND_STEP_KEY_OTHERS:-}
       # Who hears about it when something stands still. Without it, only the worker's log says so.
       ALERT_EMAIL: ${ALERT_EMAIL:-}
       BACKUP_MAX_AGE: 26h

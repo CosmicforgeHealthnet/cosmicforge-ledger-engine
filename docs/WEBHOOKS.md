@@ -114,5 +114,5 @@ switch over without missing anything. If the old secret may have leaked, choose 
 
 - Only public https addresses are accepted. The address is checked again each time we connect, so a name that is
   changed later to point at a private or internal address is still refused.
-- Secrets are never stored. They are calculated on our servers from a server key and a random value, so a copy of the
-  database alone can't sign a delivery.
+- Secrets are never stored in a readable form. They are calculated on our servers from a server key and a random value, or
+  kept sealed with that key after it was changed. A copy of the database alone can't sign a delivery.

@@ -132,14 +132,13 @@ func (s Service) endAppPass(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, map[string]string{"status": "ended"})
 }
 
-// identityKey is the public key of our statements, and its name: a digest, so a new key has a new name.
-func (s Service) identityKey() (ed25519.PublicKey, string) {
-	public := s.Accounts.Steps.IdentityKey().Public().(ed25519.PublicKey)
+// keyName is a digest of a public key, so a new key has a new name.
+func keyName(public ed25519.PublicKey) string {
 	sum := sha256.Sum256(public)
-	return public, base64.RawURLEncoding.EncodeToString(sum[:12])
+	return base64.RawURLEncoding.EncodeToString(sum[:12])
 }
 func (s Service) idToken(app string, who store.SignedIn, now time.Time) string {
-	_, kid := s.identityKey()
+	kid := keyName(s.Accounts.Steps.IdentityKeys()[0])
 	claims := map[string]any{"iss": s.APIOrigin, "sub": who.Subject, "aud": app, "iat": now.Unix(), "exp": now.Add(store.PassMinutes * time.Minute).Unix(), "auth_time": who.SignedInAt.Unix()}
 	if who.Nonce != nil {
 		claims["nonce"] = *who.Nonce
@@ -155,8 +154,11 @@ func (s Service) idToken(app string, who store.SignedIn, now time.Time) string {
 	return text + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(s.Accounts.Steps.IdentityKey(), []byte(text)))
 }
 func (s Service) identityKeys(w http.ResponseWriter, r *http.Request) {
-	public, kid := s.identityKey()
-	write(w, 200, map[string]any{"keys": []map[string]string{{"kty": "OKP", "crv": "Ed25519", "use": "sig", "alg": "EdDSA", "kid": kid, "x": base64.RawURLEncoding.EncodeToString(public)}}})
+	keys := []map[string]string{}
+	for _, public := range s.Accounts.Steps.IdentityKeys() {
+		keys = append(keys, map[string]string{"kty": "OKP", "crv": "Ed25519", "use": "sig", "alg": "EdDSA", "kid": keyName(public), "x": base64.RawURLEncoding.EncodeToString(public)})
+	}
+	write(w, 200, map[string]any{"keys": keys})
 }
 
 // signInDescription is where an app's sign-in library finds everything.

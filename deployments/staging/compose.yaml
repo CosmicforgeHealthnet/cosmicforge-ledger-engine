@@ -22,6 +22,7 @@ services:
       <<: *common
       DATABASE_URL: ${API_DATABASE_URL:?separate staging API database identity}
       SECOND_STEP_KEY: ${SECOND_STEP_KEY:?inject from staging vault}
+      SECOND_STEP_KEY_OTHERS: ${SECOND_STEP_KEY_OTHERS:-}
       REDIS_URL: ${REDIS_URL:?staging authenticated TLS Redis}
       CORS_ORIGIN: ${CORS_ORIGIN:?exact HTTPS origin}
       CHECKOUT_ORIGIN: ${CHECKOUT_ORIGIN:-}
@@ -37,6 +38,7 @@ services:
       EMAIL_FROM: ${EMAIL_FROM:?sender, such as CosmicForge Pay <pay@example.com>}
       RESEND_API_KEY: ${RESEND_API_KEY:?inject from staging vault}
       SECOND_STEP_KEY: ${SECOND_STEP_KEY:?inject from staging vault}
+      SECOND_STEP_KEY_OTHERS: ${SECOND_STEP_KEY_OTHERS:-}
   migrate:
     <<: *runtime
     restart: "no"
