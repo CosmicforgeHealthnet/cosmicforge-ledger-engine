@@ -27,7 +27,7 @@ type Principal struct {
 const AppIssuer = "connected-app"
 
 // appScopes is what each scope of an app opens. An app also needs its role to allow the action, except for what only apps do.
-var appScopes = map[string]string{"read": "read", "create": "payments", "ask": "payments", "add_customer": "payments", "consent": "payments", "people": "people", "send_events": "events"}
+var appScopes = map[string]string{"read": "read", "create": "payments", "ask": "payments", "add_customer": "payments", "consent": "payments", "people": "people", "send_events": "events", "signal": "signals"}
 
 // KeyRole is the role of a shop's server using a secret API key. It reads, and asks for payments and refunds;
 // a refund still waits for a person to approve it. It never decides, manages keys or changes the team.

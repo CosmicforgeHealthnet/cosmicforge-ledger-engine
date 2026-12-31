@@ -250,7 +250,7 @@ func (f Financial) AppEventTypes(ctx context.Context) ([]AppEventType, error) {
 
 // EventKey is the public key that the app signs its events with, and the name it signs under.
 func (f Financial) EventKey(ctx context.Context, p identity.Principal) (code string, key ed25519.PublicKey, e error) {
-	if !p.Allows("send_events") {
+	if !p.Allows("send_events") && !p.Allows("signal") {
 		return "", nil, ErrForbidden
 	}
 	var raw []byte
@@ -405,7 +405,7 @@ type ConnectedApp struct {
 var appCode = regexp.MustCompile(`^[a-z][a-z0-9-]{1,29}$`)
 
 // AppScopes are what an app can be allowed.
-var AppScopes = []string{"read", "payments", "people", "events", "sign_in"}
+var AppScopes = []string{"read", "payments", "people", "events", "sign_in", "signals"}
 
 func (in *ConnectedApp) check() ([]byte, error) {
 	in.Name = strings.TrimSpace(in.Name)
@@ -431,8 +431,8 @@ func (in *ConnectedApp) check() ([]byte, error) {
 		return nil, errors.New("give at least one scope, and for sign_in 1 to 10 return addresses")
 	}
 	if in.EventKey == "" {
-		if slices.Contains(in.Scopes, "events") {
-			return nil, errors.New("events needs the app's public Ed25519 key")
+		if slices.Contains(in.Scopes, "events") || slices.Contains(in.Scopes, "signals") {
+			return nil, errors.New("events and signals need the app's public Ed25519 key")
 		}
 		return nil, nil
 	}

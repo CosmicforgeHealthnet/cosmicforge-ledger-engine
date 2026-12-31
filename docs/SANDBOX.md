@@ -280,6 +280,19 @@ CosmicForge can have large, frequent or stopped amounts held back, and make new 
 
 An approved payout that is held shows `"hold":"waiting"` with `hold_until`, or `"hold":"in_review"`. A stopped one fails with "Stopped by a risk check" and its money is free again. A payment above `-stop` is refused with `stopped_by_risk_check`, and a settlement soon after a change of the default account with `bank_account_too_new`.
 
+### Fraud signals between apps
+
+A CosmicForge app can warn about a person ([CONNECTED_APPS.md](CONNECTED_APPS.md)). Refunds and payouts that this person receives, asks for or approves are then held with `"hold":"in_review"` in every shop. A signal never stops anything itself.
+The shop is not told why. When each kind counts, and for how many days, is set for all apps together:
+
+    merchant signal-rules
+    merchant signal-rule -kind mule -state strong -count 90 -reason "Too many false warnings"
+
+`any` counts every warning, `strong` only those where the app is sure or two apps warn about the same person, `off` none. Compliance and auditors see all signals under `GET /v1/staff/signals`. A wrong one ends when one person of compliance
+asks (`POST /v1/staff/signals/{id}/dismiss`) and another one agrees (`…/agree`, or `…/keep`), each with a reason.
+
+A case shows under `checks` what the check knew when it answered: the rule, the numbers and, for compliance and auditors, the signals. It never changes afterwards.
+
 ### Staff decide held payments
 
 People of CosmicForge look at held payments after signing in, instead of on the server. The operator command makes the first security admin, who adds everybody else:
@@ -364,6 +377,7 @@ Then the daily clean-up erases the details of closed checkouts that are older.
 | --- | --- |
 | "What do you have about me?" | `POST /v1/me/data` |
 | "My email is another one now" | `POST /v1/me/email`, then open the link in the new inbox in the browser where they are signed in |
+| "Is there a warning about me?" | Not in the answer above, so that nobody who cheats is told. They ask CosmicForge, where two people can end a wrong warning |
 | "Delete me" | `POST /v1/me/close` with their email typed again |
 
 All three need a recent second step, and the person gets an email about each. Closing cannot be undone. It takes them out of every shop and app and removes the email, password,

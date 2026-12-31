@@ -63,7 +63,7 @@ bash merchant.sh disable -email <email>
 bash merchant.sh reset-second-step -email <email>
 bash merchant.sh list
 # CosmicForge's own apps, such as HealthNet. Never add one for anybody else. See CONNECTED_APPS.md
-bash merchant.sh app -merchant <merchant ID> -application <application ID> -code healthnet -name HealthNet -scopes read,payments,people,events,sign_in -redirects https://app.example.com/back -event-key <public key in base64>
+bash merchant.sh app -merchant <merchant ID> -application <application ID> -code healthnet -name HealthNet -scopes read,payments,people,events,sign_in,signals -redirects https://app.example.com/back -event-key <public key in base64>
 bash merchant.sh app-secret -code healthnet   # shown once; the one before it works one more day
 bash merchant.sh app-stop -code healthnet     # ends everything the app can do, at once
 bash merchant.sh apps

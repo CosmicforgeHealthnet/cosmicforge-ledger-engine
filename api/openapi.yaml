@@ -5181,7 +5181,7 @@ paths:
           description: Success
           content:
             application/json:
-              schema: {type: object, properties: {case: {type: object, properties: {merchant_id: {type: string, format: uuid}, shop: {type: string}, request_id: {type: string, format: uuid}, kind: {type: string}, reference: {type: string}, amount_minor: {type: string}, currency: {type: string}, reason: {type: string}, recipient: {type: string}, why: {type: string}, since: {type: string, format: date-time}, state: {type: string, enum: [in_review, allowed, stopped]}, request_state: {type: string}, priority: {type: string, enum: [low, normal, high]}, owner_id: {type: [string, 'null']}, owner: {type: [string, 'null']}, recommended_by_id: {type: [string, 'null']}, recommended_by: {type: [string, 'null']}, decided_by: {type: [string, 'null']}, decision_reason: {type: [string, 'null']}, decided_at: {type: [string, 'null']}}}, history: {type: array, items: {type: object, properties: {at: {type: string, format: date-time}, who: {type: string}, action: {type: string}, note: {type: [string, 'null']}}}}}}
+              schema: {type: object, properties: {case: {type: object, properties: {merchant_id: {type: string, format: uuid}, shop: {type: string}, request_id: {type: string, format: uuid}, kind: {type: string}, reference: {type: string}, amount_minor: {type: string}, currency: {type: string}, reason: {type: string}, recipient: {type: string}, why: {type: string}, since: {type: string, format: date-time}, state: {type: string, enum: [in_review, allowed, stopped]}, request_state: {type: string}, priority: {type: string, enum: [low, normal, high]}, owner_id: {type: [string, 'null']}, owner: {type: [string, 'null']}, recommended_by_id: {type: [string, 'null']}, recommended_by: {type: [string, 'null']}, decided_by: {type: [string, 'null']}, decision_reason: {type: [string, 'null']}, decided_at: {type: [string, 'null']}}}, history: {type: array, items: {type: object, properties: {at: {type: string, format: date-time}, who: {type: string}, action: {type: string}, note: {type: [string, 'null']}}}}, checks: {type: array, description: What the risk check knew each time its answer changed. Empty for older requests, items: {type: object, properties: {at: {type: string, format: date-time}, said: {type: string, enum: [allowed, waiting, in_review, stopped]}, rule: {type: [object, 'null']}, inputs: {type: object}, signals: {type: [array, 'null'], description: Fraud signals that counted; null for whoever is not compliance or an auditor, items: {type: object, properties: {id: {type: string, format: uuid}, app: {type: string}, kind: {type: string}, strength: {type: string}, part: {type: string, enum: [recipient, customer, requester, approver]}, rule: {type: integer}, reported_at: {type: string, format: date-time}, state: {type: string}}}}}}}}}
         default:
           description: Error
           content:
@@ -5501,6 +5501,59 @@ paths:
       security: [{sessionCookie: []}]
       parameters:
       - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [reason], additionalProperties: false, properties: {reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/signals:
+    get:
+      operationId: staffSignals
+      description: >-
+        What CosmicForge apps warned about, first those that somebody asked to dismiss, then the newest. For compliance and auditors.
+      security: [{sessionCookie: []}]
+      parameters:
+      - {name: person, in: query, schema: {type: string, format: uuid}}
+      - {name: signal_state, in: query, schema: {type: string, enum: [active, ended, withdrawn, dismissed]}}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, required: [items, total, limit, offset], properties: {items: {type: array, items: {type: object, properties: {id: {type: string, format: uuid}, app: {type: string}, app_name: {type: string}, person_id: {type: string, format: uuid, description: The same for one person in every app}, app_person_id: {type: string, format: uuid}, kind: {type: string}, strength: {type: string, enum: [suspected, confirmed]}, reference: {type: [string, 'null']}, state: {type: string, enum: [active, ended, withdrawn, dismissed]}, seen_at: {type: string, format: date-time}, reported_at: {type: string, format: date-time}, ends_at: {type: string, format: date-time}, withdraw_reason: {type: [string, 'null'], enum: [mistake, solved, null]}, dismiss_asked_by_id: {type: [string, 'null']}, dismiss_asked_by: {type: [string, 'null']}, dismiss_reason: {type: [string, 'null']}, dismissed_by: {type: [string, 'null']}, over_at: {type: [string, 'null'], format: date-time}}}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/signals/{id}/{action}:
+    post:
+      operationId: actOnSignal
+      description: >-
+        Ends a wrong signal. One person of compliance asks (dismiss), and another one agrees or keeps it. What it held already still needs its own decision. Needs the code again when it is older than five minutes (second_step_required). Errors - somebody_else_must, not_recommended when whoever asked has left, conflict (409), invalid_request (422).
+      security: [{sessionCookie: []}]
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: action, in: path, required: true, schema: {type: string, enum: [dismiss, agree, keep]}}
       requestBody:
         required: true
         content:
@@ -5956,6 +6009,125 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AppEvent'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/signal-kinds:
+    get:
+      operationId: listSignalKinds
+      description: >-
+        What an app may warn about. An app with the scope signals.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {kind: {type: string}, description: {type: string}}}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/signals:
+    get:
+      operationId: listSignals
+      description: >-
+        The fraud signals that this app reported, the newest first. It never sees those of another app. An app with the scope signals.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: person
+        in: query
+        schema: *id003
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, required: [items, total, limit, offset], properties: {items: {type: array, items: {$ref: '#/components/schemas/FraudSignal'}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: reportSignal
+      description: >-
+        Takes one signed warning of an app with the scope signals about a person it knows. 200 when it was here already. Refunds and payouts that this person receives, asks for or approves then wait in every app and shop until somebody of CosmicForge looked. Errors - invalid_signature (401), person_not_found (404), conflict (409), body_too_large (413), invalid_signal (422), too_many_signals after 200 in 24 hours (429).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: CosmicForge-Signature
+        in: header
+        required: true
+        schema: {type: string, description: 't=<unix time>,ed25519=<base64url signature of t.body>'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewFraudSignal'}
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FraudSignal'}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/signals/{id}/withdraw:
+    post:
+      operationId: withdrawSignal
+      description: >-
+        The app takes its own signal back, signed like the signal. One that is over already stays as it is. What was held still waits for a person. Errors - invalid_signature (401), not_found (404), invalid_signal (422).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - name: CosmicForge-Signature
+        in: header
+        required: true
+        schema: {type: string, description: 't=<unix time>,ed25519=<base64url signature of t.body>'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [id, reason], properties: {id: {type: string, format: uuid, description: The same as in the address}, reason: {type: string, enum: [mistake, solved]}}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FraudSignal'}
         default:
           description: Error
           content:
@@ -6957,6 +7129,30 @@ components:
         occurred_at: {type: string, format: date-time}
         received_at: {type: string, format: date-time}
         handled_at: {type: [string, 'null'], format: date-time}
+    NewFraudSignal:
+      type: object
+      additionalProperties: false
+      required: [signal_id, person_id, kind, strength, seen_at]
+      properties:
+        signal_id: {type: string, format: uuid, description: The app's own}
+        person_id: {type: string, format: uuid, description: The ID that the app was given for the person}
+        kind: {type: string, enum: [account_takeover, identity_misuse, mule, payment_abuse, fraud_ring, fake_activity]}
+        strength: {type: string, enum: [suspected, confirmed]}
+        reference: {type: [string, 'null'], pattern: '^[A-Za-z0-9._:-]{1,100}$'}
+        seen_at: {type: string, format: date-time}
+    FraudSignal:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        signal_id: {type: string, format: uuid}
+        person_id: {type: string, format: uuid}
+        kind: {type: string}
+        strength: {type: string, enum: [suspected, confirmed]}
+        reference: {type: [string, 'null']}
+        state: {type: string, enum: [active, ended, withdrawn, dismissed]}
+        seen_at: {type: string, format: date-time}
+        reported_at: {type: string, format: date-time}
+        ends_at: {type: string, format: date-time}
     AppOutcome:
       type: object
       properties:

@@ -342,27 +342,33 @@ func (s Service) appEventTypes(w http.ResponseWriter, r *http.Request) {
 
 const appSignature = "CosmicForge-Signature"
 
-// receiveAppEvent takes one event. It answers once the event is safely stored; what follows from it happens afterwards.
-func (s Service) receiveAppEvent(w http.ResponseWriter, r *http.Request) {
-	p := principal(r)
+// signedBody reads what an app signed with its own key into in, and gives the exact words, the signature and the app's name.
+func (s Service) signedBody(w http.ResponseWriter, r *http.Request, in any) (body []byte, signature, code string, ok bool) {
 	body, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<10))
 	if e != nil {
 		fail(w, r, 413, "body_too_large")
 		return
 	}
-	code, key, e := s.Finance.EventKey(r.Context(), p)
+	code, key, e := s.Finance.EventKey(r.Context(), principal(r))
 	if e != nil {
 		s.respondErr(w, r, e)
 		return
 	}
-	signature := r.Header.Values(appSignature)
-	if len(signature) != 1 || len(signature[0]) > 300 || !webhook.VerifyApp(body, signature[0], key, time.Now()) {
+	given := r.Header.Values(appSignature)
+	if len(given) != 1 || len(given[0]) > 300 || !webhook.VerifyApp(body, given[0], key, time.Now()) {
 		fail(w, r, 401, "invalid_signature")
 		return
 	}
-	var in financial.AppEvent
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	if !decode(w, r, &in) {
+	return body, given[0], code, decode(w, r, in)
+}
+
+// receiveAppEvent takes one event. It answers once the event is safely stored; what follows from it happens afterwards.
+func (s Service) receiveAppEvent(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	var in financial.AppEvent
+	body, signature, code, ok := s.signedBody(w, r, &in)
+	if !ok {
 		return
 	}
 	// Who and where come from the pass. The envelope repeats them for whoever reads the event later, so they must agree.
@@ -370,7 +376,7 @@ func (s Service) receiveAppEvent(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 403, "forbidden")
 		return
 	}
-	out, replay, e := s.Finance.ReceiveAppEvent(r.Context(), p, in, body, signature[0])
+	out, replay, e := s.Finance.ReceiveAppEvent(r.Context(), p, in, body, signature)
 	switch {
 	case errors.Is(e, store.ErrInvalid):
 		fail(w, r, 422, "invalid_event")
