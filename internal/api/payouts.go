@@ -26,11 +26,16 @@ func (s Service) createPayout(w http.ResponseWriter, r *http.Request) {
 		Reason      string     `json:"reason"`
 		FromShares  bool       `json:"from_shares"`
 		ExpiresAt   *time.Time `json:"expires_at"`
+		MandateID   string     `json:"mandate_id"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	intent := financial.CreateIntent{Kind: "transfer", AmountMinor: in.AmountMinor, Currency: in.Currency, RecipientID: in.RecipientID, Reference: in.Reference, Reason: in.Reason, FromShares: in.FromShares, ExpiresAt: in.ExpiresAt}
+	intent := financial.CreateIntent{Kind: "transfer", AmountMinor: in.AmountMinor, Currency: in.Currency, RecipientID: in.RecipientID, Reference: in.Reference, Reason: in.Reason, FromShares: in.FromShares, ExpiresAt: in.ExpiresAt, MandateID: in.MandateID}
+	if in.MandateID == "" && !principal(r).Allows("create") {
+		fail(w, r, 403, "forbidden")
+		return
+	}
 	if in.RecipientID == "" || intent.Validate() != nil {
 		fail(w, r, 422, "invalid_payout")
 		return

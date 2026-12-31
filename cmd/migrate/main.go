@@ -169,6 +169,9 @@ func run() error {
  GRANT SELECT,INSERT ON cufs.approval_rules,cufs.approval_votes TO cufs_api;
  GRANT UPDATE(state,checker,by_owner,decision_reason,decided_at) ON cufs.approval_rules TO cufs_api;
  GRANT EXECUTE ON FUNCTION cufs.possible_approvers(uuid),cufs.approvers_for(uuid,text,uuid),cufs.votes_for(uuid,cufs.approval_subject,text),cufs.approvals_of(uuid,text,uuid) TO cufs_api;
+ GRANT SELECT,INSERT ON cufs.mandates TO cufs_api;
+ GRANT UPDATE(revoked_at,revoked_by,revoke_reason) ON cufs.mandates TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.mandate_used(uuid,uuid,uuid),cufs.mandate_stops(uuid,uuid,text,text,text,bigint,uuid,uuid),cufs.member_email(text) TO cufs_api;
  GRANT SELECT,INSERT ON cufs.financial_accounts,cufs.account_changes,cufs.account_moves TO cufs_api;
  GRANT UPDATE(state,updated_at) ON cufs.financial_accounts TO cufs_api;
  GRANT UPDATE(state,checker,by_owner,decision_reason,decided_at) ON cufs.account_changes,cufs.account_moves TO cufs_api;

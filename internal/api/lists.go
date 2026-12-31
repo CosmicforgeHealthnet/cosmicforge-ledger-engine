@@ -41,6 +41,7 @@ var listRules = map[string]func(string) bool{
 	"batch":    oneOf("approval_pending", "rejected", "approved", "finished", "cancelled"),
 	"staff":    financial.ValidID, "about": financial.ValidID, "merchant": financial.ValidID,
 	"handled": oneOf("received", "applied", "outdated", "conflict"), "payment": financial.ValidID,
+	"lent":          oneOf("waiting", "active", "ended", "revoked"),
 	"decision":      oneOf("approval_pending", "approved", "rejected"),
 	"type":          oneOf(financial.AccountTypes...),
 	"account_state": oneOf("approval_pending", "active", "frozen", "closed", "rejected"),

@@ -66,13 +66,17 @@ func (f Financial) stop(ctx context.Context, tx pgx.Tx, p identity.Principal, id
 // Cancel stops a refund or transfer that was not sent yet, before or after its approval. Whoever can ask for one or
 // approve one may do it, because it only keeps money in the shop.
 func (f Financial) Cancel(ctx context.Context, p identity.Principal, id, reason string) (out financial.Intent, e error) {
-	if !p.Allows("create") && !p.Allows("approve") {
+	may := p.Allows("create") || p.Allows("approve")
+	if !may && !p.Allows("borrow") {
 		return out, ErrForbidden
 	}
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
 		i, e := f.closing(ctx, tx, p, id)
 		if e != nil {
 			return e
+		}
+		if !may && i.CreatedBy != Actor(p) { // whoever asked with a lent permission may stop it, and nothing else
+			return ErrForbidden
 		}
 		if i.Closed == "cancelled" {
 			var same bool

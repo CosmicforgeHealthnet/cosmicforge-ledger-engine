@@ -45,6 +45,8 @@ type CreateIntent struct {
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	// FromShares pays a recipient what they got from split payments, instead of the shop's own money.
 	FromShares bool `json:"from_shares,omitempty"`
+	// MandateID is the lent permission that somebody uses to ask for a refund or transfer.
+	MandateID string `json:"mandate_id,omitempty"`
 }
 
 func (i CreateIntent) Validate() error {
@@ -81,6 +83,9 @@ func (i CreateIntent) Validate() error {
 	}
 	if i.FromShares && i.RecipientID == "" {
 		return errors.New("from_shares is only valid for a payout to a recipient")
+	}
+	if i.MandateID != "" && (i.Kind == "payment" || !ValidID(i.MandateID)) {
+		return errors.New("mandate_id is only valid for a refund or transfer")
 	}
 	if i.ExpiresAt != nil && i.Kind == "payment" {
 		return errors.New("expires_at is only valid for a refund or transfer")
@@ -184,6 +189,9 @@ type Intent struct {
 	ReplacedBy   string `json:"replaced_by,omitempty"`
 	Replaces     string `json:"replaces,omitempty"`
 	SendAt       string `json:"send_at,omitempty"`
+	// With which lent permission it was asked for, and approved or rejected.
+	MandateID         string `json:"mandate_id,omitempty"`
+	DecisionMandateID string `json:"decision_mandate_id,omitempty"`
 	// CardID is the saved card that a payment charged.
 	CardID string `json:"card_id,omitempty"`
 }

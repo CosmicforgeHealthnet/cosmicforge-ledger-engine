@@ -75,7 +75,7 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "approval_rules", "risk_checks", "bank_statements", "event_receipt", "financial_accounts", "currency_list", "connected_apps", "app_events", "staff_cases", "consents", "customer_data_requests", "legal_holds", "own_data", "proofs"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
+		write(w, 200, map[string]any{"mode": "sandbox", "live_enabled": false, "deployment": s.Environment, "implemented": []string{"economic_intent", "sandbox_payment_confirmation", "maker_checker_request", "synthetic_balance", "applications", "customer_references", "settlement_accounts", "sandbox_settlement", "sandbox_disputes", "api_keys", "checkout_sessions", "webhooks", "sandbox_scenarios", "recipients", "sandbox_bank_directory", "payouts", "sandbox_refund_execution", "sandbox_transfer_execution", "saved_cards", "split_payments", "ledger_corrections", "ledger_periods", "plans", "limits", "approval_rules", "mandates", "risk_checks", "bank_statements", "event_receipt", "financial_accounts", "currency_list", "connected_apps", "app_events", "staff_cases", "consents", "customer_data_requests", "legal_holds", "own_data", "proofs"}, "blocked": []string{"regulated_execution", "provider_callbacks", "refund_execution", "transfer_execution", "settlement_execution", "real_card_data", "actual_kyc", "live_keys"}})
 	})
 	mux.HandleFunc("GET /v1/openapi.json", openAPI)
 	mux.HandleFunc("GET /v1/me/merchants", s.myMerchants)
@@ -149,11 +149,11 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("GET "+base+"/app-events", s.auth("read", s.appEvents))
 	mux.Handle("GET "+base+"/app-outcomes", s.auth("read", s.appOutcomes))
 	mux.Handle("GET "+base+"/intents", s.auth("read", s.list))
-	mux.Handle("POST "+base+"/intents", s.auth("create", s.create))
+	mux.Handle("POST "+base+"/intents", s.auth("ask", s.create))
 	mux.Handle("GET "+base+"/intents/{id}", s.auth("read", s.get))
 	mux.Handle("GET "+base+"/intents/{id}/truth", s.auth("read", s.truth))
-	mux.Handle("POST "+base+"/intents/{id}/approve", s.auth("approve", s.decide("approved")))
-	mux.Handle("POST "+base+"/intents/{id}/reject", s.auth("approve", s.decide("rejected")))
+	mux.Handle("POST "+base+"/intents/{id}/approve", s.auth("decide", s.decide("approved")))
+	mux.Handle("POST "+base+"/intents/{id}/reject", s.auth("decide", s.decide("rejected")))
 	mux.Handle("POST "+base+"/intents/{id}/cancel", s.auth("read", s.cancelRequest))
 	mux.Handle("POST "+base+"/intents/{id}/change", s.auth("create", s.changeRequest))
 	mux.Handle("POST "+base+"/intents/{id}/simulate-confirm", s.auth("simulate", s.confirm))
@@ -208,7 +208,7 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("GET "+base+"/recipients/{id}", s.auth("read", s.recipient))
 	mux.Handle("POST "+base+"/recipients/{id}/disable", s.auth("create", s.disableRecipient))
 	mux.Handle("GET "+base+"/payouts", s.auth("read", s.payouts))
-	mux.Handle("POST "+base+"/payouts", s.auth("create", s.createPayout))
+	mux.Handle("POST "+base+"/payouts", s.auth("ask", s.createPayout))
 	mux.Handle("GET "+base+"/payouts/{id}", s.auth("read", s.payout))
 	mux.Handle("GET "+base+"/recipients/{id}/balance", s.auth("read", s.receiverBalance))
 	mux.Handle("GET "+base+"/intents/{id}/splits", s.auth("read", s.paymentSplits))
@@ -229,6 +229,10 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("POST "+base+"/approval-rules", s.auth("create", s.requestApprovalRule))
 	mux.Handle("POST "+base+"/approval-rules/{id}/approve", s.auth("approve", s.decideApprovalRule("approved")))
 	mux.Handle("POST "+base+"/approval-rules/{id}/reject", s.auth("approve", s.decideApprovalRule("rejected")))
+	mux.Handle("GET "+base+"/mandates", s.auth("read", s.mandates))
+	mux.Handle("POST "+base+"/mandates", s.auth("team", s.lend))
+	mux.Handle("GET "+base+"/mandates/{id}", s.auth("read", s.mandate))
+	mux.Handle("POST "+base+"/mandates/{id}/revoke", s.auth("read", s.takeBack))
 	mux.Handle("GET "+base+"/limits", s.auth("read", s.limits))
 	mux.Handle("GET "+base+"/limits/requests", s.auth("read", s.limitRequests))
 	mux.Handle("POST "+base+"/limits/requests", s.auth("create", s.requestLimit))
@@ -550,7 +554,16 @@ func (s Service) logFailure(r *http.Request, code string, e error) {
 	s.Log.Error("request failed", "request_id", id, "route", r.Pattern, "code", code, "reason", telemetry.Describe(e))
 }
 func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
+	var lent store.MandateError
 	switch {
+	case errors.As(e, &lent):
+		fail(w, r, 409, "mandate_"+lent.Why)
+	case errors.Is(e, store.ErrMandateMissing):
+		fail(w, r, 404, "mandate_not_found")
+	case errors.Is(e, store.ErrMandateMember):
+		fail(w, r, 404, "member_not_found")
+	case errors.Is(e, store.ErrMandateNeedMore):
+		fail(w, r, 409, "mandate_more_approvers")
 	case errors.Is(e, store.ErrNotFound):
 		fail(w, r, 404, "not_found")
 	case errors.Is(e, store.ErrPersonMissing):
@@ -659,6 +672,10 @@ func (s Service) create(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	if in.MandateID == "" && !principal(r).Allows("create") {
+		fail(w, r, 403, "forbidden")
+		return
+	}
 	if in.Validate() != nil {
 		fail(w, r, 422, "invalid_intent")
 		return
@@ -723,12 +740,15 @@ func (s Service) reasonOnly(w http.ResponseWriter, r *http.Request) (string, boo
 	if !decode(w, r, &body) {
 		return "", false
 	}
-	body.Reason = strings.TrimSpace(body.Reason)
-	if len(body.Reason) < 1 || len(body.Reason) > 500 {
+	return goodReason(w, r, body.Reason)
+}
+func goodReason(w http.ResponseWriter, r *http.Request, reason string) (string, bool) {
+	reason = strings.TrimSpace(reason)
+	if len(reason) < 1 || len(reason) > 500 {
 		fail(w, r, 422, "invalid_reason")
 		return "", false
 	}
-	return body.Reason, true
+	return reason, true
 }
 func (s Service) decide(decision string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -736,11 +756,26 @@ func (s Service) decide(decision string) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		reason, ok := s.reason(w, r)
-		if !ok {
+		var in struct {
+			Reason    string `json:"reason"`
+			MandateID string `json:"mandate_id"`
+		}
+		if !decode(w, r, &in) {
 			return
 		}
-		out, e := s.Finance.Decide(r.Context(), principal(r), id, decision, reason)
+		if in.MandateID == "" && !principal(r).Allows("approve") {
+			fail(w, r, 403, "forbidden")
+			return
+		}
+		if in.MandateID != "" && !financial.ValidID(in.MandateID) {
+			fail(w, r, 404, "mandate_not_found")
+			return
+		}
+		reason, ok := goodReason(w, r, in.Reason)
+		if !ok || !verified(w, r) {
+			return
+		}
+		out, e := s.Finance.DecideWith(r.Context(), principal(r), id, decision, reason, in.MandateID)
 		if e != nil {
 			s.respondErr(w, r, e)
 			return
