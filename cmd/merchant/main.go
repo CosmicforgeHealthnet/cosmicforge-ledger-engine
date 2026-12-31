@@ -40,6 +40,9 @@ const usage = `Usage:
   merchant provider-messages
   merchant retention
   merchant retention-set -kind <checkout_details or closed_accounts> -count <days, or none> -reason <text>
+  merchant keys
+  merchant key-leaked -key <name of the key> -reason <text>
+  merchant key-retire -key <name of the key> -reason <text>
   merchant provider   -code <provider> -state <active, draining or stopped> -rank <number, or 0 to keep it> -reason <text>
 
 A maximum is the most that may leave a shop, whatever limits it sets itself. Write none for no maximum of that sort.
@@ -64,6 +67,9 @@ provider-messages lists the last 100 messages that providers sent, and what beca
 retention shows how long customers' details at checkout are kept: their email, phone and order. With retention-set, details of closed checkouts that are
 older are erased every day and cannot come back; money records stay, and so does what is under a legal hold.
 closed_accounts is whose account a closed one was, for people who were in a shop. Set either only once the owner and a lawyer decided.
+
+keys lists the main keys by name, never the keys themselves, and what still depends on each. key-retire ends one that was replaced; it refuses while
+something needs it. key-leaked is for one that somebody else may have. Follow docs/KEYS.md for both.
 
 Give the code from invite to that person only. It works once, for 24 hours.
 Before reset-second-step, make sure who is asking: speak to the person, do not trust an email.
@@ -91,13 +97,14 @@ func run(args []string, out io.Writer) error {
 	code, application, scopes := f.String("code", "", ""), f.String("application", "", ""), f.String("scopes", "", "")
 	redirects, eventKey := f.String("redirects", "", ""), f.String("event-key", "", "")
 	state, rank := f.String("state", "", ""), f.Int("rank", 0, "")
+	mainKey := f.String("key", "", "")
 	if f.Parse(args[1:]) != nil || f.NArg() > 0 {
 		return help
 	}
 	given := []string{}
 	f.Visit(func(x *flag.Flag) { given = append(given, x.Name) })
 	// Visit returns the options in alphabetical order.
-	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "cases": "", "app": "application code event-key merchant name redirects scopes", "app-secret": "code", "app-stop": "code", "apps": "", "staff": "email name reason role", "staff-stop": "email reason", "providers": "", "provider-messages": "", "retention": "", "retention-set": "count kind reason", "provider": "code rank reason state", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
+	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "cases": "", "app": "application code event-key merchant name redirects scopes", "app-secret": "code", "app-stop": "code", "apps": "", "staff": "email name reason role", "staff-stop": "email reason", "providers": "", "provider-messages": "", "retention": "", "keys": "", "key-retire": "key reason", "key-leaked": "key reason", "retention-set": "count kind reason", "provider": "code rank reason state", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
 	if !known || strings.Join(given, " ") != want {
 		return help
 	}
@@ -185,6 +192,11 @@ func run(args []string, out io.Writer) error {
 	case "provider":
 		e = m.SetProvider(ctx, *code, *state, *rank, *reason)
 		result = map[string]any{"provider": *code, "state": *state}
+	case "keys":
+		result, e = m.MainKeys(ctx)
+	case "key-retire", "key-leaked":
+		e = m.EndMainKey(ctx, *mainKey, *reason, args[0] == "key-leaked")
+		result = map[string]any{"key": *mainKey, "done": args[0]}
 	case "retention":
 		result, e = m.Retention(ctx)
 	case "retention-set":

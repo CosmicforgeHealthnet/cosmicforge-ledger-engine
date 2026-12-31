@@ -62,6 +62,7 @@ services:
     environment:
       <<: *api-env
       SECOND_STEP_KEY: ${SECOND_STEP_KEY:?run make init-local}
+      SECOND_STEP_KEY_OTHERS: ${SECOND_STEP_KEY_OTHERS:-}
       DATABASE_URL: postgres://cufs_api:${DB_API_PASSWORD}@postgres:5432/cufs?sslmode=disable
     ports: ["127.0.0.1:8080:8080","127.0.0.1:9090:9090"]
     depends_on:
@@ -76,6 +77,7 @@ services:
       EMAIL_FROM: CosmicForge Pay <pay@cosmicforge.test>
       LOCAL_MAIL_URL: http://inbox:8025
       SECOND_STEP_KEY: ${SECOND_STEP_KEY:?run make init-local}
+      SECOND_STEP_KEY_OTHERS: ${SECOND_STEP_KEY_OTHERS:-}
       DATABASE_URL: postgres://cufs_worker:${DB_WORKER_PASSWORD}@postgres:5432/cufs?sslmode=disable
     depends_on:
       migrate: {condition: service_completed_successfully}

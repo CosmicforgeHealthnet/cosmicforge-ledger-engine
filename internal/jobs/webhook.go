@@ -99,8 +99,11 @@ func (w *WebhookWorker) Work(ctx context.Context, j *river.Job[WebhookSend]) err
 	var previous *string
 	var attempts int
 	var enabled bool
-	e := w.Pool.QueryRow(ctx, "select endpoint_id::text,url,secret_nonce,previous_nonce,payload,attempts,enabled from cufs.webhook_to_send($1,$2)", a.TenantID, a.DeliveryID).
-		Scan(&endpoint, &url, &nonce, &previous, &payload, &attempts, &enabled)
+	var key string
+	var sealed, sealedPrevious []byte
+	e := w.Pool.QueryRow(ctx, `select d.endpoint_id::text,d.url,d.secret_nonce,d.previous_nonce,d.payload,d.attempts,d.enabled,coalesce(k.key_id,''),k.sealed,k.sealed_previous
+ from cufs.webhook_to_send($1,$2) d cross join cufs.webhook_keys($1,$2) k`, a.TenantID, a.DeliveryID).
+		Scan(&endpoint, &url, &nonce, &previous, &payload, &attempts, &enabled, &key, &sealed, &sealedPrevious)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return nil // finished already
 	}
@@ -110,9 +113,16 @@ func (w *WebhookWorker) Work(ctx context.Context, j *river.Job[WebhookSend]) err
 	if !enabled {
 		return w.record(ctx, a, nil, "endpoint disabled", 0, "failed", nil)
 	}
-	secrets := []string{w.Steps.WebhookSecret(endpoint, nonce)}
+	secret, e := w.Steps.WebhookSecretOf(key, endpoint, nonce, sealed)
+	if e != nil {
+		return e
+	}
+	secrets := []string{secret}
 	if previous != nil {
-		secrets = append(secrets, w.Steps.WebhookSecret(endpoint, *previous))
+		if secret, e = w.Steps.WebhookSecretOf(key, endpoint, *previous, sealedPrevious); e != nil {
+			return e
+		}
+		secrets = append(secrets, secret)
 	}
 	status, problem, took := w.send(ctx, url, a.DeliveryID, []byte(payload), secrets)
 	switch {

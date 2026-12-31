@@ -30,6 +30,7 @@ var (
 
 // Session is a checkout session as the shop sees it.
 type Session struct {
+	KeyID           string          `json:"-"` // the main key that made its link
 	ID              string          `json:"id"`
 	PaymentID       string          `json:"payment_id"`
 	ApplicationID   string          `json:"application_id,omitempty"`
@@ -84,7 +85,7 @@ const sessionColumns = `s.id::text,s.payment_id::text,coalesce(i.application_id:
  coalesce(s.customer_email,''),s.email_locked,coalesce(s.customer_phone,''),s.methods,s.return_url,s.expires_at,s.created_at,s.updated_at,coalesce(s.method,''),
  coalesce(s.card_brand,''),coalesce(s.card_last4,''),s.failures,s.blocked_until,coalesce(s.transfer_bank,''),coalesce(s.transfer_account,''),
  s.received_minor,s.returned_minor,s.paid_at,s.closed_at,s.receipt_state,coalesce(i.customer_id::text,''),s.save_offered,s.save_requested,
- coalesce(s.card_exp_month,0),coalesce(s.card_exp_year,0),coalesce(s.saved_card_id::text,''),s.metadata,cufs.payment_pending(s.tenant_id,s.payment_id)
+ coalesce(s.card_exp_month,0),coalesce(s.card_exp_year,0),coalesce(s.saved_card_id::text,''),s.metadata,cufs.payment_pending(s.tenant_id,s.payment_id),coalesce(cufs.key_of(s.key_id),'')
  from cufs.checkout_sessions s join cufs.intents i on (i.tenant_id,i.mode,i.id)=(s.tenant_id,s.mode,s.payment_id)`
 
 func scanSession(row pgx.Row) (Session, error) {
@@ -94,7 +95,7 @@ func scanSession(row pgx.Row) (Session, error) {
 		&s.CustomerEmail, &s.EmailLocked, &s.CustomerPhone, &s.Methods, &s.ReturnURL, &s.ExpiresAt, &s.CreatedAt, &s.UpdatedAt, &s.Method,
 		&s.CardBrand, &s.CardLast4, &s.Failures, &s.BlockedUntil, &s.TransferBank, &s.TransferAccount,
 		&s.ReceivedMinor, &s.ReturnedMinor, &s.PaidAt, &s.ClosedAt, &s.ReceiptState, &s.CustomerID, &s.SaveCard, &s.SaveRequested,
-		&s.ExpMonth, &s.ExpYear, &s.SavedCardID, &s.Metadata, &s.Pending)
+		&s.ExpMonth, &s.ExpYear, &s.SavedCardID, &s.Metadata, &s.Pending, &s.KeyID)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -211,9 +212,9 @@ func (f Financial) CreateCheckout(ctx context.Context, p identity.Principal, n c
 		if n.Items == nil {
 			items = []byte("[]")
 		}
-		_, e = tx.Exec(ctx, `insert into cufs.checkout_sessions(tenant_id,mode,id,payment_id,description,items,customer_email,email_locked,customer_phone,methods,return_url,expires_at,created_by,save_offered,metadata)
-    values($1,'sandbox',$2,$3,nullif($4,''),$5,nullif($6,''),$6<>'',nullif($7,''),$8,$9,now()+make_interval(mins=>$10),$11,$12,nullif($13::jsonb,'null'::jsonb))`,
-			p.TenantID, id, payment, n.Description, items, n.Customer.Email, n.Customer.Phone, n.Methods, n.ReturnURL, n.ExpiresIn, Actor(p), n.SaveCard, metadata(n.Metadata))
+		_, e = tx.Exec(ctx, `insert into cufs.checkout_sessions(tenant_id,mode,id,payment_id,description,items,customer_email,email_locked,customer_phone,methods,return_url,expires_at,created_by,save_offered,metadata,key_id)
+    values($1,'sandbox',$2,$3,nullif($4,''),$5,nullif($6,''),$6<>'',nullif($7,''),$8,$9,now()+make_interval(mins=>$10),$11,$12,nullif($13::jsonb,'null'::jsonb),nullif($14,''))`,
+			p.TenantID, id, payment, n.Description, items, n.Customer.Email, n.Customer.Phone, n.Methods, n.ReturnURL, n.ExpiresIn, Actor(p), n.SaveCard, metadata(n.Metadata), f.MainKey.ID())
 		if e != nil {
 			return e
 		}

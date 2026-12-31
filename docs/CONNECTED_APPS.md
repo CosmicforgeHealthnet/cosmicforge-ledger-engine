@@ -51,6 +51,7 @@ This is OpenID Connect with the authorisation code and PKCE (S256). A library fi
 `sub` is this person's ID **for your app**. It never changes. Another app gets a different ID for the same person, so nobody can compare lists.
 `email` comes only when it was asked for and agreed to. A person can disconnect your app at any time; you keep the ID for your records and nothing else.
 
+`jwks_uri` can hold more than one key while we change ours: choose the one that `kid` names, and look again when you see a new `kid`.
 ID tokens are signed with EdDSA only. If your library expects RS256, set `id_token_signed_response_alg` to `EdDSA`.
 
 The page at the `authorization_endpoint` belongs to the web app and is not built yet. Until then only the API side can be tried.

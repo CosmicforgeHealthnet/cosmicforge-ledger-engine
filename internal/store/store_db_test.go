@@ -583,3 +583,19 @@ func TestCheckRuntime(t *testing.T) {
 		t.Fatal("wrong environment accepted")
 	}
 }
+
+// The record of the main keys, and moving things between them, is reached only through functions that say little.
+func TestMainKeysAreOutOfReach(t *testing.T) {
+	x := setup(t)
+	worker := testdb.Worker(t)
+	for _, sql := range []string{"select 1 from cufs.main_keys", "delete from cufs.main_keys", "update cufs.main_keys set seen_at=now()", "select cufs.main_key_retire('x','x')", "select cufs.main_key_leaked('x','x')", "select * from cufs.main_key_left('x')"} {
+		wantCode(t, x.exec(x.api, sql), denied)
+		wantCode(t, x.exec(worker, sql), denied)
+	}
+	for _, sql := range []string{"select * from cufs.authenticators_to_move('x',gen_random_uuid(),1)", "select cufs.authenticator_moved(gen_random_uuid(),'x','x','x')", "select * from cufs.endpoints_to_move('x')", "select * from cufs.webhook_keys(gen_random_uuid(),gen_random_uuid())"} {
+		wantCode(t, x.exec(x.api, sql), denied)
+	}
+	for _, sql := range []string{"select cufs.mark_authenticator('x','x')", "select cufs.mark_backup_codes('x','x')"} {
+		wantCode(t, x.exec(worker, sql), denied)
+	}
+}

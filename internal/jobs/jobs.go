@@ -204,6 +204,7 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	river.AddWorker(reg, &MessageWorker{Pool: pool, Execute: execute, Settle: settle, Undo: undo})
 	river.AddWorker(reg, &ResumeWorker{Executions: executions})
 	river.AddWorker(reg, &AlertWorker{Pool: pool, Mail: o.Mail, To: o.AlertTo, BackupAge: o.BackupAge, Log: o.Log})
+	river.AddWorker(reg, &KeyWorker{Pool: pool, Steps: o.Steps, Queue: queue, Log: o.Log})
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Workers: reg, Logger: slog.New(slog.DiscardHandler), ErrorHandler: failures{o.Log},
 		Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: o.Workers}, emailQueue: {MaxWorkers: 2}, webhookQueue: {MaxWorkers: 10}, executionQueue: {MaxWorkers: executionJobs}},
@@ -211,6 +212,7 @@ func Runner(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 			river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour), func() (river.JobArgs, *river.InsertOpts) { return CleanUp{}, nil }, &river.PeriodicJobOpts{RunOnStart: true}),
 			river.NewPeriodicJob(river.PeriodicInterval(resumeEvery), func() (river.JobArgs, *river.InsertOpts) { return Resume{}, nil }, &river.PeriodicJobOpts{RunOnStart: true}),
 			river.NewPeriodicJob(river.PeriodicInterval(lookEvery), func() (river.JobArgs, *river.InsertOpts) { return Look{}, nil }, &river.PeriodicJobOpts{RunOnStart: true}),
+			river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) { return MoveKeys{}, nil }, &river.PeriodicJobOpts{RunOnStart: true}),
 		},
 	})
 }

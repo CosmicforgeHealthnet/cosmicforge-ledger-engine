@@ -264,7 +264,8 @@ paths:
     get:
       operationId: security
       description: >-
-        How this person gets codes, since when, and how many backup codes are left.
+        How this person gets codes, since when, and how many backup codes are left. `renew_backup_codes` means that
+        those codes will stop working soon, so the person should make new ones.
       security:
       - sessionCookie: []
       responses:

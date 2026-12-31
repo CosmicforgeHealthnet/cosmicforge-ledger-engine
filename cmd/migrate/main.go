@@ -147,7 +147,7 @@ func run() error {
  GRANT UPDATE(customer_email,state,expires_at,updated_at,method,card_brand,card_last4,failures,blocked_until,transfer_bank,transfer_account,
   received_minor,returned_minor,paid_at,closed_at,receipt_state) ON cufs.checkout_sessions TO cufs_api;
  GRANT SELECT,INSERT ON cufs.webhook_endpoints,cufs.webhook_deliveries TO cufs_api;
- GRANT UPDATE(url,description,events,enabled,secret_nonce,previous_nonce,previous_until,updated_at) ON cufs.webhook_endpoints TO cufs_api;
+ GRANT UPDATE(url,description,events,enabled,secret_nonce,previous_nonce,previous_until,updated_at,key_id,sealed_secret,sealed_previous) ON cufs.webhook_endpoints TO cufs_api;
  GRANT SELECT ON cufs.webhook_attempts TO cufs_api;
  GRANT SELECT,INSERT ON cufs.sandbox_runs TO cufs_api;
  GRANT SELECT,INSERT ON cufs.recipients TO cufs_api;
@@ -200,6 +200,10 @@ func run() error {
  cufs.staff_proofs(text,uuid,text),cufs.staff_proof_add(text,uuid,text,uuid,text,text,text,text,date,date),cufs.staff_proof_act(text,uuid,text,text),cufs.shop_proofs(uuid) TO cufs_api;
  GRANT EXECUTE ON FUNCTION cufs.forget_old(integer),cufs.account_mail(uuid),cufs.email_change_code(uuid,text) TO cufs_worker;
  GRANT EXECUTE ON FUNCTION cufs.handle_message(uuid) TO cufs_worker;
+ GRANT EXECUTE ON FUNCTION cufs.main_key_used(text,text[]) TO cufs_api,cufs_worker;
+ GRANT EXECUTE ON FUNCTION cufs.key_of(text),cufs.mark_authenticator(text,text),cufs.mark_backup_codes(text,text),cufs.old_backup_codes(uuid,text) TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.authenticators_to_move(text,uuid,integer),cufs.authenticator_moved(uuid,bytea,bytea,text),cufs.endpoints_to_move(text),
+ cufs.endpoint_moved(uuid,uuid,text,text,bytea,bytea,text),cufs.webhook_keys(uuid,uuid),cufs.backup_codes_to_tell(text,integer) TO cufs_worker;
  GRANT SELECT ON cufs.outbox TO cufs_worker;
  GRANT INSERT,SELECT ON cufs.event_receipts TO cufs_worker;
  GRANT USAGE ON SCHEMA public TO cufs_api,cufs_worker;

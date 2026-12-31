@@ -36,7 +36,8 @@ The server also runs other applications. Their nginx gateway (`cosmic_gateway_de
 | EMAIL_FROM | Sender of every email, such as `CosmicForge Pay <pay@example.com>`. Its domain must be verified in Resend |
 | ALERT_EMAIL | Optional. One address, best a shared one, that hears about it when something needs a person |
 | RESEND_API_KEY | From Resend, with sending access only |
-| SECOND_STEP_KEY | Generated, at least 32 characters. It protects authenticator apps and emailed codes. Never change it: everyone with an authenticator app would be locked out until `reset-second-step` |
+| SECOND_STEP_KEY | Generated, at least 32 characters. The main key: it protects authenticator apps, emailed codes and webhook secrets. Change it only as KEYS.md says; the programs do not start with a wrong one |
+| SECOND_STEP_KEY_OTHERS | Empty, except while the main key is being changed: then the other key. See KEYS.md |
 
 `LOCAL_AUTH` and `ENABLE_LIVE_PAYMENTS` are fixed to `false` in compose.yaml. Passwords must be letters and digits only, as generated, because they become part of connection addresses.
 
@@ -66,6 +67,8 @@ bash merchant.sh app -merchant <merchant ID> -application <application ID> -code
 bash merchant.sh app-secret -code healthnet   # shown once; the one before it works one more day
 bash merchant.sh app-stop -code healthnet     # ends everything the app can do, at once
 bash merchant.sh apps
+# The main key: which one is in use, and what still depends on an older one. See KEYS.md
+bash merchant.sh keys
 ```
 
 People normally sign up by themselves on the web app, which creates their account and shop. `invite` creates an account by hand and prints a code for choosing its password. The code works once, for 24 hours: give it to that person only, and never in a group chat. Use it again to reset a password, or let the person use "Forgot password?" on the sign-in page. `disable` signs the account out and blocks it; `invite` brings it back.

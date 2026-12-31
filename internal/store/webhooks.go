@@ -36,6 +36,9 @@ type Endpoint struct {
 	Failing       int        `json:"failing"` // deliveries being tried again or given up on in the last day
 	// Nonce makes the signing secret together with the server's key. It never leaves the server.
 	Nonce string `json:"-"`
+	// KeyID names the main key that it needs. Once that key was replaced, the secret is kept sealed instead.
+	KeyID  string `json:"-"`
+	sealed []byte
 }
 
 // EndpointInput is what a person sends to make or change an endpoint. A change leaves out what stays.
@@ -86,11 +89,11 @@ const endpointColumns = `e.id::text,e.url,e.description,e.events,e.enabled,e.cre
  case when e.previous_until>now() then e.previous_until end,e.secret_nonce,
  (select max(d.finished_at) from cufs.webhook_deliveries d where (d.tenant_id,d.mode,d.endpoint_id)=(e.tenant_id,e.mode,e.id) and d.state='delivered'),
  (select count(*) from cufs.webhook_deliveries d where (d.tenant_id,d.mode,d.endpoint_id)=(e.tenant_id,e.mode,e.id)
-   and d.state in ('retrying','failed') and d.created_at>now()-interval '1 day')::int`
+   and d.state in ('retrying','failed') and d.created_at>now()-interval '1 day')::int,coalesce(cufs.key_of(e.key_id),''),e.sealed_secret`
 
 func scanEndpoint(row pgx.Row) (out Endpoint, e error) {
 	e = row.Scan(&out.ID, &out.URL, &out.Description, &out.Events, &out.Enabled, &out.CreatedBy, &out.CreatedAt, &out.UpdatedAt,
-		&out.RotatingUntil, &out.Nonce, &out.LastDelivery, &out.Failing)
+		&out.RotatingUntil, &out.Nonce, &out.LastDelivery, &out.Failing, &out.KeyID, &out.sealed)
 	if errors.Is(e, pgx.ErrNoRows) {
 		e = ErrNotFound
 	}
@@ -143,8 +146,8 @@ func (f Financial) CreateEndpoint(ctx context.Context, p identity.Principal, in 
 	}
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error {
 		var id string
-		x := tx.QueryRow(ctx, `insert into cufs.webhook_endpoints(tenant_id,mode,url,description,events,secret_nonce,created_by)
-  values($1,'sandbox',$2,nullif($3,''),$4,$5,$6) returning id::text`, p.TenantID, *in.URL, in.Description, *in.Events, newNonce(), Actor(p)).Scan(&id)
+		x := tx.QueryRow(ctx, `insert into cufs.webhook_endpoints(tenant_id,mode,url,description,events,secret_nonce,created_by,key_id)
+  values($1,'sandbox',$2,nullif($3,''),$4,$5,$6,nullif($7,'')) returning id::text`, p.TenantID, *in.URL, in.Description, *in.Events, newNonce(), Actor(p), f.MainKey.ID()).Scan(&id)
 		var pg *pgconn.PgError
 		if errors.As(x, &pg) && pg.Code == "23514" && strings.Contains(pg.Message, "too many") {
 			return ErrTooManyEndpoints
@@ -205,12 +208,22 @@ func (f Financial) RotateEndpointSecret(ctx context.Context, p identity.Principa
 		}
 		var prev *string
 		var until *time.Time
+		var kept []byte
 		if !now {
 			t := time.Now().Add(24 * time.Hour)
 			prev, until = &old.Nonce, &t
+			if old.sealed != nil || old.KeyID != f.MainKey.ID() { // the new secret comes from another key than the old one
+				secret, x := f.MainKey.WebhookSecretOf(old.KeyID, id, old.Nonce, old.sealed)
+				if x == nil {
+					kept, x = f.MainKey.KeepWebhookSecret(id, secret)
+				}
+				if x != nil {
+					return x
+				}
+			}
 		}
-		if _, x = tx.Exec(ctx, `update cufs.webhook_endpoints set secret_nonce=$3,previous_nonce=$4,previous_until=$5,updated_at=now()
-   where tenant_id=$1 and mode='sandbox' and id=$2`, p.TenantID, id, newNonce(), prev, until); x != nil {
+		if _, x = tx.Exec(ctx, `update cufs.webhook_endpoints set secret_nonce=$3,previous_nonce=$4,previous_until=$5,updated_at=now(),key_id=nullif($6,''),sealed_secret=null,sealed_previous=$7
+   where tenant_id=$1 and mode='sandbox' and id=$2`, p.TenantID, id, newNonce(), prev, until, f.MainKey.ID(), kept); x != nil {
 			return x
 		}
 		if out, x = endpointByID(ctx, tx, p.TenantID, id, false); x != nil {

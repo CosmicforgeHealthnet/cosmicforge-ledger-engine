@@ -6,11 +6,14 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
 type Config struct {
 	Environment, DatabaseURL, RedisURL, Listen, MetricsListen, Origin, EmailFrom, EmailKey, LocalMail, StepKey string
+	// OtherKeys are main keys that are being replaced, or will replace StepKey. Empty except during a change.
+	OtherKeys []string
 	// CheckoutOrigin is where the hosted checkout page runs. Optional: without it, links use Origin.
 	CheckoutOrigin string
 	// APIOrigin is the API's own public address. Optional: without it, apps cannot offer "Sign in with CosmicForge".
@@ -41,6 +44,9 @@ func LoadRuntime(role string) (Config, error) {
 		EmailFrom: os.Getenv("EMAIL_FROM"), EmailKey: os.Getenv("RESEND_API_KEY"), LocalMail: os.Getenv("LOCAL_MAIL_URL"),
 		StepKey: os.Getenv("SECOND_STEP_KEY"), AlertEmail: os.Getenv("ALERT_EMAIL"),
 		LocalAuth: os.Getenv("LOCAL_AUTH") == "true",
+	}
+	if v := os.Getenv("SECOND_STEP_KEY_OTHERS"); v != "" {
+		c.OtherKeys = strings.Split(v, ",")
 	}
 	n, e := strconv.Atoi(get("DB_POOL_SIZE", "12"))
 	if e != nil || n < 2 || n > 100 {

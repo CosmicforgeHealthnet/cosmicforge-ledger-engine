@@ -88,3 +88,65 @@ func TestEmailAndBackupCodes(t *testing.T) {
 		t.Error(c)
 	}
 }
+
+// During a change, what either key made works; what a leaked or retired one signed does not.
+func TestTwoKeys(t *testing.T) {
+	a, b := key(t, "a"), key(t, "b")
+	both, e := New(strings.Repeat("b", 32), strings.Repeat("a", 32))
+	if e != nil || both.ID() != b.ID() || a.ID() == b.ID() || len(a.ID()) != 16 || (Key{}).ID() != "" {
+		t.Fatal(e, both.ID())
+	}
+	secret := NewSecret()
+	sealed, _ := a.Seal("one", secret)
+	if got, e := both.Open("one", sealed); e != nil || string(got) != string(secret) {
+		t.Fatal(e)
+	}
+	if again, _ := both.Seal("one", secret); again == nil {
+		t.Fatal("not sealed")
+	} else if _, e := a.Open("one", again); e == nil {
+		t.Error("the old key opens what the new one sealed")
+	}
+	if !both.IsEmailCode("x", a.EmailCode("x")) || !both.IsEmailCode("x", b.EmailCode("x")) || both.IsEmailCode("x", "") {
+		t.Error("email codes")
+	}
+	if h := both.BackupHashes("one", "C"); len(h) != 2 || h[0] != b.BackupHash("one", "C") || h[1] != a.BackupHash("one", "C") {
+		t.Error(h)
+	}
+	if got, e := both.CheckoutTokenOf(a.ID(), "s"); e != nil || got != a.CheckoutToken("s") {
+		t.Error(e)
+	}
+	if got, e := both.CheckoutTokenOf("", "s"); e != nil || got != b.CheckoutToken("s") {
+		t.Error(e)
+	}
+	if _, e := b.CheckoutTokenOf(a.ID(), "s"); e == nil {
+		t.Error("made with a key that is not there")
+	}
+	kept, e := both.KeepWebhookSecret("ep", a.WebhookSecret("ep", "n"))
+	if e != nil || len(kept) != 86 {
+		t.Fatal(len(kept), e)
+	}
+	if got, e := b.WebhookSecretOf(b.ID(), "ep", "other", kept); e != nil || got != a.WebhookSecret("ep", "n") {
+		t.Error(e)
+	}
+	if _, e := b.WebhookSecretOf(b.ID(), "ep2", "n", kept); e == nil {
+		t.Error("another endpoint could use it")
+	}
+	if len(both.IdentityKeys()) != 2 || len(both.ProviderSecret("x")) != 2 || !both.IdentityKeys()[0].Equal(b.IdentityKeys()[0]) {
+		t.Error("the keys that count")
+	}
+	leaked := both.Without(nil, []string{a.ID()})
+	if len(leaked.IdentityKeys()) != 1 || len(leaked.ProviderSecret("x")) != 1 || leaked.IsEmailCode("x", a.EmailCode("x")) {
+		t.Error("a leaked key is believed")
+	}
+	if _, e := leaked.Open("one", sealed); e != nil {
+		t.Error("what a leaked key sealed must still move", e)
+	}
+	if _, e := both.Without([]string{a.ID()}, nil).Open("one", sealed); e == nil {
+		t.Error("a retired key still opens")
+	}
+	for _, others := range [][]string{{"short"}, {strings.Repeat("b", 32)}, {strings.Repeat("c", 32), strings.Repeat("c", 32)}, {""}} {
+		if _, e := New(strings.Repeat("b", 32), others...); e == nil {
+			t.Error("accepted", others)
+		}
+	}
+}

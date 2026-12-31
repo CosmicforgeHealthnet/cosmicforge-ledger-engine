@@ -28,6 +28,8 @@ To bring a backup back on staging, with the commands in docs/VPS.md:
 3. `backups.sh use`. The database from before stays under another name; do not remove it until everything is compared.
 4. What was approved in the backup is carried out again. Every request keeps its own key, so a provider that honours it does not pay twice. Requests made after the backup are gone: enter them again only after checking them with the provider and the bank statement.
 
+A backup from before a change of the main key also needs the key of its time: docs/KEYS.md.
+
 This is practised: every daily backup is restored and compared, and CI runs `scripts/check-backup.sh` for every change.
 
 ### Details that were erased since the backup
@@ -59,4 +61,6 @@ The email and the `needs a person` lines in the worker log name the problem and 
 | `provider_down` | This provider failed five times in a row for this kind of request. New requests go to the next one by themselves, or wait. `merchant.sh providers` shows how it is doing. If it lasts, set it to `draining` (docs/SANDBOX.md) |
 | `provider_message` | A provider told us something that fits nothing, or it has waited for an hour. `merchant.sh provider-messages` shows it and why. `contradiction` and `moved_request` are the serious ones: money may have been sent twice, so ask the provider before anything else. `unknown_account` and `wrong_amount`: money came in that no checkout can take. Nothing was booked for any of them |
 | `proof_ending` | A proof about a shop or a person ends within two weeks, or ended up to two weeks ago, and nothing newer was recorded. Compliance finds it under `/v1/staff/proofs`, asks for a new one, records it and lets a colleague confirm it |
+| `key_old` | The main key is a year old. Change it as docs/KEYS.md says; nobody is locked out |
+| `key_left` | The main key was replaced a month ago, but the old one still counts. `merchant.sh keys` shows what depends on it; retire it (docs/KEYS.md) |
 | `backup_old` | `docker logs cufs-backup-1` says why. Usually the disk is full |

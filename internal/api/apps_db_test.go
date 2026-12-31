@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cosmicforge-fintech/cufs/internal/api"
+	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/cosmicforge-fintech/cufs/internal/testdb"
 	"github.com/cosmicforge-fintech/cufs/internal/webhook"
@@ -515,4 +517,31 @@ func TestAppRolePermissions(t *testing.T) {
 	secret, _ := c.newKey(c.app("Server"), "secret", "Server")
 	c.want(c.with(secret, "POST", "/app-events", "{}"), 403, "forbidden")
 	c.want(c.with(secret, "POST", "/people", "{}"), 403, "forbidden")
+}
+
+// While the main key changes, apps find both keys, the one in use first; a new link and a new secret come from the new one.
+func TestAppsKnowBothKeysDuringAChange(t *testing.T) {
+	s := newSite(t, "local")
+	k := s.send("GET", "/v1/oauth/keys", "").Body["keys"].([]any)
+	if len(k) != 1 {
+		t.Fatal(k)
+	}
+	old := testdb.Steps()
+	both, e := secondstep.New("another key that is only for the tests", "a key that is only for the tests")
+	if e != nil {
+		t.Fatal(e)
+	}
+	second := newSite(t, "local", func(x *api.Service) { x.Accounts.Steps, x.Finance.MainKey = both, both })
+	w := second.send("GET", "/v1/oauth/keys", "").Body["keys"].([]any)
+	if len(w) != 2 {
+		t.Fatal(w)
+	}
+	now, before := w[0].(map[string]any), w[1].(map[string]any)
+	if before["kid"] != k[0].(map[string]any)["kid"] || now["kid"] == before["kid"] || before["x"] != base64.RawURLEncoding.EncodeToString(old.IdentityKeys()[0]) {
+		t.Fatal(w)
+	}
+	// Somebody whose code was emailed by a worker that still uses the old key gets in.
+	email := second.person()
+	c := second.password(email, "email")
+	second.want(second.enter(c, second.codeFor(c), false), 200, "")
 }
