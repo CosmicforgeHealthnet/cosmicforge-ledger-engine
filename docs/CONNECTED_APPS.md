@@ -2,11 +2,12 @@
 
 For the engineers of CosmicForge's own apps, such as HealthNet. Sandbox only: no real money moves.
 
-An app connects to CUFS for three things:
+An app connects to CUFS for four things:
 
 1. **Payments and accounts**, through the same API as any shop's server. There is no second set of payment rules for our own apps.
 2. **One identity**: people sign in to every app with one CosmicForge account.
 3. **Events**: the app reports what happened, such as "the appointment took place".
+4. **Fraud signals**: the app warns about a person, and money for that person waits in every CosmicForge app until somebody of CosmicForge looked.
 
 CUFS never needs names, medical details or trip details. Do not send them: unknown fields are refused.
 
@@ -15,9 +16,9 @@ CUFS never needs names, medical details or trip details. Do not send them: unkno
 CosmicForge adds the app with the operator command (`merchant app`, see [VPS.md](VPS.md)); a shop cannot. You need:
 
 - the merchant and the application that the app's payments belong to;
-- the scopes: `read`, `payments`, `people`, `events`, `sign_in`. Ask only for what the app uses;
+- the scopes: `read`, `payments`, `people`, `events`, `sign_in`, `signals`. Ask only for what the app uses;
 - for `sign_in`: the exact https addresses that people return to;
-- for `events`: the public half of an Ed25519 key. The private half never leaves your server.
+- for `events` and `signals`: the public half of an Ed25519 key. The private half never leaves your server.
 
 You get a `client_id` (the app's short name) and a secret (`as_test_…`), shown once. Keep the secret on your server, never in a phone or web app.
 After a new secret is made, the old one works for one more day.
@@ -113,3 +114,35 @@ function sign(rawBody, privateKey) {
 the same version, or names another payment; the first one stays). `GET …/app-outcomes?payment=…` shows where each appointment, order, trip or booking stands.
 
 An event is a record, not an instruction. It never pays, refunds or releases money.
+
+## Fraud signals
+
+`POST /v1/merchants/{merchant_id}/signals`, signed like an event:
+
+```json
+{
+  "signal_id": "0b8d5c1e-7a0f-4f7e-9f55-6c1f0a7f2d10",
+  "person_id": "<the ID that we gave you for the person>",
+  "kind": "account_takeover",
+  "strength": "suspected",
+  "reference": "CASE-1042",
+  "seen_at": "2026-12-31T10:00:00Z"
+}
+```
+
+| Kind | When |
+|---|---|
+| `account_takeover` | Somebody else seems to use the account |
+| `identity_misuse` | They seem to use the identity of somebody else, or an invented one |
+| `mule` | They seem to pass on money for others |
+| `payment_abuse` | Stolen cards, or false claims to get money back |
+| `fraud_ring` | They seem to work together with others to cheat |
+| `fake_activity` | Appointments, trips, orders or bookings that seem never to have happened |
+
+- `strength` is `suspected`, or `confirmed` when your team is sure. `reference` is your own case number and may be left out. There is no place for a description: do not try to send health or trip details.
+- `201` means it is stored, `200` that we had it already. Send the **same** body again after a timeout. An app can report 200 in 24 hours (`too_many_signals`).
+- What it does: refunds and payouts that the person receives, asks for or approves wait for a person of CosmicForge (`"hold":"in_review"`), in every app and shop. It never refuses or moves money, and it does not
+  stop somebody from paying or signing in. Some kinds count only when an app is sure or two apps warn about the same person.
+- We recognise your person in a payout or refund when the recipient's `reference`, or the customer's, is your `subject_ref`. Always use the same number. Two apps know that they mean the same human only when that person signed in to both with CosmicForge.
+- It ends by itself, normally after 90 days (`ends_at`). To take it back sooner, sign and send `{"id": "<our id>", "reason": "mistake"}` (or `solved`) to `POST …/signals/{id}/withdraw`. What was held already still needs a decision.
+- `GET …/signals` shows your own signals and what became of them. You never learn what another app said, and nobody learns what you said except CosmicForge's compliance staff and auditors. Do not tell the person or the shop that they were reported; send them to CosmicForge support.

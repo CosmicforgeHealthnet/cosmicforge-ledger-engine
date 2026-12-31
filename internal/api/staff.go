@@ -65,7 +65,11 @@ func casePath(w http.ResponseWriter, r *http.Request) (shop, id string, ok bool)
 func (s Service) staffCase(w http.ResponseWriter, r *http.Request, session string) {
 	if shop, id, ok := casePath(w, r); ok {
 		out, history, e := s.Accounts.StaffCase(r.Context(), session, shop, id)
-		s.staffAnswer(w, r, 200, map[string]any{"case": out, "history": history}, e)
+		var basis []store.CaseBasis
+		if e == nil {
+			basis, e = s.Accounts.StaffCaseBasis(r.Context(), session, shop, id)
+		}
+		s.staffAnswer(w, r, 200, map[string]any{"case": out, "history": history, "checks": basis}, e)
 	}
 }
 func (s Service) staffCaseAct(w http.ResponseWriter, r *http.Request, session string) {

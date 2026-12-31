@@ -27,6 +27,8 @@ const usage = `Usage:
   merchant remove -merchant <merchant ID> -user <email>
   merchant maximum -merchant <merchant ID, or all> -kind <refund or transfer> -payment <kobo> -day <kobo> -month <kobo> -reason <text>
   merchant risk    -merchant <merchant ID, or all> -kind <payment, refund, transfer or settlement> -stop <kobo> -review <kobo> -count <number> -wait <hours> -reason <text>
+  merchant signal-rules
+  merchant signal-rule -kind <kind of fraud signal> -state <any, strong or off> -count <days> -reason <text>
   merchant cases
   merchant decide  -merchant <merchant ID> -request <request ID> -decision <allow or stop> -by <your name> -reason <text>
   merchant list
@@ -52,8 +54,11 @@ A risk rule works the same way. Above -stop nothing runs. Above -review, or afte
 until a person decides it here; cases lists them. -wait is how long a new recipient, or a changed settlement account, waits.
 A payment can only be stopped, and a settlement can only wait: write none for the rest.
 
+A signal rule says when a warning of an app makes requests wait for a person, in every app and shop: any warning; only a strong one,
+where the app is sure or two apps warn about the same person; or off. -count is how many days a new warning lasts.
+
 An app is one of CosmicForge's own, such as HealthNet. Never add one for anybody else: people trust what it shows them.
-Scopes, with commas between: read, payments, people, events, sign_in. -redirects are the https addresses a person returns to after sign-in,
+Scopes, with commas between: read, payments, people, events, sign_in, signals. -redirects are the https addresses a person returns to after sign-in,
 with commas between. -event-key is the app's public Ed25519 key in base64; the private one stays with the app.
 app-secret shows a new secret once; the one before it works for one more day. app-stop ends everything the app can do, at once.
 
@@ -104,7 +109,7 @@ func run(args []string, out io.Writer) error {
 	given := []string{}
 	f.Visit(func(x *flag.Flag) { given = append(given, x.Name) })
 	// Visit returns the options in alphabetical order.
-	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "cases": "", "app": "application code event-key merchant name redirects scopes", "app-secret": "code", "app-stop": "code", "apps": "", "staff": "email name reason role", "staff-stop": "email reason", "providers": "", "provider-messages": "", "retention": "", "keys": "", "key-retire": "key reason", "key-leaked": "key reason", "retention-set": "count kind reason", "provider": "code rank reason state", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
+	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "signal-rules": "", "signal-rule": "count kind reason state", "cases": "", "app": "application code event-key merchant name redirects scopes", "app-secret": "code", "app-stop": "code", "apps": "", "staff": "email name reason role", "staff-stop": "email reason", "providers": "", "provider-messages": "", "retention": "", "keys": "", "key-retire": "key reason", "key-leaked": "key reason", "retention-set": "count kind reason", "provider": "code rank reason state", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
 	if !known || strings.Join(given, " ") != want {
 		return help
 	}
@@ -164,6 +169,16 @@ func run(args []string, out io.Writer) error {
 	case "risk":
 		e = m.SetRiskRule(ctx, *merchant, rule, *reason)
 		result = map[string]any{"merchant_id": *merchant, "rule": rule}
+	case "signal-rules":
+		result, e = m.SignalRules(ctx)
+	case "signal-rule":
+		days, x := strconv.Atoi(*count)
+		if x != nil {
+			return errors.New("write the days in digits only")
+		}
+		set := financial.SignalRule{Kind: *kind, ActsOn: *state, Days: days}
+		e = m.SetSignalRule(ctx, set, *reason)
+		result = map[string]any{"rule": set}
 	case "cases":
 		result, e = m.RiskCases(ctx)
 	case "decide":
