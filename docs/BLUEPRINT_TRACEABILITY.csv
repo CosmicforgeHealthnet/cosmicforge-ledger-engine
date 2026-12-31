@@ -56,7 +56,7 @@ CUFS Master v2.1,54,Investment and Capital Markets Infrastructure,CUFS domain; e
 CUFS Master v2.1,55,"Treasury, Liquidity and Balance Optimisation",CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,56,"Clearing, Netting and Liquidity-Saving Mechanisms",CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,57,Settlement and Finality Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
-CUFS Master v2.1,58,Universal Financial Truth,Sandbox truth,Partial foundation; live capability not implemented
+CUFS Master v2.1,58,Universal Financial Truth,Sandbox status in separate parts from one snapshot,Partial foundation; live capability not implemented
 CUFS Master v2.1,59,"Disputes, Evidence, Reversals and Recovery Network",CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,60,"Financial Trust, Fraud and Risk Graph",CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,61,Compliance-as-Code and Jurisdiction Policy Engine,CUFS domain; extend canonical contracts,Reserved / not implemented

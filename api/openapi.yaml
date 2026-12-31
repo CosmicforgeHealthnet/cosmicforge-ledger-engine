@@ -1021,7 +1021,10 @@ paths:
   /v1/merchants/{tenant}/intents/{id}/truth:
     get:
       operationId: getTruth
-      description: Synthetic financial truth; live finality always false.
+      description: >-
+        Any role. What is known about a payment, refund or transfer, with every part apart, all read at one moment. A payment can have succeeded while its money is not
+        available, settled or seen on a bank statement yet. outcome is the answer; waiting_for says what is still missing. Delivery of webhooks is shown but
+        proves nothing. In the sandbox financial_finality is always false.
       security: *id002
       parameters:
       - name: tenant
@@ -1037,7 +1040,7 @@ paths:
           description: Success
           content:
             application/json:
-              schema: *id001
+              schema: {$ref: '#/components/schemas/PaymentTruth'}
         default:
           description: Error
           content:
@@ -7201,6 +7204,79 @@ components:
         A pass of a CosmicForge app (at_test_…, 15 minutes) works like a secret key, within the app's scopes.
         A publishable key (pk_test_…) is refused here (publishable_key). On a developer's computer, also a short-lived seeded token.
   schemas:
+    PaymentTruth:
+      type: object
+      required: [intent_id, kind, state, outcome, waiting_for, provider, ledger, funds, settlement, bank, returned, delivery, as_of, financial_finality]
+      properties:
+        intent_id: {type: string, format: uuid}
+        kind: {type: string, enum: [payment, refund, transfer]}
+        state: {type: string, description: The state of the request itself, as in the list of intents.}
+        outcome: {type: string, enum: [open, succeeded, failed]}
+        waiting_for: {type: array, items: {type: string, enum: [approval, review, provider, settlement, bank_statement, refund, dispute, investigation]}}
+        provider:
+          type: object
+          description: >-
+            What the bank or payment company said, and nobody else. waiting means that nobody could take it yet, or that not enough money came in. simulated means
+            that it was confirmed or failed by hand in the sandbox. conflicts are messages that contradict what is written down; they change nothing.
+          properties:
+            state: {type: string, enum: [not_asked, waiting, asked, confirmed, refused, simulated]}
+            provider: {type: [string, 'null']}
+            reference: {type: [string, 'null']}
+            reason: {type: [string, 'null']}
+            received_minor: {type: [integer, 'null']}
+            asked_at: {type: [string, 'null'], format: date-time}
+            answered_at: {type: [string, 'null'], format: date-time}
+            conflicts: {type: array, items: {type: string}}
+        ledger:
+          type: object
+          properties:
+            state: {type: string, enum: [not_booked, booked, reversed]}
+            entries: {type: array, items: {type: object, properties: {entry_id: {type: string, format: uuid}, kind: {type: string}, amount_minor: {type: integer}, reverses: {type: [string, 'null'], format: uuid}, booked_at: {type: string, format: date-time}}}}
+        funds:
+          type: object
+          description: A payment is none, later, available or paid_out. A refund or transfer is held, sent, released or sent_back.
+          properties:
+            state: {type: string, enum: [none, later, available, paid_out, held, sent, released, sent_back]}
+            available_on: {type: string, format: date}
+        settlement:
+          type: object
+          description: Whether a payment was paid out to the shop's bank. sent_back means that the bank returned it; the money goes out with the next settlement.
+          properties:
+            state: {type: string, enum: [none, waiting, processing, paid, reconciled, sent_back]}
+            due: {type: string, format: date}
+            settlement_id: {type: [string, 'null'], format: uuid}
+            reference: {type: [string, 'null']}
+            paid_at: {type: [string, 'null'], format: date-time}
+            last_failure: {type: [string, 'null']}
+        bank:
+          type: object
+          description: Whether the money was found on a bank statement.
+          properties:
+            state: {type: string, enum: [none, not_matched, matched]}
+            statement_id: {type: [string, 'null'], format: uuid}
+            line: {type: [integer, 'null']}
+            day: {type: [string, 'null'], format: date}
+        returned:
+          type: object
+          properties:
+            refunded_minor: {type: integer}
+            refund_pending_minor: {type: integer}
+            disputed_minor: {type: integer}
+            dispute_id: {type: string, format: uuid}
+            dispute_state: {type: string}
+        delivery:
+          type: object
+          description: The last try of every webhook about it, at every endpoint. It proves nothing about money.
+          properties:
+            state: {type: string, enum: [none, sending, delivered, failed]}
+            delivered: {type: integer}
+            sending: {type: integer}
+            failed: {type: integer}
+        as_of: {type: string, format: date-time}
+        processing_mode: {type: string, enum: [sandbox]}
+        source: {type: string}
+        authoritative_for_live_money: {type: boolean}
+        financial_finality: {type: boolean}
     Consent: {type: object, properties: {id: {type: string, format: uuid}, customer_id: {type: string, format: uuid}, purpose: {type: string}, notice: {type: string}, source: {type: string, enum: [checkout, shop]}, state: {type: string, enum: [active, ended, withdrawn]}, card_id: {type: [string, 'null'], format: uuid}, recorded_by: {type: string}, given_at: {type: string, format: date-time}, ends_at: {type: string, format: date-time}, withdrawn_at: {type: [string, 'null'], format: date-time}}}
     PrivacyRequest: {type: object, properties: {id: {type: string, format: uuid}, kind: {type: string, enum: [export, correction, erasure, retention]}, outcome: {type: string, enum: [done, still_in_use, must_be_kept]}, customer_id: {type: [string, 'null'], format: uuid}, checkout_session_id: {type: [string, 'null'], format: uuid}, actor: {type: string}, reason: {type: string}, details: {type: object, description: What was corrected, or what was erased and kept, in numbers. Never the details themselves.}, created_at: {type: string, format: date-time}}}
     Person:

@@ -204,6 +204,7 @@ func run() error {
  GRANT SELECT ON cufs.signal_kinds TO cufs_api;
  GRANT EXECUTE ON FUNCTION cufs.report_signal(uuid,uuid,uuid,text,text,text,timestamptz,text,text,text),cufs.withdraw_signal(uuid,uuid,text,text,text),
  cufs.app_signals(uuid,uuid,uuid,integer,integer),cufs.staff_signals(text,text,uuid,integer,integer),cufs.staff_signal_act(text,uuid,text,text),cufs.staff_case_basis(text,uuid,uuid) TO cufs_api;
+ GRANT EXECUTE ON FUNCTION cufs.provider_evidence(uuid,uuid) TO cufs_api;
  GRANT EXECUTE ON FUNCTION cufs.replay_webhooks(uuid,uuid,timestamptz,timestamptz,uuid),cufs.staff_record_events(text,uuid,uuid),cufs.staff_replay(text,uuid,uuid,text),cufs.staff_retry_message(text,uuid,text) TO cufs_api;
  GRANT EXECUTE ON FUNCTION cufs.forget_old(integer),cufs.account_mail(uuid),cufs.email_change_code(uuid,text) TO cufs_worker;
  GRANT EXECUTE ON FUNCTION cufs.handle_message(uuid) TO cufs_worker;
