@@ -53,7 +53,7 @@ The email and the `needs a person` lines in the worker log name the problem and 
 | Problem | What to do |
 |---|---|
 | `unanswered_payout`, `unanswered_settlement`, `unanswered_return` | The money is held and the worker keeps asking. Ask the provider what became of the request with this ID (a return: plan ID and step). Never pay by hand before they answer |
-| `not_moving` | Approved but no job works on it, although lost jobs are picked up again every 5 minutes. Look in the worker log for this ID and for `job failed`; restart the worker if it stands still |
+| `not_moving` | Approved but no job works on it, although jobs of a worker that died are taken over after 2 to 3 minutes and lost jobs are picked up again every 5 minutes. Look in the worker log for this ID and for `job failed`; restart the worker if it stands still |
 | `plan_needs_attention` | Part of the money could not be brought back. The plan shows which step and why; agree with the shop on a correction |
 | `held_payment` | A risk rule held it. `merchant.sh cases` lists it with the reason, `merchant.sh decide` allows or stops it (docs/SANDBOX.md) |
 | `failed_job` | A background job gave up after all its tries. The log says why, under its number |

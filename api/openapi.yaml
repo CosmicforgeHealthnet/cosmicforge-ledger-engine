@@ -2,7 +2,10 @@ openapi: 3.1.0
 info:
   title: CosmicForge CUFS Sandbox Foundation API
   version: 0.1.0
-  description: Sandbox-only. Production deployment does not enable live money.
+  description: >-
+    Sandbox-only. Production deployment does not enable live money. A signed-in request may be answered 503 shop_busy with
+    Retry-After when the shop has too many requests at work at once; nothing was done, so send it again with the same
+    Idempotency-Key.
 servers:
 - url: http://localhost:8080
 paths:

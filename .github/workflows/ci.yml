@@ -8,6 +8,16 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # The real programs under load and with failures. Only for pull requests, so that a slow runner never holds up a release.
+  load:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: make test-load
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -24,7 +34,7 @@ jobs:
             cp go.mod /tmp/mod.before; cp go.sum /tmp/sum.before
             go mod tidy; cmp /tmp/mod.before go.mod; cmp /tmp/sum.before go.sum
             go mod verify
-            test -z "$(gofmt -l cmd internal migrations)"
+            test -z "$(gofmt -l cmd internal migrations tests)"
             go vet ./...
             go run github.com/securego/gosec/v2/cmd/gosec@v2.22.0 -severity high -confidence high ./...
             go test -p 1 -race -coverprofile=/tmp/coverage.out ./...

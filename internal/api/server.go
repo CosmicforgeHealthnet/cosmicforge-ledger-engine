@@ -39,6 +39,9 @@ type Service struct {
 	// StaffOrigin is where CosmicForge's own staff work. Empty: the console's origin.
 	StaffOrigin string
 	Checks      []Check
+	// PerShop is how many requests of one shop may be at work at once. Zero: as many as come.
+	PerShop int
+	turns   *turns
 }
 type principalKey struct{}
 type ridKey struct{}
@@ -67,6 +70,7 @@ func principal(r *http.Request) identity.Principal {
 	return p
 }
 func (s Service) Handler() http.Handler {
+	s.turns = newTurns(s.PerShop)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "alive"}) })
 	mux.HandleFunc("GET /health/ready", s.ready)
@@ -448,6 +452,13 @@ func (s Service) auth(action string, h http.HandlerFunc) http.Handler {
 		if !s.allowed(w, r, tenant+":"+store.Actor(p)) {
 			return
 		}
+		done, ok := s.turns.take(r.Context(), tenant)
+		if !ok {
+			w.Header().Set("Retry-After", "1")
+			fail(w, r, 503, "shop_busy")
+			return
+		}
+		defer done()
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
 	})
 }
