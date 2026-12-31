@@ -39,7 +39,28 @@ func (w *world) noKeys() {
 		w.exec("alter table cufs.main_keys enable trigger no_delete")
 	}
 	clear()
-	w.t.Cleanup(clear)
+	w.t.Cleanup(func() {
+		w.moveBack()
+		clear()
+	})
+}
+
+// moveBack gives everything in the database back to the key of the other tests, which run after this one.
+func (w *world) moveBack() {
+	w.t.Helper()
+	if _, _, e := store.MoveToKey(w.ctx, w.worker, mainKey(w.t, firstKey, secondKey)); e != nil {
+		w.t.Error(e)
+	}
+	if n := w.leftWith(mainKey(w.t, secondKey).ID()); n != 0 {
+		w.t.Errorf("%d things still need the second key", n)
+	}
+}
+func (w *world) leftWith(key string) (n int) {
+	w.t.Helper()
+	if e := w.admin.QueryRow(w.ctx, "select authenticators+endpoints from cufs.main_key_left($1)", key).Scan(&n); e != nil {
+		w.t.Fatal(e)
+	}
+	return n
 }
 
 // use is what the API and the worker do when they start with these keys.
@@ -227,6 +248,7 @@ func TestChangingTheMainKey(t *testing.T) {
 		t.Fatal("the record of a retired key changed")
 	}
 
+	w.moveBack() // the worker of the tests has only the first key
 	w.run()
 	m := w.told0(p.email, "Make new backup codes")
 	if !strings.HasSuffix(m.Link, "/security") || m.Button != "Open the Security page" || strings.Contains(m.Text+m.Note, "not you") {

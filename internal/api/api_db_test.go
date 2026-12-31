@@ -13,7 +13,6 @@ import (
 	"github.com/cosmicforge-fintech/cufs/internal/api"
 	"github.com/cosmicforge-fintech/cufs/internal/identity"
 	"github.com/cosmicforge-fintech/cufs/internal/ratelimit"
-	"github.com/cosmicforge-fintech/cufs/internal/secondstep"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 	"github.com/cosmicforge-fintech/cufs/internal/telemetry"
 	"github.com/cosmicforge-fintech/cufs/internal/testdb"
@@ -36,22 +35,18 @@ type response struct {
 func setup(t *testing.T) client {
 	t.Helper()
 	pool := testdb.API(t)
-	limit, e := ratelimit.New(testdb.Env(t, "TEST_REDIS_URL"), "cufs:test")
+	// Each test counts for itself, so tries with a card in one test never use up another's. The key is the one that the worker's
+	// tests use too: they run on the same database afterwards.
+	limit, e := ratelimit.New(testdb.Env(t, "TEST_REDIS_URL"), "cufs:test:"+testdb.Key())
 	if e != nil {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { _ = limit.Client.Close() })
-	// Each test has its own key, so card fingerprints and links of one test never meet another's.
-	steps, e := secondstep.New(testdb.Key() + testdb.Key())
-	if e != nil {
-		t.Fatal(e)
-	}
 	s := api.Service{
 		Finance: testdb.Financial(t, pool), Auth: identity.Local{Directory: store.Directory{Pool: pool}}, Limit: limit,
-		Accounts: store.Accounts{Steps: steps}, CheckoutOrigin: checkoutOrigin,
+		Accounts: store.Accounts{Steps: testdb.Steps()}, CheckoutOrigin: checkoutOrigin,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Metrics: &telemetry.Metrics{}, Origin: origin, Environment: "local",
 	}
-	s.Finance.MainKey = steps // as in the real program, both have the same key
 	return client{t, s.Handler(), testdb.NewTenant(t, testdb.Migrator(t))}
 }
 
