@@ -16,6 +16,8 @@ import (
 // Message handles what a provider told us about one of our requests. It carries only the message's ID.
 type Message struct {
 	ID string `json:"id" river:"unique"`
+	// Again counts how often a person let a message that was set aside be looked at once more, so that this is a new job.
+	Again int `json:"again,omitempty" river:"unique"`
 }
 
 func (Message) Kind() string { return "provider_message_v1" }
@@ -72,6 +74,9 @@ func (w *MessageWorker) Work(ctx context.Context, j *river.Job[Message]) error {
 
 // QueueMessage queues a provider's message. It carries only the message's ID.
 func (p Publisher) QueueMessage(ctx context.Context, tx pgx.Tx, id string) error {
-	_, e := p.Client.InsertTx(ctx, tx, Message{ID: id}, nil)
+	return p.QueueMessageAgain(ctx, tx, id, 0)
+}
+func (p Publisher) QueueMessageAgain(ctx context.Context, tx pgx.Tx, id string, again int) error {
+	_, e := p.Client.InsertTx(ctx, tx, Message{ID: id, Again: again}, nil)
 	return e
 }

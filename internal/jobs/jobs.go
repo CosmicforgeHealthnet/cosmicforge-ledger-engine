@@ -44,6 +44,17 @@ func (w *Worker) Work(ctx context.Context, j *river.Job[Deliver]) error {
 		if !matches {
 			return errors.New("outbox envelope mismatch")
 		}
+		// The events of one record are handled in their order. One that cannot be handled holds up the others for a minute at most:
+		// money that was approved never waits for a message that is broken.
+		var early bool
+		if e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cufs.outbox me JOIN cufs.outbox o ON (o.tenant_id,o.mode,o.aggregate_id)=(me.tenant_id,me.mode,me.aggregate_id) AND o.sequence<me.sequence
+   WHERE me.tenant_id=$1 AND me.mode='sandbox' AND me.id=$2 AND o.created_at>now()-interval '1 minute'
+   AND NOT EXISTS(SELECT 1 FROM cufs.event_receipts r WHERE r.tenant_id=$1 AND r.mode='sandbox' AND r.event_id=o.id))`, ev.TenantID, ev.ID).Scan(&early); e != nil {
+			return e
+		}
+		if early {
+			return river.JobSnooze(time.Second)
+		}
 		_, e := tx.Exec(ctx, `INSERT INTO cufs.event_receipts(tenant_id,mode,event_id,consumer)
     SELECT tenant_id,mode,id,'sandbox_observer_v1' FROM cufs.outbox WHERE tenant_id=$1 AND mode='sandbox' AND id=$2
     ON CONFLICT DO NOTHING`, ev.TenantID, ev.ID)

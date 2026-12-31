@@ -15,6 +15,7 @@ import (
 
 	"github.com/cosmicforge-fintech/cufs/internal/config"
 	"github.com/cosmicforge-fintech/cufs/internal/financial"
+	"github.com/cosmicforge-fintech/cufs/internal/jobs"
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 )
 
@@ -40,6 +41,10 @@ const usage = `Usage:
   merchant staff-stop -email <email> -reason <text>
   merchant providers
   merchant provider-messages
+  merchant provider-message-retry -message <message ID> -reason <text>
+  merchant events         -merchant <merchant ID> -request <ID of a payment, payout, plan, batch, settlement, dispute or checkout>
+  merchant events-waiting
+  merchant event-replay   -merchant <merchant ID> -request <the same ID> -reason <text>
   merchant retention
   merchant retention-set -kind <checkout_details or closed_accounts> -count <days, or none> -reason <text>
   merchant keys
@@ -56,6 +61,10 @@ A payment can only be stopped, and a settlement can only wait: write none for th
 
 A signal rule says when a warning of an app makes requests wait for a person, in every app and shop: any warning; only a strong one,
 where the app is sure or two apps warn about the same person; or off. -count is how many days a new warning lasts.
+
+events shows what happened to one record, in order, and when each event was handled; events-waiting lists what was not handled for ten minutes in any shop.
+event-replay handles the events of a record again. What was done already is not done twice, and it moves no money that nobody approved.
+provider-message-retry looks again at a message of a provider that was set aside. It is still not believed: the provider is asked.
 
 An app is one of CosmicForge's own, such as HealthNet. Never add one for anybody else: people trust what it shows them.
 Scopes, with commas between: read, payments, people, events, sign_in, signals. -redirects are the https addresses a person returns to after sign-in,
@@ -102,14 +111,14 @@ func run(args []string, out io.Writer) error {
 	code, application, scopes := f.String("code", "", ""), f.String("application", "", ""), f.String("scopes", "", "")
 	redirects, eventKey := f.String("redirects", "", ""), f.String("event-key", "", "")
 	state, rank := f.String("state", "", ""), f.Int("rank", 0, "")
-	mainKey := f.String("key", "", "")
+	mainKey, message := f.String("key", "", ""), f.String("message", "", "")
 	if f.Parse(args[1:]) != nil || f.NArg() > 0 {
 		return help
 	}
 	given := []string{}
 	f.Visit(func(x *flag.Flag) { given = append(given, x.Name) })
 	// Visit returns the options in alphabetical order.
-	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "signal-rules": "", "signal-rule": "count kind reason state", "cases": "", "app": "application code event-key merchant name redirects scopes", "app-secret": "code", "app-stop": "code", "apps": "", "staff": "email name reason role", "staff-stop": "email reason", "providers": "", "provider-messages": "", "retention": "", "keys": "", "key-retire": "key reason", "key-leaked": "key reason", "retention-set": "count kind reason", "provider": "code rank reason state", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
+	want, known := map[string]string{"create": "name owner", "set": "merchant role user", "remove": "merchant user", "list": "", "maximum": "day kind merchant month payment reason", "risk": "count kind merchant reason review stop wait", "signal-rules": "", "signal-rule": "count kind reason state", "cases": "", "app": "application code event-key merchant name redirects scopes", "app-secret": "code", "app-stop": "code", "apps": "", "staff": "email name reason role", "staff-stop": "email reason", "providers": "", "provider-messages": "", "provider-message-retry": "message reason", "events": "merchant request", "events-waiting": "", "event-replay": "merchant reason request", "retention": "", "keys": "", "key-retire": "key reason", "key-leaked": "key reason", "retention-set": "count kind reason", "provider": "code rank reason state", "decide": "by decision merchant reason request", "invite": "email", "disable": "email", "reset-second-step": "email"}[args[0]]
 	if !known || strings.Join(given, " ") != want {
 		return help
 	}
@@ -204,6 +213,24 @@ func run(args []string, out io.Writer) error {
 		result, e = m.Providers(ctx)
 	case "provider-messages":
 		result, e = m.ProviderMessages(ctx)
+	case "provider-message-retry", "event-replay":
+		client, x := jobs.Inserter(p)
+		if x != nil {
+			return x
+		}
+		queue := jobs.Publisher{Client: client}
+		if args[0] == "event-replay" {
+			var n int
+			n, e = m.Replay(ctx, queue, *merchant, *request, *reason)
+			result = map[string]any{"merchant_id": *merchant, "record_id": *request, "events": n}
+		} else {
+			e = m.RetryMessage(ctx, queue, *message, *reason)
+			result = map[string]string{"message": *message, "state": "received"}
+		}
+	case "events":
+		result, e = m.Events(ctx, *merchant, *request)
+	case "events-waiting":
+		result, e = m.Unhandled(ctx)
 	case "provider":
 		e = m.SetProvider(ctx, *code, *state, *rank, *reason)
 		result = map[string]any{"provider": *code, "state": *state}

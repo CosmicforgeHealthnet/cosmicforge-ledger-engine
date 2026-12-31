@@ -2844,6 +2844,51 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/webhooks/{id}/replay:
+    post:
+      operationId: replayWebhooks
+      description: >-
+        Owner or developer. Sends events once more to one enabled endpoint (endpoint_disabled when off): everything of a time of up to 31 days (from and to),
+        or everything about one record (resource_id). Also what the endpoint never got. Deliveries that are still being tried are left alone.
+        More than 500 at once is refused (too_many_events, 422). 10 an hour per shop. No money moves.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Either from and to, or resource_id.
+              properties:
+                from: {type: string, format: date-time}
+                to: {type: string, format: date-time, description: Not included itself.}
+                resource_id: {type: string, format: uuid}
+      responses:
+        '202':
+          description: Queued.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deliveries]
+                properties:
+                  deliveries: {type: integer, description: How many were made. 0 when there is nothing to send.}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/webhook-deliveries:
     get:
       operationId: listWebhookDeliveries
@@ -5420,6 +5465,78 @@ paths:
           content:
             application/json:
               schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {id: {type: string, format: uuid}, provider: {type: string}, event_id: {type: string}, kind: {type: string, enum: [request, credit, other]}, about: {type: string}, status: {type: string, enum: [succeeded, failed, unknown]}, amount_minor: {type: [string, 'null']}, currency: {type: [string, 'null']}, state: {type: string, enum: [received, done, set_aside]}, why: {type: [string, 'null'], enum: [unknown_request, moved_request, contradiction, wrong_amount, wrong_currency, unknown_account, not_confirmed, provider_stopped, null]}, copies: {type: integer}, shop_id: {type: [string, 'null'], format: uuid}, digest: {type: string}, happened_at: {type: [string, 'null'], format: date-time}, received_at: {type: string, format: date-time}, handled_at: {type: [string, 'null'], format: date-time}}}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/provider-messages/{id}/retry:
+    post:
+      operationId: retryProviderMessage
+      description: >-
+        Compliance and the treasury roles. A message that was set aside is looked at again, at most 20 times (conflict otherwise). It is still not believed: the provider is asked, and only its answer is booked. The reason goes to the staff log. Needs an authenticator app and a recent code.
+      security: [{sessionCookie: []}]
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [reason], additionalProperties: false, properties: {reason: {type: string, minLength: 1, maxLength: 400}}}
+      responses:
+        '202':
+          description: Queued.
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string, enum: [received]}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/events/{shop}/{id}:
+    get:
+      operationId: staffRecordEvents
+      description: >-
+        What happened to one record of a shop (a payment, payout, plan, batch, settlement, dispute or checkout), in order, and when each event was handled. For compliance, the treasury roles, support and auditors, with the same second step as the rest of the staff area.
+      security: [{sessionCookie: []}]
+      parameters:
+      - {name: shop, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {id: {type: string, format: uuid}, type: {type: string}, sequence: {type: integer}, happened_at: {type: string, format: date-time}, handled_at: {type: [string, 'null'], format: date-time}, webhooks: {type: integer}}}}}}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/staff/events/{shop}/{id}/replay:
+    post:
+      operationId: replayRecordEvents
+      description: >-
+        Compliance and the treasury roles. The worker handles all events of the record again, in order. What was done already is not done twice: no second payout, notification or webhook. The reason goes to the staff log. Needs an authenticator app and a recent code.
+      security: [{sessionCookie: []}]
+      parameters:
+      - {name: shop, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [reason], additionalProperties: false, properties: {reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '202':
+          description: Queued.
+          content:
+            application/json:
+              schema: {type: object, properties: {events: {type: integer}}}
         default:
           description: Error
           content:

@@ -332,6 +332,20 @@ Two more test cards act like a broken connection. They are not on the page's lis
 
 The test banks can sign messages, but they never send any by themselves: tests write and sign them (`Simulator.Tell`). `merchant provider-messages` lists the last 100 that came in and what became of each.
 
+One that was set aside can be looked at again, for example when it came before the request it is about:
+
+    merchant provider-message-retry -message <message ID> -reason "The request was sent now"
+
+The provider is still asked, and only its answer counts. Compliance and the treasury roles can do the same with `POST /v1/staff/provider-messages/{id}/retry`.
+
+## Handling events again
+
+    merchant events         -merchant <merchant ID> -request <ID of the record>
+    merchant events-waiting
+    merchant event-replay   -merchant <merchant ID> -request <ID of the record> -reason "The worker was down"
+
+`events` shows what happened to one payment, payout, plan, batch, settlement, dispute or checkout, in order, and when each event was handled. `events-waiting` lists what nobody handled for ten minutes. `event-replay` puts all events of the record back into the queue. What was done is not done twice: a payout that was sent stays sent once, and people are told once. Staff have the same under `/v1/staff/events/{shop}/{id}`.
+
 ## Comparing with the bank statement
 
 An owner or sandbox operator plays the bank. `GET bank-statements/sample` gives what the test bank would send for all
