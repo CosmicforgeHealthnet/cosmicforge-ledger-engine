@@ -730,12 +730,12 @@ func (s Service) truth(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, e := s.Finance.Get(r.Context(), principal(r), id)
+	out, e := s.Finance.Truth(r.Context(), principal(r), id)
 	if e != nil {
 		s.respondErr(w, r, e)
 		return
 	}
-	write(w, 200, map[string]any{"intent_id": out.ID, "state": out.State, "processing_mode": "sandbox", "authoritative_for_live_money": false, "source": "CUFS sandbox state", "financial_finality": false})
+	write(w, 200, out)
 }
 
 // reason reads why somebody decides, and checks that they did a second step.

@@ -8,7 +8,7 @@ Connected screens: Overview, Balances, Settlements, Settlement accounts, Dispute
 | Sign in, merchant switcher | GET /v1/me/merchants: the signed-in person's merchants and role in each | Invitations |
 | Overview | GET summary, balances and intents | Fees, available and pending funds |
 | Transactions | GET intents with search, filters and pages; simulate-confirm and simulate-fail | Payment legs |
-| Transaction details | GET intents/{id}, truth | Evidence timeline |
+| Transaction details | GET intents/{id}; truth gives the status in separate parts: provider, ledger, funds, settlement, bank, returned and delivery | A screen that shows the parts |
 | Refunds | POST intents kind refund with payment_id, capped at the payment, checker approval, simulated execution with ledger posting | A real provider |
 | Customers | GET/POST customers with search and totals | Privacy-safe verified customer identity |
 | Balances | GET balances: available, pending until the next working day, held; GET intents for the activity | Public holidays |

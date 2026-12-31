@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -291,6 +292,34 @@ func TestPaymentLifecycle(t *testing.T) {
 	if truth.Body["state"] != "sandbox_confirmed" || truth.Body["financial_finality"] != false || truth.Body["authoritative_for_live_money"] != false {
 		t.Fatal(truth)
 	}
+}
+
+// Telling the shop's server is a part of its own: when it fails, the money is no less there.
+func TestDeliveryIsNoProofOfMoney(t *testing.T) {
+	c := setup(t)
+	hook, id := c.endpoint(), c.paidOne()
+	look := func(want string) {
+		t.Helper()
+		r := c.do("auditor", "GET", "/intents/"+id+"/truth", "")
+		c.want(r, 200, "")
+		if got := r.Body["delivery"].(map[string]any)["state"]; got != want || r.Body["outcome"] != "succeeded" || fmt.Sprint(r.Body["waiting_for"]) != "[settlement bank_statement]" {
+			t.Fatal(got, r.Body)
+		}
+	}
+	send := func(state string, status int) {
+		t.Helper()
+		c.again(hook, `{"resource_id":"`+id+`"}`, 1)
+		look("sending")
+		if _, e := c.scoped("select count(*) from cufs.webhook_attempted($1,$2,$3,null,12,$4,null)", c.ID, c.deliveries("")[0].(map[string]any)["id"], status, state); e != nil {
+			t.Fatal(e)
+		}
+		look(state)
+	}
+	look("none")
+	send("failed", 500)
+	send("delivered", 200) // the last try counts
+	other := client{t, c.h, testdb.NewTenant(t, testdb.Migrator(t))}
+	other.want(other.do("owner", "GET", "/intents/"+id+"/truth", ""), 404, "not_found")
 }
 func TestEmptyReferenceIsMadeBySystem(t *testing.T) {
 	c := setup(t)

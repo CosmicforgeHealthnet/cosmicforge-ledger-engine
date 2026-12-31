@@ -56,6 +56,16 @@ func Scoped(ctx context.Context, p *pgxpool.Pool, tenant string, fn func(pgx.Tx)
 	}
 	return tx.Commit(ctx)
 }
+
+// Snapshot is Scoped for reading: every query in it sees the same moment, whatever others change meanwhile.
+func Snapshot(ctx context.Context, p *pgxpool.Pool, tenant string, fn func(pgx.Tx) error) error {
+	return pgx.BeginTxFunc(ctx, p, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if e := Scope(ctx, tx, tenant); e != nil {
+			return e
+		}
+		return fn(tx)
+	})
+}
 func CheckRuntime(ctx context.Context, p *pgxpool.Pool, expected, environment string) error {
 	var user, dbEnvironment string
 	var elevated bool

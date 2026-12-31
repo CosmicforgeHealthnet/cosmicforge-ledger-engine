@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -45,9 +46,22 @@ func open(t testing.TB, name string) *pgxpool.Pool {
 }
 
 // API, Worker and Migrator connect with the real, separately privileged database roles.
-func API(t testing.TB) *pgxpool.Pool      { t.Helper(); return open(t, "TEST_API_URL") }
-func Worker(t testing.TB) *pgxpool.Pool   { t.Helper(); return open(t, "TEST_WORKER_URL") }
-func Migrator(t testing.TB) *pgxpool.Pool { t.Helper(); return open(t, "TEST_MIGRATOR_URL") }
+func API(t testing.TB) *pgxpool.Pool    { t.Helper(); return open(t, "TEST_API_URL") }
+func Worker(t testing.TB) *pgxpool.Pool { t.Helper(); return open(t, "TEST_WORKER_URL") }
+
+// Migrator gives a test the same connections however often it asks. Helpers ask for each thing they make, and new ones each time used up the database.
+func Migrator(t testing.TB) *pgxpool.Pool {
+	t.Helper()
+	if p, ok := migrators.Load(t); ok {
+		return p.(*pgxpool.Pool)
+	}
+	p := open(t, "TEST_MIGRATOR_URL")
+	migrators.Store(t, p)
+	t.Cleanup(func() { migrators.Delete(t) })
+	return p
+}
+
+var migrators sync.Map
 
 // Financial builds the store exactly as the API process does.
 func Financial(t testing.TB, api *pgxpool.Pool) store.Financial {
