@@ -69,4 +69,4 @@ All independent deployments with separate data and secrets. Only sandbox process
 The source compiles and passes vet, gosec, govulncheck, unit, database, API and local end-to-end tests when run locally with Docker. `make test-db` migrates as a non-superuser and exercises the real restricted database roles; without it, database tests are skipped. The GitHub workflows, AWS deployment, Terraform and load behaviour have not been exercised. This is not a certified release. docs/VALIDATION.md records the original authoring environment and the outstanding acceptance gates.
 
 ## References
-docs/ARCHITECTURE.md · docs/BLUEPRINT_TRACEABILITY.csv · docs/ANGULAR_INTEGRATION.md · docs/SECURITY.md · docs/RUNBOOK.md · docs/REFERENCES.md
+docs/ARCHITECTURE.md · docs/BLUEPRINT_TRACEABILITY.csv · docs/ANGULAR_INTEGRATION.md · docs/SECURITY.md · docs/RUNBOOK.md · docs/LOAD.md · docs/REFERENCES.md

@@ -71,7 +71,7 @@ func run(log *slog.Logger) error {
 	}
 	accounts := store.Accounts{Pool: p, Announce: publisher.Announce, AnnounceSignUp: publisher.AnnounceSignUp, AnnounceCode: publisher.AnnounceCode, AnnounceInvitation: publisher.AnnounceInvitation, AnnounceTeam: publisher.AnnounceTeam, AnnounceMail: publisher.AnnounceMail, Steps: steps}
 	metrics := &telemetry.Metrics{}
-	service := api.Service{Finance: store.Financial{Pool: p, MainKey: steps, Publisher: publisher, Providers: provider.Connected(steps.ProviderSecret), QueueMessage: publisher.QueueMessage}, Auth: a, Accounts: accounts, Limit: lim, Log: log, Metrics: metrics, Origin: c.Origin, CheckoutOrigin: c.CheckoutOrigin, APIOrigin: c.APIOrigin, StaffOrigin: c.StaffOrigin, Environment: c.Environment, Checks: []api.Check{
+	service := api.Service{Finance: store.Financial{Pool: p, MainKey: steps, Publisher: publisher, Providers: provider.Connected(steps.ProviderSecret), QueueMessage: publisher.QueueMessage}, Auth: a, Accounts: accounts, Limit: lim, Log: log, Metrics: metrics, Origin: c.Origin, CheckoutOrigin: c.CheckoutOrigin, APIOrigin: c.APIOrigin, StaffOrigin: c.StaffOrigin, Environment: c.Environment, PerShop: max(1, int(c.PoolSize)/3), Checks: []api.Check{
 		{Name: "postgres", Required: true, Run: p.Ping},
 		{Name: "redis", Required: true, Run: func(ctx context.Context) error { return lim.Client.Ping(ctx).Err() }},
 		{Name: "river", Required: true, Run: func(ctx context.Context) error { return jobs.CheckQueue(ctx, p) }},
