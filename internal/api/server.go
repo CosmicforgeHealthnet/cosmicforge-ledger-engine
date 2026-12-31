@@ -133,6 +133,9 @@ func (s Service) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/staff/emergency-access/{id}/review", s.staff(s.reviewEmergency))
 	mux.HandleFunc("GET /v1/staff/providers", s.staff(s.staffProviders))
 	mux.HandleFunc("GET /v1/staff/provider-messages", s.staff(s.staffMessages))
+	mux.HandleFunc("POST /v1/staff/provider-messages/{id}/retry", s.staff(s.staffRetryMessage))
+	mux.HandleFunc("GET /v1/staff/events/{shop}/{id}", s.staff(s.staffRecordEvents))
+	mux.HandleFunc("POST /v1/staff/events/{shop}/{id}/replay", s.staff(s.staffReplay))
 	mux.HandleFunc("POST /v1/providers/{provider}/webhooks", s.providerMessage)
 	mux.HandleFunc("GET /v1/staff/holds", s.staff(s.holds))
 	mux.HandleFunc("POST /v1/staff/holds", s.staff(s.setHold))
@@ -204,6 +207,7 @@ func (s Service) Handler() http.Handler {
 	mux.Handle("POST "+hooks+"/{id}", s.auth("manage", s.updateEndpoint))
 	mux.Handle("POST "+hooks+"/{id}/rotate-secret", s.auth("manage", s.rotateEndpointSecret))
 	mux.Handle("POST "+hooks+"/{id}/test", s.auth("manage", s.testEndpoint))
+	mux.Handle("POST "+hooks+"/{id}/replay", s.auth("manage", s.replayWebhooks))
 	mux.Handle("GET "+base+"/webhook-deliveries", s.auth("read", s.deliveries))
 	mux.Handle("GET "+base+"/webhook-deliveries/{id}", s.auth("read", s.delivery))
 	mux.Handle("POST "+base+"/webhook-deliveries/{id}/retry", s.auth("manage", s.retryDelivery))
@@ -630,6 +634,8 @@ func (s Service) respondErr(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, r, 422, "invalid_request")
 	case errors.Is(e, store.ErrDeliveryOpen):
 		fail(w, r, 409, "delivery_in_progress")
+	case errors.Is(e, store.ErrTooManyEvents):
+		fail(w, r, 422, "too_many_events")
 	case errors.Is(e, store.ErrEndpointOff):
 		fail(w, r, 409, "endpoint_disabled")
 	case errors.Is(e, store.ErrTooManyEndpoints):

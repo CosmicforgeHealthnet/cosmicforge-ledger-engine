@@ -39,6 +39,7 @@ Each delivery is a `POST` with a JSON body:
   "id": "evt_0b6f…",
   "type": "payment.succeeded",
   "created_at": "2026-12-23T10:24:07Z",
+  "sequence": 2,
   "livemode": false,
   "data": { "object": "payment", "id": "…", "reference": "ORDER-1042", "amount_minor": 2500000, "currency": "NGN", "status": "succeeded" }
 }
@@ -56,7 +57,11 @@ When it was closed before it was sent, `closed` is `cancelled`, `expired` or `ch
 A payment taken from a saved card carries `card_id`. `checkout.completed` carries `customer_id` and, when the
 customer chose to keep the card, `saved_card_id`.
 
-Its body is fixed when the event happens. To act on money, read the record again from the API by its `id`.
+Its body is fixed when the event is first sent to an endpoint. To act on money, read the record again from the API by its `id`.
+
+`sequence` is the place of the event among everything that happened to the same record (`data.id`): 1, 2, 3 and so on. Some of
+those events have no webhook, so numbers can be missing in between. Deliveries can arrive in another order, because one may need more
+tries than the next. Keep the highest number you handled for each record, and ignore a lower one. Test events have no number.
 
 ## Checking the signature
 
@@ -104,6 +109,21 @@ Open a delivery to see each try and the body that was sent (the customer's email
 **Retry delivery** sends a delivered or failed delivery again, now. It makes a new delivery with the same body and the same
 event `id`, so a server that skips repeats will skip it. It only tells your server again: it repeats no payment, refund or
 payout. The endpoint must be on. Owners and developers can retry, up to 30 times an hour.
+
+## Replaying many events
+
+When your server was down, or you added an endpoint late, ask for the events again. Owners and developers can, up to 10 times an hour:
+
+```
+POST /v1/merchants/{tenant}/webhooks/{id}/replay
+{"from": "2026-12-23T00:00:00Z", "to": "2026-12-24T00:00:00Z"}     everything of up to 31 days
+{"resource_id": "…"}                                              or everything about one record
+```
+
+The answer (202) says how many `deliveries` were made. What was sent before goes out again with the same body and `id`. What the endpoint
+never got, because it was off or not there yet, is sent now, and its body shows the record as it is now. Only the types the endpoint has
+chosen are sent, and what is still being tried is left alone. More than 500 at once is refused with `too_many_events`: ask for a shorter time.
+A replay only tells your server again. It moves no money.
 
 ## Rotating the secret
 

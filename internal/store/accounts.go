@@ -69,7 +69,9 @@ type Accounts struct {
 	AnnounceMail func(ctx context.Context, tx pgx.Tx, id string) error
 	// AnnounceCode queues the email with the code of a challenge.
 	AnnounceCode func(ctx context.Context, tx pgx.Tx, id string) error
-	Steps        secondstep.Key
+	// Queues puts events and messages back into the worker's queues.
+	Queues Queues
+	Steps  secondstep.Key
 }
 
 func (a Accounts) directory() Directory { return Directory{Pool: a.Pool} }

@@ -27,7 +27,7 @@ CUFS Master v2.1,25,Digital Asset Orchestration,CUFS domain; extend canonical co
 CUFS Master v2.1,26,Open Banking and Consent Platform,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,27,Country Configuration Engine,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,28,CosmicForge Platform SDK and Internal APIs,CUFS domain; extend canonical contracts,Reserved / not implemented
-CUFS Master v2.1,29,Financial Events Bus,Outbox + River,Partial foundation; live capability not implemented
+CUFS Master v2.1,29,Financial Events Bus,Outbox + River; numbered per record; replay,Partial foundation; live capability not implemented
 CUFS Master v2.1,30,Financial Admin and Treasury Console,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,31,Compliance and Regulatory Console,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,32,Developer Platform,Application registry,Partial foundation; live capability not implemented
@@ -39,7 +39,7 @@ CUFS Master v2.1,37,Financial Authority and Delegated Mandates,Maker/checker rol
 CUFS Master v2.1,38,Universal Account and Wallet Model,Scoped ledger accounts,Partial foundation; live capability not implemented
 CUFS Master v2.1,39,Universal Financial State Ledger,Synthetic ledger with many-line postings,Partial foundation; live capability not implemented
 CUFS Master v2.1,40,Money and Value Abstraction Layer,Integer minor units,Partial foundation; live capability not implemented
-CUFS Master v2.1,41,Financial Events Bus and State Machine,Events and constrained transitions,Partial foundation; live capability not implemented
+CUFS Master v2.1,41,Financial Events Bus and State Machine,Events in order per record and constrained transitions,Partial foundation; live capability not implemented
 CUFS Master v2.1,42,Atomic and Coordinated Economic Execution Engine,Atomic PostgreSQL sandbox transactions,Partial foundation; live capability not implemented
 CUFS Master v2.1,43,Financial Contract Runtime,CUFS domain; extend canonical contracts,Reserved / not implemented
 CUFS Master v2.1,44,Programmable Money and Policy-Bound Value,CUFS domain; extend canonical contracts,Reserved / not implemented
