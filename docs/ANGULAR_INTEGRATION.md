@@ -16,6 +16,7 @@ Connected screens: Overview, Balances, Settlements, Settlement accounts, Dispute
 | Transfers | POST intents kind transfer, checker approval, simulated execution with ledger posting | Beneficiary verification, a real provider |
 | Settlement accounts | GET/POST settlement-accounts, request a default, approve or reject | Ownership check with the bank, cooling-off period |
 | Bank comparison (no screen yet) | GET/POST bank-statements, their sample and lines, match and correct a line; GET bank-differences; approve with ledger/requests | Statements from a real bank |
+| Lent permission (no screen yet) | GET/POST mandates, revoke one; mandate_id when asking for or deciding on a refund or payout. Show each person what was lent to them | Batches and plans |
 | Disputes | GET disputes, files and statement, submit, accept; simulate-open and simulate-outcome | Cases and deadlines from a real bank, deadline reminders, file storage outside the database, virus scan |
 | Reports | None | Async jobs and authorisation |
 | Support | None | Cases and messages |

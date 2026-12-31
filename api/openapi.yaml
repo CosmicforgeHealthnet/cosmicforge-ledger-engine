@@ -1104,7 +1104,70 @@ paths:
   /v1/merchants/{tenant}/intents/{id}/approve:
     post:
       operationId: approveIntent
-      description: Owner, or a checker who did not create it; approval is not execution.
+      description: Owner, or a checker who did not create it; approval is not execution. Anybody of the team with a lent permission, named as mandate_id. Errors with one - mandate_not_found (404), and 409 mandate_revoked, mandate_ended, mandate_not_started, mandate_other_action, mandate_other_recipient, mandate_amount, mandate_total or mandate_more_approvers.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RequestDecision'}
+  /v1/merchants/{tenant}/intents/{id}/reject:
+    post:
+      operationId: rejectIntent
+      description: Owner, or a checker who did not create it. Or with a lent permission, as for approving.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RequestDecision'}
+  /v1/merchants/{tenant}/intents/{id}/cancel:
+    post:
+      operationId: cancelRequest
+      description: >-
+        Stops a refund or transfer that was not sent yet, before or after its approval; its money is free again. Owner, maker or checker with a recent second step, or a secret key for refunds and payouts. It ends as rejected (nobody had approved it) or failed, with closed cancelled. Errors - forbidden for a payment (403), conflict when it was sent, is over, or is a step of a plan (409).
       security: *id002
       parameters:
       - name: tenant
@@ -1141,69 +1204,6 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 500
-  /v1/merchants/{tenant}/intents/{id}/reject:
-    post:
-      operationId: rejectIntent
-      description: Owner, or a checker who did not create it.
-      security: *id002
-      parameters:
-      - name: tenant
-        in: path
-        required: true
-        schema: *id003
-      - name: id
-        in: path
-        required: true
-        schema: *id003
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema: *id001
-        default:
-          description: Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: *id004
-  /v1/merchants/{tenant}/intents/{id}/cancel:
-    post:
-      operationId: cancelRequest
-      description: >-
-        Stops a refund or transfer that was not sent yet, before or after its approval; its money is free again. Owner, maker or checker with a recent second step, or a secret key for refunds and payouts. It ends as rejected (nobody had approved it) or failed, with closed cancelled. Errors - forbidden for a payment (403), conflict when it was sent, is over, or is a step of a plan (409).
-      security: *id002
-      parameters:
-      - name: tenant
-        in: path
-        required: true
-        schema: *id003
-      - name: id
-        in: path
-        required: true
-        schema: *id003
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema: *id001
-        default:
-          description: Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: *id004
   /v1/merchants/{tenant}/intents/{id}/change:
     post:
       operationId: changeRequest
@@ -4254,6 +4254,147 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/mandates:
+    get:
+      operationId: listMandates
+      description: >-
+        Permissions that owners lent to people of the team, the newest first. Owners and auditors see all of them, everybody else what was lent to them.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: lent
+        in: query
+        schema: {type: string, enum: [waiting, active, ended, revoked]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, limit, offset]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Mandate'
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: lendPermission
+      description: >-
+        Lends one person of the team the permission to ask for refunds or transfers (a payout is a transfer), or to approve them, although their role does not. Owner with a recent second step. Whoever holds it names it as mandate_id when asking or deciding. It never counts where more than one person must approve. Errors - invalid_mandate (422), member_not_found (404, also for an owner), recipient_not_found (404), recipient_disabled and conflict (409).
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 12, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewMandate'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mandate'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/mandates/{id}:
+    get:
+      operationId: getMandate
+      description: >-
+        One lent permission. Owners, auditors and whoever holds it.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mandate'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/merchants/{tenant}/mandates/{id}/revoke:
+    post:
+      operationId: revokeMandate
+      description: >-
+        Takes it back at once. Requests that were asked for or approved with it and not sent yet fail, and their money is free again. Any owner, or whoever holds it; no second step. Errors - conflict (409) when it is over already.
+      security: *id002
+      parameters:
+      - name: tenant
+        in: path
+        required: true
+        schema: *id003
+      - name: id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mandate'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /v1/merchants/{tenant}/limits/requests:
     get:
       operationId: listLimitRequests
@@ -7065,6 +7206,50 @@ components:
         per_day_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
         per_month_minor: {type: [integer, 'null'], minimum: 1, maximum: 1000000000000000}
         reason: {type: string, minLength: 1, maxLength: 200}
+    RequestDecision:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
+        mandate_id: {type: string, format: uuid, description: The lent permission that is used}
+    NewMandate:
+      type: object
+      additionalProperties: false
+      required: [member_id, action, kind, purpose, max_minor, total_minor, ends_at]
+      properties:
+        member_id: {type: string, description: The member's id from the team list}
+        action: {type: string, enum: [ask, approve]}
+        kind: {type: string, enum: [refund, transfer]}
+        purpose: {type: string, minLength: 1, maxLength: 200}
+        max_minor: {type: integer, format: int64, minimum: 1, description: The most for one request}
+        total_minor: {type: integer, format: int64, minimum: 1, description: The most for all of them together}
+        recipient_id: {type: string, format: uuid, description: Only for transfers to this recipient}
+        starts_at: {type: string, format: date-time, description: Now when left out. At most 90 days ahead}
+        ends_at: {type: string, format: date-time, description: At most 90 days after the start}
+    Mandate:
+      type: object
+      required: [id, member_id, held_by, given_by, action, kind, purpose, max_minor, total_minor, used_minor, starts_at, ends_at, created_at, state]
+      properties:
+        id: {type: string, format: uuid}
+        member_id: {type: string}
+        member_email: {type: string, description: Only for owners}
+        held_by: {type: string, description: As created_by of a request}
+        given_by: {type: string}
+        action: {type: string, enum: [ask, approve]}
+        kind: {type: string, enum: [refund, transfer]}
+        purpose: {type: string}
+        max_minor: {type: integer, format: int64}
+        total_minor: {type: integer, format: int64}
+        used_minor: {type: integer, format: int64, description: Rejected and failed requests do not count}
+        recipient_id: {type: string, format: uuid}
+        starts_at: {type: string, format: date-time}
+        ends_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+        state: {type: string, enum: [waiting, active, ended, revoked]}
+        revoked_at: {type: string, format: date-time}
+        revoked_by: {type: string, description: 'system:team when somebody left the team or is no longer an owner'}
+        revoke_reason: {type: string}
     LimitRequest:
       type: object
       required: [id, applies_to, kind, per_payment_minor, per_day_minor, per_month_minor, reason, state, created_by, created_at, decision_reason, decided_at]
@@ -7409,6 +7594,7 @@ components:
         channel: {type: string, enum: [card, bank_transfer], description: Payments only}
         reason: {type: string, minLength: 1, maxLength: 200, description: Refunds and transfers only. No personal data.}
         recipient_id: {type: string, format: uuid, description: 'Transfers only: makes it a payout. A secret key asks for payouts with createPayout.'}
+        mandate_id: {type: string, format: uuid, description: 'Refunds and transfers only: the lent permission that somebody uses who may not ask otherwise'}
     ChangeRequest:
       type: object
       additionalProperties: false
@@ -7430,6 +7616,7 @@ components:
         recipient_id: {type: string, format: uuid}
         reference: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,64}$', description: Your own, such as a withdrawal number. Empty means the system makes one.}
         reason: {type: string, minLength: 1, maxLength: 200, description: Shown to the person who approves. No personal data.}
+        mandate_id: {type: string, format: uuid, description: The lent permission that somebody uses who may not ask otherwise}
         from_shares: {type: boolean, default: false, description: 'Pay what the recipient got from split payments, instead of the shop''s own money'}
         expires_at: {type: string, format: date-time, description: 'When it closes by itself if it was not sent. At most 90 days ahead; left out: 30 days'}
     Payout:
@@ -7455,6 +7642,8 @@ components:
           $ref: '#/components/schemas/Approvals'
         batch_id: {type: string, format: uuid, description: The batch that a payout belongs to}
         send_at: {type: string, format: date-time, description: A payout of a batch is not sent before this moment}
+        mandate_id: {type: string, format: uuid, description: The lent permission it was asked for with}
+        decision_mandate_id: {type: string, format: uuid, description: The lent permission it was approved or rejected with}
         from_shares: {type: boolean, description: Paid from what its recipient got from split payments. Left out when false.}
         created_by: {type: string}
         created_at: {type: string, format: date-time}

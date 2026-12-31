@@ -218,6 +218,29 @@ stays `approval_pending`, and `approvals` says how many are `needed` and `given`
 
 Settlements to the shop's own bank account, ledger corrections and limits still need one person.
 
+## Permission that is lent for a time
+
+An owner can let one person of the team ask for refunds or payouts, or approve them, although their role does not, for example during a holiday.
+
+    POST /v1/merchants/{tenant}/mandates   {"member_id":"...","action":"approve","kind":"transfer","purpose":"While Ada is away","max_minor":5000000,"total_minor":20000000,"ends_at":"2027-01-15T17:00:00Z"}
+    GET  /v1/merchants/{tenant}/mandates?lent=active
+    POST /v1/merchants/{tenant}/mandates/{id}/revoke   {"reason":"..."}
+
+`action` is `ask` or `approve`, `kind` is `refund` or `transfer` (payouts are transfers). `max_minor` is the most for one request and `total_minor` for all of
+them together. `recipient_id` allows payouts to that recipient only. It can start later (`starts_at`) and lasts at most 90 days.
+
+Whoever holds it names it: `"mandate_id":"..."` in `POST intents`, `payouts` and `intents/{id}/approve` or `/reject`. The request then shows `mandate_id`
+or `decision_mandate_id` for ever. They need a fresh code as everybody else, and get a message when something is lent to them.
+
+- Only owners lend, only to somebody of the team who is not an owner, and nobody can lend on. API keys and connected apps cannot use it.
+- Nobody approves what they asked for themselves.
+- It never counts where two or more people must approve, nor for batches, plans, limits, ledger corrections and settlements.
+- The limits of the shop count as always. What was rejected or failed is free to use again.
+- It is checked when it is used, when the request is approved, and again right before the money leaves. If it was taken back or has ended by then, the
+  request fails with that reason and its money is free again. Money that is on its way already is not stopped.
+- An owner takes it back at once, without a code. Whoever holds it can give it back. It also ends for good when that person leaves the team, or when
+  whoever lent it is no longer an owner.
+
 ## Accounts for people, businesses and agents
 
 An app that keeps money for its own customers opens an account for each. The account's `id` is its permanent CUFS Account ID: it stays the same when a bank or an account number changes.

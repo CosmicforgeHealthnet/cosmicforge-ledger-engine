@@ -203,6 +203,8 @@ func TestRolePermissions(t *testing.T) {
 		{"GET", text("/approval-rules"), text(""), 200, testdb.Roles},
 		{"POST", approvalRule("/approve"), text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
 		{"POST", approvalRule("/reject"), text(`{"reason":"ok"}`), 200, []string{"owner", "checker"}},
+		{"GET", text("/mandates"), text(""), 200, testdb.Roles},
+		{"POST", text("/mandates"), func() string { return mandateBody("auditor", "ask") }, 201, []string{"owner"}},
 		{"GET", text("/payout-batches"), text(""), 200, testdb.Roles},
 		{"POST", text("/payout-batches"), batchBody, 201, []string{"owner", "maker"}},
 		{"GET", batch(""), text(""), 200, testdb.Roles},

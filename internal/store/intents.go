@@ -101,16 +101,17 @@ var intentColumns = columns + ",intents.from_shares,case intents.kind when 'paym
   where (s.tenant_id,s.mode,s.intent_id)=(intents.tenant_id,intents.mode,intents.id)),
  array[to_char(intents.expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),(select c.intent_id::text from cufs.request_closings c where (c.tenant_id,c.mode,c.replaced_by)=(intents.tenant_id,intents.mode,intents.id))]
   ||(select array[c.kind,c.reason,c.replaced_by::text] from cufs.request_closings c where (c.tenant_id,c.mode,c.intent_id)=(intents.tenant_id,intents.mode,intents.id)),
- case when intents.kind<>'payment' and intents.state='approval_pending' then cufs.approvals_of(intents.tenant_id,'request',intents.id) end`
+ case when intents.kind<>'payment' and intents.state='approval_pending' then cufs.approvals_of(intents.tenant_id,'request',intents.id) end,
+ array[intents.mandate_id::text,(select v.mandate_id::text from cufs.approvals v where (v.tenant_id,v.mode,v.intent_id)=(intents.tenant_id,intents.mode,intents.id))]`
 
 func scan(row pgx.Row) (financial.Intent, error) {
 	var i financial.Intent
 	var at, changed time.Time
 	var recipient string
-	var payee, hold, batch, closing []*string
+	var payee, hold, batch, closing, lent []*string
 	e := row.Scan(&i.ID, &i.Kind, &i.AmountMinor, &i.Currency, &i.Reference, &i.State, &i.CreatedBy, &at, &i.Mode, &i.PaymentID, &changed, &i.PaymentAmountMinor,
 		&i.ApplicationID, &i.Application, &i.CustomerID, &i.Customer, &i.Channel, &i.Reason, &i.DecisionReason, &i.RefundedMinor, &i.RefundPendingMinor, &i.FailureReason, &i.FeeMinor, &i.Tariff, &i.Settlement,
-		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail, &i.FromShares, &i.SharedMinor, &hold, &batch, &closing, &i.Approvals)
+		&i.DisputeID, &i.DisputeState, &i.DisputedMinor, &recipient, &payee, &i.CardID, &i.CustomerEmail, &i.FromShares, &i.SharedMinor, &hold, &batch, &closing, &i.Approvals, &lent)
 	i.CreatedAt, i.UpdatedAt = at.UTC().Format(time.RFC3339Nano), changed.UTC().Format(time.RFC3339Nano)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return i, ErrNotFound
@@ -133,6 +134,11 @@ func scan(row pgx.Row) (financial.Intent, error) {
 	for to, v := range closing {
 		if v != nil {
 			*[]*string{&i.ExpiresAt, &i.Replaces, &i.Closed, &i.ClosedReason, &i.ReplacedBy}[to] = *v
+		}
+	}
+	for to, v := range lent {
+		if v != nil {
+			*[]*string{&i.MandateID, &i.DecisionMandateID}[to] = *v
 		}
 	}
 	if e == nil && len(batch) == 2 {
@@ -232,7 +238,7 @@ func (f Financial) event(ctx context.Context, tx pgx.Tx, p identity.Principal, t
 	return f.Publisher.Publish(ctx, tx, events.Event{TenantID: p.TenantID, Mode: "sandbox", Type: typ, AggregateID: id, Version: 1})
 }
 func (f Financial) Create(ctx context.Context, p identity.Principal, in financial.CreateIntent, key string) (out financial.Intent, replay bool, e error) {
-	if !p.Allows("create") {
+	if !p.Allows("create") && (in.MandateID == "" || !p.Allows("borrow")) || (in.MandateID != "" && !p.Allows("borrow")) {
 		return out, false, ErrForbidden
 	}
 	if err := in.Validate(); err != nil {
@@ -335,6 +341,9 @@ func (f Financial) request(ctx context.Context, tx pgx.Tx, tenant, actor, role, 
 			return out, e
 		}
 	} else { // both kinds have the payoutLock by now
+		if e = covered(ctx, tx, tenant, in.MandateID, actor, "ask", in.Kind, &in.AmountMinor, in.RecipientID, id); e != nil {
+			return out, e
+		}
 		if e = withinLimits(ctx, tx, tenant, actor, role, in.Kind, in.AmountMinor); e != nil {
 			return out, e
 		}
@@ -344,9 +353,9 @@ func (f Financial) request(ctx context.Context, tx pgx.Tx, tenant, actor, role, 
 	if reference == "" {
 		reference = financial.SystemReference(in.Kind, id)
 	}
-	out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason,recipient_id,from_shares,maker_role,expires_at)
-    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,''),nullif($14,'')::uuid,$15,nullif($16,''),$17) returning `+intentColumns,
-		tenant, id, in.Kind, in.AmountMinor, in.Currency, reference, financial.InitialState(in.Kind), actor, in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason, in.RecipientID, in.FromShares, role, in.ExpiresAt))
+	out, e = scan(tx.QueryRow(ctx, `insert into cufs.intents(tenant_id,mode,id,kind,amount_minor,currency,reference,state,created_by,payment_id,application_id,customer_id,channel,reason,recipient_id,from_shares,maker_role,expires_at,mandate_id)
+    values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid,nullif($10,'')::uuid,nullif($11,'')::uuid,nullif($12,''),nullif($13,''),nullif($14,'')::uuid,$15,nullif($16,''),$17,nullif($18,'')::uuid) returning `+intentColumns,
+		tenant, id, in.Kind, in.AmountMinor, in.Currency, reference, financial.InitialState(in.Kind), actor, in.PaymentID, in.ApplicationID, in.CustomerID, in.Channel, in.Reason, in.RecipientID, in.FromShares, role, in.ExpiresAt, in.MandateID))
 	if isMissing(e) { // an application or customer that this merchant does not have
 		return out, ErrNotFound
 	}
@@ -362,8 +371,16 @@ func (f Financial) Get(ctx context.Context, p identity.Principal, id string) (ou
 	e = Scoped(ctx, f.Pool, p.TenantID, func(tx pgx.Tx) error { var x error; out, x = get(ctx, tx, p.TenantID, id, false); return x })
 	return
 }
-func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decision, reason string) (out financial.Intent, e error) {
-	if !p.Allows("approve") {
+func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decision, reason string) (financial.Intent, error) {
+	return f.DecideWith(ctx, p, id, decision, reason, "")
+}
+
+// DecideWith decides with a lent permission, or without one when mandate is empty. An owner needs none, so it is not used.
+func (f Financial) DecideWith(ctx context.Context, p identity.Principal, id, decision, reason, mandate string) (out financial.Intent, e error) {
+	if p.Role == "owner" {
+		mandate = ""
+	}
+	if mandate == "" && !p.Allows("approve") || mandate != "" && !p.Allows("borrow") {
 		return out, ErrForbidden
 	}
 	if decision != "approved" && decision != "rejected" {
@@ -390,7 +407,7 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 				}
 				return e
 			}
-			if checker != Actor(p) || oldReason != reason {
+			if checker != Actor(p) || oldReason != reason || i.DecisionMandateID != mandate {
 				return ErrConflict
 			}
 			out = i
@@ -417,8 +434,25 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 				return e
 			}
 		}
+		recipient, amount := "", (*int64)(nil) // no amount counts for a rejection
+		if i.Recipient != nil {
+			recipient = i.Recipient.ID
+		}
+		if decision == "approved" {
+			amount = &i.AmountMinor
+			// What was asked for with a lent permission must still be covered.
+			if e = covered(ctx, tx, p.TenantID, i.MandateID, i.CreatedBy, "ask", i.Kind, amount, recipient, id); e != nil {
+				return e
+			}
+		}
+		if e = covered(ctx, tx, p.TenantID, mandate, Actor(p), "approve", i.Kind, amount, recipient, id); e != nil {
+			return e
+		}
 		needed := 1
 		if decision == "approved" {
+			if mandate != "" && i.Approvals != nil && i.Approvals.Needed > 1 {
+				return ErrMandateNeedMore
+			}
 			var last bool
 			if last, needed, e = f.approves(ctx, tx, p, "request", id, reason); e != nil {
 				return e
@@ -428,7 +462,7 @@ func (f Financial) Decide(ctx context.Context, p identity.Principal, id, decisio
 				return e
 			}
 		}
-		_, e = tx.Exec(ctx, `insert into cufs.approvals(tenant_id,mode,intent_id,maker,checker,decision,reason,by_owner,approvers) values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8)`, p.TenantID, id, i.CreatedBy, Actor(p), decision, reason, owner, needed)
+		_, e = tx.Exec(ctx, `insert into cufs.approvals(tenant_id,mode,intent_id,maker,checker,decision,reason,by_owner,approvers,mandate_id) values($1,'sandbox',$2,$3,$4,$5,$6,$7,$8,nullif($9,'')::uuid)`, p.TenantID, id, i.CreatedBy, Actor(p), decision, reason, owner, needed, mandate)
 		if e != nil {
 			return e
 		}
