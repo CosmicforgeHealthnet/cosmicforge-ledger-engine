@@ -191,11 +191,14 @@ type testView struct {
 var testCards = func() []testCard {
 	result := map[checkout.Outcome]string{checkout.Approved: "approved", checkout.Declined: "declined"}
 	var out []testCard
-	for _, n := range []string{"4111111111111111", "5555555555554444", "5060990000000000001", "4000000000009995", "4000000000003006", "4000000000000341"} {
+	for _, n := range []string{"4111111111111111", "5555555555554444", "5060990000000000001", "4000000000009995", "4000000000003006", "4000000000000341", "4000000000000259", "4000000000000267"} {
 		c := checkout.TestCards[n]
 		r := result[c.Outcome]
 		if c.Outcome == checkout.AskBank {
 			r = "bank code, then " + result[c.Then]
+		}
+		if c.Outcome == checkout.Silent {
+			r = "no answer at first, then " + result[c.Then]
 		}
 		if c.Then == checkout.Approved && c.Later != checkout.Approved {
 			r += "; later charges of the saved card declined"

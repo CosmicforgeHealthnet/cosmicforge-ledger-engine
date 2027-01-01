@@ -1,6 +1,10 @@
 package api_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/cosmicforge-fintech/cufs/internal/checkout"
+)
 
 func TestThePageHearsThatNobodyKnowsYet(t *testing.T) {
 	c := setup(t)
@@ -8,6 +12,13 @@ func TestThePageHearsThatNobodyKnowsYet(t *testing.T) {
 	r := c.pay(token, "card", card("4000000000000259"))
 	if r.Code != 202 || r.Body["payment_pending"] != true || r.Body["state"] != "open" {
 		t.Fatal(r)
+	}
+	listed := map[any]any{}
+	for _, one := range r.Body["test"].(map[string]any)["cards"].([]any) {
+		listed[one.(map[string]any)["number"]] = one.(map[string]any)["result"]
+	}
+	if len(listed) != len(checkout.TestCards) || listed["4000000000000259"] != "no answer at first, then approved" || listed["4000000000000267"] != "no answer at first, then declined" {
+		t.Fatal(listed)
 	}
 	for step, body := range map[string]string{"card": card("4111111111111111"), "transfer": "{}", "cancel": "{}", "back": "{}"} {
 		c.want(c.pay(token, step, body), 409, "payment_pending")

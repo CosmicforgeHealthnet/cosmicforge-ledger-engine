@@ -37,6 +37,8 @@ test cards below, so a real card number is never typed into it. The page lists t
 | 4000 0000 0000 9995 (Visa) | Declined |
 | 4000 0000 0000 3006 (Visa) | The bank asks for a code, then declines |
 | 4000 0000 0000 0341 (Visa) | Approved; later charges of the saved card are declined |
+| 4000 0000 0000 0259 (Visa) | No answer at first; approved after about half a minute |
+| 4000 0000 0000 0267 (Visa) | No answer at first; declined after about half a minute |
 
 Use any future expiry date (such as 12 / 30) and any 3-digit CVC. Any other number is refused with "This card
 number is not complete or has a typing mistake" or "not a test card". A wrong bank code is refused; after too
@@ -326,7 +328,7 @@ Everything goes to the first test bank (`simulator`) while it is well, and to th
 
 `draining` gives a provider nothing new; it finishes what it has, and refunds of its payments still go to it. `stopped` works only when it has no open requests, unsettled payments or open disputes.
 
-Two more test cards act like a broken connection. They are not on the page's list yet, because the page has no waiting screen: `4000 0000 0000 0259` turns out to be paid after about half a minute, `4000 0000 0000 0267` declined. Until then the answer is 202 with `payment_pending`.
+Two test cards act like a broken connection: `4000 0000 0000 0259` turns out to be paid after about half a minute, `4000 0000 0000 0267` declined. Until then the answer is 202 with `payment_pending`, and the page waits and offers no second payment.
 
 ## Messages from the test banks
 
