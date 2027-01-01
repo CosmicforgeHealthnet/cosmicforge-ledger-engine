@@ -194,3 +194,55 @@ func TestRecipientsNeedARecentCode(t *testing.T) {
 	s.stale()
 	s.want(s.send("POST", base+"/recipients/"+made.Body["id"].(string)+"/disable", "{}"), 403, "second_step_required")
 }
+
+// One person can have several payout accounts. Whose a recipient is can be told once, and never changed.
+func TestWhoseARecipientIs(t *testing.T) {
+	c := setup(t)
+	bank := banks.List[0].Code
+	body := func(number, reference, subject string) string {
+		return fmt.Sprintf(`{"bank_code":"%s","account_number":"%s","reference":"%s","subject_ref":"%s"}`, bank, number, reference, subject)
+	}
+	first := c.do("maker", "POST", "/recipients", body("0123454821", "acc-1", "user-1"))
+	c.want(first, 201, "")
+	c.want(c.do("maker", "POST", "/recipients", body("0123454822", "acc-2", "user-1")), 201, "")
+	if first.Body["subject_ref"] != "user-1" || first.Body["reference"] != "acc-1" {
+		t.Fatal(first.Body)
+	}
+	if n := c.do("auditor", "GET", "/recipients?subject_ref=user-1", "").Body["total"]; n != 2.0 {
+		t.Fatal(n)
+	}
+	c.want(c.do("auditor", "GET", "/recipients?subject_ref=a%20b", ""), 400, "invalid_filter")
+	c.want(c.do("maker", "POST", "/recipients", body("0123454823", "acc-3", "ada@example.com")), 422, "invalid_subject_ref")
+
+	old := strings.Replace(body("0123454824", "acc-4", ""), `,"subject_ref":""`, "", 1)
+	made := c.do("maker", "POST", "/recipients", old)
+	c.want(made, 201, "")
+	if made.Body["subject_ref"] != nil {
+		t.Fatal(made.Body)
+	}
+	for _, x := range []string{body("0123454824", "acc-4", "user-2"), body("0123454824", "acc-4", "user-2"), old} {
+		r := c.do("maker", "POST", "/recipients", x)
+		c.want(r, 200, "")
+		if r.Body["id"] != made.Body["id"] || r.Body["subject_ref"] != "user-2" {
+			t.Fatal(r.Body)
+		}
+	}
+	c.want(c.do("maker", "POST", "/recipients", body("0123454824", "acc-4", "user-3")), 409, "recipient_reference_in_use")
+	if n, e := c.scoped(`select count(*) from cufs.audit_events where action='recipient.person_set'`); e != nil || n != 1 {
+		t.Fatal("told once", n, e)
+	}
+	id := made.Body["id"].(string)
+	for _, q := range []string{"update cufs.recipients set subject_ref='user-3' where id=$1", "update cufs.recipients set subject_ref=null where id=$1"} {
+		if _, e := c.scoped(q, id); e == nil {
+			t.Error(q)
+		}
+	}
+	plain := c.recipient()
+	if _, e := c.scoped("update cufs.recipients set subject_ref='user-3',holder='Someone Else' where id=$1", plain); e == nil {
+		t.Error("nothing else changes with it")
+	}
+	c.want(c.do("maker", "POST", "/recipients/"+plain+"/disable", "{}"), 200, "")
+	if _, e := c.scoped("update cufs.recipients set subject_ref='user-3' where id=$1", plain); e == nil {
+		t.Error("a disabled recipient stays as it is")
+	}
+}

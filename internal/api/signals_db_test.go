@@ -143,6 +143,23 @@ func TestAWarningHoldsMoneyInAnotherApp(t *testing.T) {
 	}
 }
 
+// Every payout account of the person waits, whatever it is called. Somebody else's account that is called like the person does not.
+func TestAWarningFindsEveryPayoutAccount(t *testing.T) {
+	_, x := meet(t)
+	account := func(reference, subject string) string {
+		t.Helper()
+		r := x.shop.do("maker", "POST", "/recipients", strings.TrimSuffix(recipientBody(), "}")+`,"reference":"`+reference+`","subject_ref":"`+subject+`"}`)
+		x.shop.want(r, 201, "")
+		return r.Body["id"].(string)
+	}
+	one, two, other := account("acc-1", "b-7"), account("acc-2", "b-7"), account("b-7", "b-8")
+	x.shop.look(x.shop.approvedPayout(one), false)
+	x.a.warns(x.inA, "mule", "suspected")
+	x.shop.look(x.shop.approvedPayout(one), true)
+	x.shop.look(x.shop.approvedPayout(two), true)
+	x.shop.look(x.shop.approvedPayout(other), false)
+}
+
 // A mere suspicion of the less certain kinds counts only when two apps have it, or when one is sure.
 func TestTwoAppsTogetherAreStronger(t *testing.T) {
 	_, x := meet(t)

@@ -86,6 +86,10 @@ active recipient and the same account, the call gives that one back (200), so a 
 new account for the same reference needs the old recipient disabled first. A recipient is never changed, only
 disabled, and a disabled one stays disabled.
 
+`subject_ref` says whose payout account it is: the shop's own number for the person. One person can have several
+accounts, each with its own `reference`. A recipient without it can be told once, by sending the same call again with
+it. Fraud signals of CosmicForge apps find the person by it, or by `reference` when it is missing.
+
 Who can: a shop's server with its secret key, and owners and makers with a recent second step. Every role can
 read. Checks are limited to 60 a minute and additions to 300 an hour per shop.
 
