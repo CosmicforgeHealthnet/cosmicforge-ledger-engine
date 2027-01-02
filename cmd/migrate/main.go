@@ -151,7 +151,7 @@ func run() error {
  GRANT SELECT ON cufs.webhook_attempts TO cufs_api;
  GRANT SELECT,INSERT ON cufs.sandbox_runs TO cufs_api;
  GRANT SELECT,INSERT ON cufs.recipients TO cufs_api;
- GRANT UPDATE(state,disabled_by,disabled_at) ON cufs.recipients TO cufs_api;
+ GRANT UPDATE(state,disabled_by,disabled_at,subject_ref) ON cufs.recipients TO cufs_api;
  GRANT SELECT,INSERT ON cufs.saved_cards TO cufs_api;
  GRANT UPDATE(state,removed_by,removed_at) ON cufs.saved_cards TO cufs_api;
  GRANT UPDATE(save_requested,card_exp_month,card_exp_year,saved_card_id) ON cufs.checkout_sessions TO cufs_api;

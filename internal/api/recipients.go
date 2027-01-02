@@ -12,7 +12,10 @@ import (
 	"github.com/cosmicforge-fintech/cufs/internal/store"
 )
 
-var recipientReference = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
+var (
+	recipientReference = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
+	recipientSubject   = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,100}$`) // as for the people of an app
+)
 
 // Account checks and additions are limited per shop, so that nobody can walk through account numbers.
 const (
@@ -88,15 +91,20 @@ func (s Service) recipientAnswer(w http.ResponseWriter, r *http.Request, status 
 // createRecipient checks the account first, and keeps the name it found and the last four digits.
 func (s Service) createRecipient(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Code      string `json:"bank_code"`
-		Number    string `json:"account_number"`
-		Reference string `json:"reference"`
+		Code       string `json:"bank_code"`
+		Number     string `json:"account_number"`
+		Reference  string `json:"reference"`
+		SubjectRef string `json:"subject_ref"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
 	if in.Reference != "" && !recipientReference.MatchString(in.Reference) {
 		fail(w, r, 422, "invalid_reference")
+		return
+	}
+	if in.SubjectRef != "" && !recipientSubject.MatchString(in.SubjectRef) {
+		fail(w, r, 422, "invalid_subject_ref")
 		return
 	}
 	if !stepDone(w, r) || !s.allowedAt(w, r, "recipients:"+principal(r).TenantID, recipientsPerHour, time.Hour) {
@@ -106,7 +114,7 @@ func (s Service) createRecipient(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, existed, e := s.Finance.CreateRecipient(r.Context(), principal(r), store.NewRecipient{Bank: bank, Holder: holder, Last4: in.Number[6:], Reference: in.Reference})
+	out, existed, e := s.Finance.CreateRecipient(r.Context(), principal(r), store.NewRecipient{Bank: bank, Holder: holder, Last4: in.Number[6:], Reference: in.Reference, SubjectRef: in.SubjectRef})
 	status := 201
 	if existed {
 		status = 200
@@ -123,6 +131,8 @@ func (s Service) recipients(w http.ResponseWriter, r *http.Request) {
 		case !ok:
 		case name == "reference":
 			ok, in.Reference = recipientReference.MatchString(v[0]), v[0]
+		case name == "subject_ref":
+			ok, in.SubjectRef = recipientSubject.MatchString(v[0]), v[0]
 		case name == "state":
 			ok, in.State = v[0] == "active" || v[0] == "disabled", v[0]
 		case name == "limit" || name == "offset":

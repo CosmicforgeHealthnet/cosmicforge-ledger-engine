@@ -3099,6 +3099,9 @@ paths:
       - name: reference
         in: query
         schema: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,64}$'}
+      - name: subject_ref
+        in: query
+        schema: {type: string, pattern: '^[A-Za-z0-9._:-]{1,100}$'}
       - name: state
         in: query
         schema: {type: string, enum: [active, disabled]}
@@ -3133,7 +3136,7 @@ paths:
     post:
       operationId: createRecipient
       description: >-
-        Adds somebody to pay out to, after checking the account as resolveBankAccount does. Owner or maker with a recent second step, or a secret key; 300 an hour per shop. Keeps the name found and the last four digits. Asked again with the reference of an active recipient and the same account, it gives that one back with 200; with another account, recipient_reference_in_use (409) - disable the old one first. Other errors - invalid_reference, too_many_recipients (5000 active).
+        Adds somebody to pay out to, after checking the account as resolveBankAccount does. Owner or maker with a recent second step, or a secret key; 300 an hour per shop. Keeps the name found and the last four digits. Asked again with the reference of an active recipient and the same account, it gives that one back with 200; with another account, recipient_reference_in_use (409) - disable the old one first. One without a subject_ref takes the one sent with that repeat, once; another person is recipient_reference_in_use too. Other errors - invalid_reference, invalid_subject_ref, too_many_recipients (5000 active).
       security: *id002
       parameters:
       - name: tenant
@@ -8357,7 +8360,8 @@ components:
       properties:
         bank_code: {type: string, description: A code from listBanks.}
         account_number: {type: string, pattern: '^[0-9]{10}$'}
-        reference: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,64}$', description: "The shop's own name for the recipient, such as its user id."}
+        reference: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,64}$', description: "The shop's own name for the payout account, such as its account number for it. One active recipient has it at a time."}
+        subject_ref: {type: string, pattern: '^[A-Za-z0-9._:-]{1,100}$', description: "The shop's own number for the person who is paid, the same as in putPerson. Several recipients can have it."}
     Recipient:
       type: object
       properties:
@@ -8368,6 +8372,7 @@ components:
         last4: {type: string}
         currency: {type: string, enum: [NGN]}
         reference: {type: [string, 'null']}
+        subject_ref: {type: [string, 'null']}
         state: {type: string, enum: [active, disabled]}
         created_by: {type: string}
         created_at: {type: string, format: date-time}
